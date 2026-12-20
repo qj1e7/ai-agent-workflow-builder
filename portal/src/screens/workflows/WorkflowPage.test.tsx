@@ -197,6 +197,17 @@ describe('a workflow page', () => {
     expect(line).not.toMatch(/No system access|Waits for approval/)
   })
 
+  it('F08: a new version never shows an older version’s run on its steps, and links to that run', () => {
+    const older = { ...(done as RunView), use_case_id: 'uc_01JD0', use_case_version: 1 }
+    const main = mainOf(render({ useCase: { ...AGENTS, version: 2 }, runs: [older] }))
+    const steps = /<ol[^>]*aria-label="Steps"[\s\S]*?<\/ol>/.exec(main)?.[0] ?? ''
+    expect(steps).toContain('Check release')
+    expect(steps).not.toMatch(/<li [^>]*data-state=/)
+    expect(text(main)).toContain('No live runs of version 2 yet. See the last run, of version 1')
+    expect(main).toContain(`href="/runs/${older.run_id}"`)
+    expect(text(mainOf(render({ runs: [older] })))).not.toContain('No live runs of version')
+  })
+
   it('keeps what it was set up without as a Left out line, and none when nothing was left out', () => {
     const line = 'Left out: “colour them by team”. It was set up without that part.'
     expect(text(mainOf(render({ useCase: leftOutUseCase as UseCaseView })))).toContain(line)

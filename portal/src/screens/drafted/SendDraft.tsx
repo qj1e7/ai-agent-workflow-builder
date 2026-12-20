@@ -3,7 +3,7 @@ import { useErrorWords } from '../../api/context'
 import type { SimulationView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import type { MenuItem } from '../../ui/ActionMenu'
-import { anywayWord, CHANGE, checkOf, CHECKING, FIX_IT, sendWord, sentLine, stopButton, trySend, TRY_AGAIN } from './send'
+import { anywayWord, CHANGE, checkOf, CHECKING, FIX_IT, sendWord, sentLine, stopButton, trySend, TRY_AGAIN, type Check } from './send'
 
 export interface SendWay {
   readonly simulation: SimulationView | null | undefined
@@ -56,9 +56,11 @@ export function useSend(way: SendWay): Send {
   const [phase, setPhase] = useState<'idle' | 'checking' | 'sending' | 'fixing'>('idle')
   const [sent, setSent] = useState<string | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
+  // A press that had no practice result to go on. The page's own read may not show why, so the press's answer is kept.
+  const [unsettled, setUnsettled] = useState<Check | null>(null)
   // One press at a time, even two in one tick, before the phase draws.
   const busy = useRef(false)
-  const check = checkOf(way.simulation)
+  const check = unsettled ?? checkOf(way.simulation)
 
   const run = (task: () => Promise<void>, next: 'sending' | 'fixing') => {
     if (busy.current) return
@@ -76,7 +78,10 @@ export function useSend(way: SendWay): Send {
     way.disabled === true || way.fixFirst !== undefined
       ? undefined
       : run(async () => {
-          const result = await trySend({ simulation: way.simulation, start: way.start, read: way.read, deploy: way.deploy, anyway, onChecking: () => setPhase('checking') })
+          const settleFirst = unsettled !== null
+          setUnsettled(null)
+          const result = await trySend({ simulation: way.simulation, start: way.start, read: way.read, deploy: way.deploy, anyway, settleFirst, onChecking: () => setPhase('checking') })
+          setUnsettled(!result.sent && result.check?.kind === 'unsettled' ? result.check : null)
           setSent(result.sent ? sentLine(result.check, { atOnce: result.atOnce ?? way.atOnce, anyway, live: result.live }) : null)
         }, 'sending')
 

@@ -1,7 +1,7 @@
 import { describe, expect, it, vi } from 'vitest'
 import simulated from '../../../../contracts/fixtures/builder/drafted.simulated.json'
 import type { DraftedWorkflowView, SimulationView } from '../../api/types'
-import { anywayWord, checkOf, needsPractice, sendWord, sentLine, stopButton, trySend, type SendDeps } from './send'
+import { anywayWord, checkOf, needsPractice, NO_RESULT, sendWord, sentLine, STILL_RUNNING, stopButton, trySend, type SendDeps } from './send'
 
 const SIM = (simulated as DraftedWorkflowView).simulation as SimulationView
 const passedCases = SIM.cases.filter((one) => one.verdict === 'passed')
@@ -142,6 +142,32 @@ describe('one press', () => {
     const result = await trySend(d)
     expect(result).toMatchObject({ sent: false, check: { kind: 'silent' } })
     expect(d.deploy).not.toHaveBeenCalled()
+  })
+
+  it('F09: sends nothing when the practice result can’t be read, and the next press reads it again first', async () => {
+    const d = deps({ simulation: NEVER_TRIED, read: vi.fn().mockResolvedValue(undefined) })
+    const result = await trySend(d)
+    expect(result).toMatchObject({ sent: false, check: { kind: 'unsettled', line: NO_RESULT, stops: true } })
+    expect(d.deploy).not.toHaveBeenCalled()
+    expect(stopButton(result.check!, { fixOffered: true, canTryAgain: false })).toBe('again')
+    const again = deps({ simulation: undefined, settleFirst: true, read: vi.fn().mockResolvedValue(CLEAR) })
+    expect(await trySend(again)).toMatchObject({ sent: true, check: { kind: 'ok' } })
+    expect(again.read).toHaveBeenCalledOnce()
+    expect(again.start).not.toHaveBeenCalled()
+  })
+
+  it('F09: sends nothing when practice is still running at the end of the wait', async () => {
+    const d = deps({ simulation: NEVER_TRIED, read: vi.fn().mockResolvedValue(RUNNING) })
+    const result = await trySend(d)
+    expect(result).toMatchObject({ sent: false, check: { kind: 'unsettled', line: STILL_RUNNING } })
+    expect(d.read.mock.calls.length).toBeGreaterThan(100)
+    expect(d.deploy).not.toHaveBeenCalled()
+  })
+
+  it('F09: Send anyway still sends when the result isn’t known, as the person chose it', async () => {
+    const d = deps({ simulation: RUNNING, anyway: true, settleFirst: true })
+    expect(await trySend(d)).toMatchObject({ sent: true })
+    expect(d.read).not.toHaveBeenCalled()
   })
 
   it('Send anyway deploys whatever practice showed, without trying it', async () => {

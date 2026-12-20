@@ -145,9 +145,10 @@ describe('the drafted workflow card', () => {
     const base = ready as DraftedWorkflowView
     const withNotes = (flags: ReturnType<typeof note>[], risky = flags.length) => ({ ...base, risky, report: base.report === null ? null : { ...base.report, flags } }) as DraftedWorkflowView
 
-    it('says nothing looks risky once the report is read and has no risk note', () => {
+    it('F34: says only that there are no extra risk notes, beside what it can still change and what practice showed', () => {
       const html = card(withNotes([]))
-      expect(text(html)).toContain('Nothing looks risky.')
+      expect(text(html)).toContain('No extra risk notes. It can create Jira tickets in MOCK, each after approval. Practice copies aren’t set up here, so nothing was tried.')
+      expect(text(html)).not.toContain('Nothing looks risky')
       expect(html).not.toMatch(/<summary>[^<]*risky/)
     })
 

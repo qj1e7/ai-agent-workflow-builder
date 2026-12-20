@@ -254,8 +254,18 @@ export function addedWords(added: number): string | null {
   return `Added ${String(added)} ${added === 1 ? 'thing' : 'things'} every workflow needs.`
 }
 
-/** How many risk notes a version has, as the card and the deploy page say it. Risk notes never stop a version, so the count is a sentence, not a warning. */
-export const riskyWords = (risky: number): string => (risky === 0 ? 'Nothing looks risky.' : `${String(risky)} ${risky === 1 ? 'thing looks' : 'things look'} risky.`)
+/**
+ * How many risk notes a version has, as the card and the deploy page say it. Risk notes never stop a version, so the count is a sentence, not a warning.
+ * None means the checker added no note, never that the version is safe or was tested, so it says only that.
+ */
+export const riskyWords = (risky: number): string => (risky === 0 ? 'No extra risk notes.' : `${String(risky)} ${risky === 1 ? 'thing looks' : 'things look'} risky.`)
+
+/** What the version can still change or post, beside a count of no risk notes, so no risk note never reads as nothing happens. Null when it only reads. */
+export function changesWords(touches: readonly ExplainTouch[]): string | null {
+  const said = touches.filter((touch) => touch.action !== 'reads').map((touch) => touch.phrase.map((piece) => piece.text).join(''))
+  const unique = [...new Set(said)]
+  return unique.length === 0 ? null : `It ${andList(unique)}.`
+}
 
 /** The report's risk notes: what looks risky, where and why. Every other kind of finding is a stop, a fix made for the person or a question, said elsewhere. */
 export const riskNotes = (flags: readonly ExplainFlag[]): ExplainFlag[] => flags.filter((flag) => flag.clears === 'note')

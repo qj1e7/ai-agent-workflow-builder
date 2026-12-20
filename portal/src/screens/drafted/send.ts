@@ -22,18 +22,28 @@ export const CHECK_AGAIN = 'Check again'
 export const WORKED = 'Worked on practice copies.'
 export const NOT_SET_UP = 'Practice copies aren’t set up here, so nothing was tried.'
 export const DIDNT_ANSWER = 'The practice copies didn’t answer, so nothing was tried.'
+export const STILL_RUNNING = 'The practice copies are still running, so nothing was sent yet.'
+export const NO_RESULT = 'The practice result couldn’t be read, so nothing was sent.'
 
-export type CheckKind = 'ok' | 'untried' | 'none' | 'silent' | 'failed'
+/** unsettled: the press tried practice but has no result to go on, as it is still running or couldn't be read. */
+export type CheckKind = 'ok' | 'untried' | 'none' | 'silent' | 'failed' | 'unsettled'
 
 export interface Check {
   readonly kind: CheckKind
   /** What practice showed, in one sentence. */
   readonly line: string
-  /** Whether nothing is sent until the person chooses: a case failed, or practice never answered. */
+  /** Whether nothing is sent until the person chooses: a case failed, practice never answered, or its result isn't known yet. */
   readonly stops: boolean
 }
 
-const made = (kind: CheckKind, line: string): Check => ({ kind, line, stops: kind === 'failed' || kind === 'silent' })
+const made = (kind: CheckKind, line: string): Check => ({ kind, line, stops: kind === 'failed' || kind === 'silent' || kind === 'unsettled' })
+
+/** A press that tried practice and still has no result: never a reason to send. Null once there is one. */
+export function unsettledOf(simulation: SimulationView | null | undefined): Check | null {
+  if (!simulation) return made('unsettled', NO_RESULT)
+  if (simulation.state === 'running' || simulation.state === 'not_started') return made('unsettled', STILL_RUNNING)
+  return null
+}
 
 /**
  * What practice showed, or null while there is nothing to say yet: the version was never tried, it is being tried, or a setting is
@@ -70,6 +80,8 @@ export function sentLine(check: Check | null, { atOnce, anyway, live = false }: 
 
 /** The one button when nothing was sent. Fix it where a fix is offered, Try again when nothing was tried, else Change. */
 export function stopButton(check: Check, { fixOffered, canTryAgain }: { fixOffered: boolean; canTryAgain: boolean }): 'fix' | 'again' | 'change' {
+  // A result not known yet is read again by Try again, which starts nothing new.
+  if (check.kind === 'unsettled') return 'again'
   if (check.kind === 'silent' && canTryAgain) return 'again'
   return fixOffered ? 'fix' : 'change'
 }
@@ -93,6 +105,8 @@ export interface SendDeps {
   readonly wait?: (ms: number) => Promise<void>
   /** A press of Send anyway: it deploys whatever practice showed. */
   readonly anyway?: boolean
+  /** The last press had no practice result to go on, so this one reads it again before sending anything. */
+  readonly settleFirst?: boolean
   readonly onChecking?: () => void
 }
 
@@ -138,10 +152,14 @@ async function settle(deps: SendDeps, first: SimulationView | null | undefined):
  */
 export async function trySend(deps: SendDeps): Promise<Sent> {
   let simulation = deps.simulation
-  if (deps.anyway !== true && needsPractice(simulation)) {
+  const needed = needsPractice(simulation)
+  if (deps.anyway !== true && (needed || deps.settleFirst === true)) {
     deps.onChecking?.()
-    if (simulation?.state !== 'running' && deps.start) await deps.start()
+    if (needed && simulation?.state !== 'running' && deps.start) await deps.start()
     simulation = await settle(deps, await deps.read())
+    // Practice that is still running, or a result that can't be read, is never taken as a pass: Try again or Send anyway decides.
+    const unsettled = unsettledOf(simulation)
+    if (unsettled) return { check: unsettled, sent: false, live: false, atOnce: null }
   }
   const check = checkOf(simulation)
   if (deps.anyway !== true && check?.stops) return { check, sent: false, live: false, atOnce: null }

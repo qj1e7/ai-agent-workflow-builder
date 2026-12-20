@@ -272,9 +272,13 @@ export function runsOf(runs: readonly RunView[], useCaseId: string): RunView[] {
   return runs.filter((run) => run.use_case_id === useCaseId).sort(newestFirst)
 }
 
-/** The run the Steps card draws: the newest run of the live version. A test run is of a copy that may never go live, so it never colours the live version's steps. */
-export function newestLiveRun(runs: readonly RunView[]): RunView | undefined {
-  return runs.find((run) => !run.test)
+/**
+ * The run the Steps card draws: the newest live run of the version the page shows. A test run is of a copy that may never go live, so it
+ * never colours the live version's steps, and a run of another version may have run other steps under the same names. With no version
+ * given, the newest live run of any version.
+ */
+export function newestLiveRun(runs: readonly RunView[], version?: number): RunView | undefined {
+  return runs.find((run) => !run.test && (version === undefined || run.use_case_version === version))
 }
 
 const VERSION_CHECKER_CARD = 'crd_version_checker'
