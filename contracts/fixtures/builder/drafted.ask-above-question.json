@@ -595,6 +595,7 @@
   "asks_note": null,
   "question": "ask_above:Ask an Approver",
   "notes": [],
+  "not_changed": null,
   "in_n8n": null,
   "can_edit_in_n8n": true,
   "can_deploy": false,

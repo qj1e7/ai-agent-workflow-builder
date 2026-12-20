@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { useHome } from '../api/homeQueries'
 import { useApproval, useApprovals, useRuns, useTeamsMessages } from '../api/queries'
-import type { ApprovalView, Me, RunView, TeamsStubMessage } from '../api/types'
+import type { ApprovalView, Me, RunState, RunView, TeamsStubMessage } from '../api/types'
 import { APPROVE, canDecideNow, partyOf, useDecision, type Decision } from '../screens/run/decision'
 import { cardTime } from '../screens/run/words'
 import { tourMark } from '../tour/mark'
@@ -22,6 +22,8 @@ export const TEAMS_NOTE = 'Practice copy. Nothing reaches the real Teams. But Ap
 
 export const BADGE_POLL_MS = 30_000
 export const BADGE_MAX_ASKS = 9
+/** The badge counts only runs waiting for a yes, so it reads only those. */
+const WAITING: readonly RunState[] = ['awaiting_approval']
 const SHOWN_MESSAGES = 20
 const CLOSE_MS = 220
 
@@ -222,7 +224,7 @@ export function withDeploys({ count, atLeast }: WaitingCount, deploys: number): 
 function useWaitingForYou(person: Me | null): WaitingCount {
   const enabled = person !== null
   const messages = useTeamsMessages({ poll: BADGE_POLL_MS, enabled })
-  const runs = useRuns({ poll: BADGE_POLL_MS, enabled })
+  const runs = useRuns({ poll: BADGE_POLL_MS, enabled, states: WAITING })
   const asks = badgeAsks(runs.data ?? [], messages.data ?? [])
   const approvals = useApprovals(asks.ids, { poll: BADGE_POLL_MS })
   const count = approvals.filter((query) => query.data?.you_can_decide === true).length

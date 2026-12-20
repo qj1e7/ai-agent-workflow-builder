@@ -650,6 +650,7 @@
   "asks_note": null,
   "question": "approvers",
   "notes": [],
+  "not_changed": null,
   "in_n8n": null,
   "can_edit_in_n8n": false,
   "can_deploy": false,

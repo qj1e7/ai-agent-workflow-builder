@@ -48,6 +48,13 @@ _A_LIMIT: Final = re.compile(
     r"\b(?:above|over|more|at\s+least|exceed\w*|beyond|greater|limit|threshold)\b", re.IGNORECASE
 )
 """Words that may set a number code can't read, such as "above a dozen"."""
+_A_NUMBER_AS_A_LIMIT: Final = re.compile(
+    r"\b(?:above|over|more\s+than|greater\s+than|at\s+least|exceed(?:s|ing)?|beyond)\s+(\d{1,3})"
+    r"(?!\w|[.,:]\d|\s*(?:[ap]\.?m|minutes?|hours?|days?|weeks?|months?|years?)\b)",
+    re.IGNORECASE,
+)
+"""A number the words put as a limit, such as "above 50 tickets", and not a time, such as "over 30
+days". The question offers it first, since it is the likeliest to be the approval's."""
 _AN_APPROVAL: Final = re.compile(
     r"\b(?:ask|approv|agree|authori[sz]|confirm|permission|review|sign(?:s|ed|ing)?[\s-]*off"
     r"|go[\s-]?ahead|check(?:s|ed|ing)?\s+with|(?:yes|ok|okay)\b)",
@@ -212,11 +219,13 @@ def _number_for(
         number = None
     if step.uncounted is not None:
         return None, None
+    # "Always ask" wins over a stray number, such as "untouched for 30 days", but not over one put
+    # as a limit, such as "more than 50 tickets", which the person may have meant for the step.
+    if _EVERY_TIME.search(words) and _AN_APPROVAL.search(words) and not _limits(words):
+        return None, None if step.ours else Source(EVERY_TIME_VALUE, "words", by)
     if (possible := _possible_numbers(words, step.written)) is not None:
         other = number if number is not None else None if step.ours else usual
         return None, _question((*possible, *(() if other is None else (other,))), by)
-    if _EVERY_TIME.search(words) and _AN_APPROVAL.search(words):
-        return None, None if step.ours else Source(EVERY_TIME_VALUE, "words", by)
     if had is not None and number is not None and (given is None or given.value != str(number)):
         # Nobody is named for it, as in a draft from before or after a fix lowered it.
         return None, _question((number,), by)
@@ -232,15 +241,23 @@ def _number_for(
     return number, given
 
 
+def _limits(words: str) -> list[int]:
+    """The numbers the words put as a limit, in their order, each one a number that stands alone."""
+    alone = {int(number) for number in _A_NUMBER.findall(words)}
+    return [n for n in map(int, _A_NUMBER_AS_A_LIMIT.findall(words)) if n in alone]
+
+
 def _possible_numbers(words: str, drafted: Written) -> tuple[int, ...] | None:
-    """The numbers in the words that may be the approval's, the one the drafter read there first,
-    or None where none may be. Empty where there may be one, and none of them can be offered."""
+    """The numbers in the words that may be the approval's, or None where none may be: first those
+    put as a limit, then the one the drafter read there, then the rest in their order. Empty where
+    there may be one, and none of them can be offered."""
     numbers = [int(number) for number in _A_NUMBER.findall(words)]
     read = [number for number in numbers if number == drafted]
     about_approval = _AN_APPROVAL.search(words) is not None
     if not read and not (about_approval and (numbers or _A_LIMIT.search(words))):
         return None
-    possible = dict.fromkeys((*read, *(numbers if about_approval else ())))
+    limits = _limits(words) if about_approval else []
+    possible = dict.fromkeys((*limits, *read, *(numbers if about_approval else ())))
     return tuple(n for n in possible if typed_number(str(n)) is not None)[:MOST_OFFERED]
 
 

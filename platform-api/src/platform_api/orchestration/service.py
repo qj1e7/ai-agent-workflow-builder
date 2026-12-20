@@ -256,6 +256,7 @@ from platform_api.wire import (
     StepOutcome,
     TeamsPost,
 )
+from platform_api.wire import RunState as RunStateName
 
 log = logging.getLogger(__name__)
 
@@ -1646,9 +1647,12 @@ class Orchestrator:
         (checked,) = await self._checked([detail], in_full=True)
         return checked
 
-    async def list_runs(self) -> list[RunDetail]:
+    async def list_runs(
+        self, *, use_case_id: UseCaseId | None = None, states: Collection[RunStateName] = ()
+    ) -> list[RunDetail]:
         async with self._db.transaction("orchestration") as uow:
-            details = await self._details(uow, await self._store.list_runs(uow))
+            records = await self._store.list_runs(uow, use_case_id=use_case_id, states=states)
+            details = await self._details(uow, records)
         return await self._checked(details)
 
     async def use_cases_of(self, run_ids: Collection[RunId]) -> dict[RunId, UseCaseId]:

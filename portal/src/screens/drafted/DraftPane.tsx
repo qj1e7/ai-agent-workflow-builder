@@ -4,10 +4,11 @@ import type { DraftedWorkflowView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Tabs } from '../../ui/Tabs'
+import { AskTheTeam } from '../home/AskTheTeam'
 import { DISCARDED_WORDS, draftedPill, notDraftedWords, revisionWords } from './drafted'
 import { DraftPill } from '../home/Building'
 import { DRAFT_TABS, shownTab, tabsNeedingYou, type DraftTabId, type TabShown } from './draftTabs'
-import { Elapsed, Foot, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
+import { Elapsed, Foot, NotChangedLine, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
 import styles from './DraftPane.module.css'
 
 /** Said under the Checks tab while nothing has been tried and no fix is offered. */
@@ -39,6 +40,7 @@ function Workspace({ view, tab, onTab }: { view: DraftedWorkflowView; tab: Draft
         <div className={styles['head']}>
           <span className={styles['version']}>{revisionWords(view.revision)}</span>
         </div>
+        <NotChangedLine view={view} />
         <Tabs
           className={cx(styles['tabs'])}
           label="Draft sections"
@@ -101,7 +103,17 @@ export function DraftPane({ id }: { id: string }) {
   }
   if (view.state === 'discarded') return <p className="muted">{DISCARDED_WORDS}</p>
   if (view.state === 'drafting') return <Elapsed since={Date.parse(view.started_at)} />
-  if (view.state === 'not_drafted') return <p className="muted">{notDraftedWords(view.said ?? null)}</p>
+  if (view.state === 'not_drafted') {
+    // The panel's title already says it couldn't draft it. The reason, when there is one, then the card's way to get help, so it is never blank.
+    const said = view.said ?? 'I couldn’t draft that.'
+    const why = notDraftedWords(said)
+    return (
+      <>
+        {why ? <p className="muted">{why}</p> : null}
+        <AskTheTeam capability="Draft an n8n workflow" starter={`I asked the Planner for: ${view.words}\n\n${said}`} />
+      </>
+    )
+  }
   const revision = view.revision
   const tab = shownTab(view, shown?.draft === id ? shown : null)
   // Kept as it is drawn, so the next revision starts from it.

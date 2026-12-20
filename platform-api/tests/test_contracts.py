@@ -499,6 +499,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
             "question",
             "in-n8n",
             "not-drafted",
+            "not-changed",
             "waiting",
             "deployed",
             "deployed-off",

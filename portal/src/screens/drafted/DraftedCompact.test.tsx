@@ -5,6 +5,7 @@ import { describe, expect, it } from 'vitest'
 import approvalOff from '../../../../contracts/fixtures/builder/drafted.approval-off.json'
 import discarded from '../../../../contracts/fixtures/builder/drafted.discarded.json'
 import drafting from '../../../../contracts/fixtures/builder/drafted.drafting.json'
+import notChanged from '../../../../contracts/fixtures/builder/drafted.not-changed.json'
 import notDrafted from '../../../../contracts/fixtures/builder/drafted.not-drafted.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
 import waiting from '../../../../contracts/fixtures/builder/drafted.waiting.json'
@@ -76,5 +77,12 @@ describe('the newest revision’s card in the chat', () => {
     expect(text(inChat(discarded as DraftedWorkflowView))).toContain('Discarded. Nothing went live.')
     expect(text(inChat(drafting as DraftedWorkflowView))).toContain('Drafting it as an n8n workflow')
     expect(buttons(inChat(notDrafted as DraftedWorkflowView))).not.toContain('Open the draft')
+  })
+
+  it('says first that a change wasn’t made, so the draft as it was never reads as the change', () => {
+    const html = inChat(notChanged as DraftedWorkflowView)
+    expect(text(html)).toContain('I couldn’t make that change. The draft is as it was.')
+    expect(html).toContain('role="status"')
+    expect(buttons(html)).toEqual(['Open the draft'])
   })
 })

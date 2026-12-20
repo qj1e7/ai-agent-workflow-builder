@@ -245,6 +245,31 @@ def test_a_number_the_drafter_took_away_or_changed_is_asked_about(words: str):
             assert asked_about(plan, words, before) == (number,)
 
 
+def test_a_number_put_as_a_limit_is_offered_first_and_never_left_out():
+    """Only two numbers from the words are offered, and the box starts at the first. They once
+    came in the words' order, so "above 30" could be left out for the 5 and the 90 before it."""
+    many = "Close 5 of the 90 tickets, and ask an Approver above 30"
+    assert asked_about(resolve_old_incidents(), many) == (30, 5, 20)
+    days = "Set each bug with no update for 30 days to Low. Ask an Approver only above 50 tickets"
+    assert asked_about(resolve_old_incidents(), days) == (50, 30, 20)
+    projects = "Close the 3 oldest tickets in each of 12 projects. Ask an Approver above 25 tickets"
+    assert asked_about(resolve_old_incidents(), projects) == (25, 3, 20)
+
+
+def test_a_time_put_as_a_limit_is_not_taken_for_the_approval_s():
+    words = "Close bugs untouched for over 30 days, and ask an Approver above 50 tickets"
+    assert asked_about(resolve_old_incidents(), words) == (50, 30, 20)
+
+
+def test_always_ask_wins_over_a_number_that_is_not_put_as_a_limit():
+    """Every time asks the most, so the words are taken as they say it. A number put as a limit
+    beside "always" is still asked about (ABOUT_THE_APPROVAL)."""
+    every = Source(EVERY_TIME_VALUE, "words", CAROL)
+    words = "Close tickets which were untouched for 30 days. Always ask for approval."
+    for plan in (resolve_old_incidents(), asks_above(30)):
+        assert started(plan, words) == ([None], every)
+
+
 def test_a_question_nobody_answered_stays_through_a_change_in_the_chat():
     pending = Source(EVERY_TIME_VALUE, "words", CAROL, offers=(50, 20))
     before = (resolve_old_incidents(), {NUMBER: pending})

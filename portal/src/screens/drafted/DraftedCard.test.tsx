@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import drafting from '../../../../contracts/fixtures/builder/drafted.drafting.json'
+import notChanged from '../../../../contracts/fixtures/builder/drafted.not-changed.json'
 import notDrafted from '../../../../contracts/fixtures/builder/drafted.not-drafted.json'
 import question from '../../../../contracts/fixtures/builder/drafted.question.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
@@ -323,6 +324,15 @@ describe('the drafted workflow card', () => {
 
   const NOT_DRAFTED = notDrafted as DraftedWorkflowView
   const BECAUSE = 'The only Jira change I can make is creating a ticket. I can’t close, delete or edit old tickets.'
+
+  it('after a change it couldn’t make, says so first and keeps the draft as it was, with Deploy to live', () => {
+    const html = card(notChanged as DraftedWorkflowView)
+    const words = text(html)
+    expect(words.indexOf('I couldn’t make that change. The draft is as it was.')).toBeGreaterThan(-1)
+    expect(words.indexOf('I couldn’t make that change. The draft is as it was.')).toBeLessThan(words.indexOf('In short') === -1 ? Infinity : words.indexOf('In short'))
+    expect(words).toContain('Release check')
+    expect(buttons(html)).toEqual(buttons(card(ready as DraftedWorkflowView)))
+  })
 
   it('says once that it couldn’t draft it, under a heading that says so, never “The n8n workflow” (walkthrough 2, B4-02)', () => {
     const words = text(card({ ...NOT_DRAFTED, said: `I couldn’t draft that. ${BECAUSE}` }))

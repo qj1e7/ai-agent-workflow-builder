@@ -8,7 +8,7 @@ import uuid
 from collections.abc import AsyncIterator, Awaitable, Callable, Mapping, Sequence
 from copy import deepcopy
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Any
 
 import httpx
@@ -984,6 +984,113 @@ async def test_a_change_sends_the_plan_as_it_stands_and_replaces_a_waiting_appro
         {"words": "drop it", "revision": 2},
     )
     assert (stale.status_code, stale.json()["detail"]) == (409, "A newer revision is below.")
+
+
+@pytest.mark.parametrize(
+    ("answer", "not_changed"),
+    [
+        (RuntimeDown("503"), "I couldn’t make that change. The draft is as it was."),
+        (
+            WorkflowNotDrafted(
+                why="gave_up",
+                message="I couldn’t draft that. The only Jira change I can make is creating a "
+                "ticket.",
+                instead="Make a ticket for each old bug",
+                catalogue="x",
+                sent_back=[],
+                turns=4,
+            ),
+            "I couldn’t make that change. The only Jira change I can make is creating a ticket. "
+            "The draft is as it was.",
+        ),
+        (
+            NoModel(),
+            "I couldn’t make that change. No AI model is connected yet. The draft is as it was.",
+        ),
+    ],
+)
+async def test_a_change_the_drafter_couldn_t_make_keeps_the_draft_as_it_was(
+    lab: Lab, answer: WorkflowDraftResult | NoModel | RuntimeDown, not_changed: str
+):
+    """A failed change once left only "I couldn't draft that": the draft that worked was off
+    Workflows, and neither its revision nor the new one could be deployed or discarded."""
+    view = await lab.start()
+    drafted_id = view["drafted_id"]
+    assert (await lab.deploy(drafted_id, view["revision"])).status_code == 200
+    lab.drafter.answers = [answer]
+
+    r = await lab.call(
+        "alice",
+        "POST",
+        f"/api/v1/drafted-workflows/{drafted_id}/changes",
+        {"words": "post at 10:00 instead", "revision": view["revision"]},
+    )
+    assert r.status_code == 202, r.text
+    after = await lab.mine(drafted_id)
+
+    assert (after["revision"], after["card_revision"], after["state"]) == (3, 3, "draft")
+    assert (after["not_changed"], after["said"], after["instead"]) == (not_changed, None, None)
+    assert after["blocks"] == view["blocks"] and after["name"] == view["name"]
+    assert (after["can_deploy"], after["can_discard"], after["replaced_waiting"]) == (
+        True,
+        True,
+        True,
+    )
+    listed = (await lab.call("alice", "GET", "/api/v1/drafted-workflows")).json()["drafted"]
+    assert [(i["drafted_id"], i["state"]) for i in listed] == [(drafted_id, "draft")]
+    assert (await lab.deploy(drafted_id, after["revision"])).status_code == 200
+
+
+async def test_the_change_after_one_not_made_starts_from_the_draft_as_it_was(lab: Lab):
+    view = await lab.start()
+    drafted_id = view["drafted_id"]
+    lab.drafter.answers = [RuntimeDown("503")]
+    path = f"/api/v1/drafted-workflows/{drafted_id}/changes"
+    await lab.call("alice", "POST", path, {"words": "post at 10:00", "revision": 2})
+    await lab.drafted.settle()
+
+    again = await lab.call("alice", "POST", path, {"words": "post at 10:00", "revision": 3})
+    assert again.status_code == 202, again.text
+    after = await lab.mine(drafted_id)
+
+    _, _, current = lab.drafter.asked[-1]
+    assert current is not None and current.name == view["name"]
+    assert (after["revision"], after["state"], after["not_changed"]) == (4, "draft", None)
+
+
+async def test_a_first_draft_that_couldn_t_be_made_is_still_not_drafted(lab: Lab):
+    lab.drafter.answers = [RuntimeDown("503")]
+    view = await lab.start()
+
+    assert (view["state"], view["said"], view["not_changed"]) == (
+        "not_drafted",
+        "I couldn’t draft that.",
+        None,
+    )
+
+
+async def test_a_change_cut_off_by_a_restart_reads_as_not_made(lab: Lab):
+    """ADR 0051, section 4: a revision still drafting after five minutes reads as not drafted. A
+    change keeps the draft it was asked of, on its card and on Workflows."""
+    view = await lab.start()
+    drafted_id = view["drafted_id"]
+    async with lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
+            " started_at, state) VALUES (%s, 3, 'u_alice', 'post at 10:00', %s, 'drafting')",
+            (drafted_id, uow.now - timedelta(minutes=6)),
+        )
+
+    listed = (await lab.call("alice", "GET", "/api/v1/drafted-workflows")).json()["drafted"]
+    after = await lab.mine(drafted_id)
+
+    assert [(i["drafted_id"], i["state"]) for i in listed] == [(drafted_id, "draft")]
+    assert (after["revision"], after["state"], after["not_changed"]) == (
+        3,
+        "draft",
+        "I couldn’t make that change. The draft is as it was.",
+    )
+    assert after["blocks"] == view["blocks"]
 
 
 async def test_a_sent_revision_waits_for_an_approver_who_is_not_a_party(lab: Lab):

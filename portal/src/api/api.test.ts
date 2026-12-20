@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError, createApiClient, unwrap } from './client'
 import { loadConfig, parseConfig, PortalConfigError } from './config'
-import { fetchEventPage, isConflict, liveCheckRefusalOf, refusalOf } from './queries'
+import { fetchEventPage, fetchRuns, isConflict, liveCheckRefusalOf, refusalOf } from './queries'
 import { authorizedFetch, createDevSession } from './session'
 
 const LIVE_DEV = { mode: 'live', signIn: { kind: 'dev' }, jiraBrowseUrl: null }
@@ -104,6 +104,19 @@ describe('the API client', () => {
     })
     expect(unwrap(await client.GET('/api/v1/runs')).runs).toEqual([])
     expect(seen).toEqual(['bob'])
+  })
+
+  it('reads every run with no filter, and asks the platform to filter otherwise', async () => {
+    const asked: string[] = []
+    const client = clientFor('alice', (input, init) => {
+      const url = new URL(new Request(input, init).url)
+      asked.push(`${url.pathname}${url.search}`)
+      return json({ runs: [] })
+    })
+    await fetchRuns(client)
+    await fetchRuns(client, 'uc_1')
+    await fetchRuns(client, undefined, ['awaiting_approval', 'failed'])
+    expect(asked).toEqual(['/api/v1/runs', '/api/v1/runs?use_case_id=uc_1', '/api/v1/runs?state=awaiting_approval&state=failed'])
   })
 
   it('reads a page of events as JSON', async () => {

@@ -20,6 +20,7 @@ from platform_api.orchestration.n8n_calls import Asked, GuardedStep
 from platform_api.orchestration.questions import asked_by
 from platform_api.orchestration.reminders import REMIND_AFTER_NOW, RemindAfter
 from platform_api.orchestration.runs import (
+    STATE_NAMES,
     Acting,
     AwaitingApproval,
     Counted,
@@ -46,6 +47,7 @@ from platform_api.shared import (
     UseCaseId,
     UserId,
 )
+from platform_api.wire import RunState as RunStateName
 
 STATE_TYPES: Mapping[str, type[RunState]] = {
     cls.__name__: cls
@@ -335,11 +337,28 @@ class Store:
             joined_by=new_joined,
         )
 
-    async def list_runs(self, uow: UnitOfWork) -> list[RunRecord]:
+    async def list_runs(
+        self,
+        uow: UnitOfWork,
+        *,
+        use_case_id: UseCaseId | None = None,
+        states: Collection[RunStateName] = (),
+    ) -> list[RunRecord]:
+        """Every run, newest first, or only one workflow's, or only those in the named states."""
+        where: list[LiteralString] = []
+        params: list[object] = []
+        if use_case_id is not None:
+            where.append("use_case_id = %s")
+            params.append(use_case_id)
+        if states:
+            where.append("state = ANY(%s)")
+            params.append([cls.__name__ for cls, name in STATE_NAMES.items() if name in states])
         rows = await (
             await uow.conn.execute(
                 f"SELECT {RUN_COLUMNS} FROM orchestration.runs "
-                "ORDER BY started_at DESC, run_id DESC"
+                f"{'WHERE ' + ' AND '.join(where) if where else ''} "
+                "ORDER BY started_at DESC, run_id DESC",
+                params,
             )
         ).fetchall()
         return [_record(row) for row in rows]

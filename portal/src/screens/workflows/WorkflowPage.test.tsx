@@ -104,7 +104,7 @@ function render({ me = ALICE, useCase: given = AGENTS, runs = [], id, advice, la
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', scope], me)
   queryClient.setQueryData(['people', scope], TEAM)
-  queryClient.setQueryData(['runs', scope], runs)
+  queryClient.setQueryData(keys.runs(scope, useCaseId), runs)
   if (watchlist) queryClient.setQueryData(['watchlist', scope], watchlist)
   if (change) queryClient.setQueryData(keys.useCaseChange(scope, useCaseId), change)
   if (n8n) queryClient.setQueryData(['use-case', scope, useCaseId, 'n8n'], n8n)

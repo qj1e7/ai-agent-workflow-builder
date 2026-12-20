@@ -655,6 +655,7 @@
   "asks_note": null,
   "question": null,
   "notes": [],
+  "not_changed": null,
   "in_n8n": {
     "by": "carol",
     "by_name": "Carol",

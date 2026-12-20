@@ -281,6 +281,13 @@ class Claim:
     """True when no earlier try of this key began, so there is nothing in Jira to look for."""
 
 
+@dataclass
+class _Creating:
+    unanswered: bool = False
+    """This try asked Jira to create the ticket and got no answer that says whether it did: a
+    5xx, no answer, or the try's deadline while it waited."""
+
+
 class JiraWriteRecords:
     """The connector's own record of each write key, in our database (ADR 0035)."""
 
@@ -318,6 +325,17 @@ class JiraWriteRecords:
                 )
             ).fetchone()
         return None if row is None else Claim(row["started_at"], bool(row["fresh"]))
+
+    async def hold(self, key: str) -> None:
+        """Starts the claim again from now, for a try whose create got no answer: Jira may have
+        made the ticket, and Jira Cloud's search can lag behind a create. So the next try looks
+        for the label only once a whole claim has passed since the answer was lost (ADR 0035)."""
+        async with self._db.transaction("orchestration") as uow:
+            await uow.conn.execute(
+                "UPDATE orchestration.jira_writes SET claimed_at = %s "
+                "WHERE idempotency_key = %s AND ticket_key IS NULL",
+                (uow.now, key),
+            )
 
     async def release(self, key: str) -> None:
         """Ends this try's claim. A noted ticket or a dropped row is left as it is."""
@@ -398,16 +416,22 @@ class JiraWriteConnector:
             if again is not None and again.ticket_key is not None:
                 return again.ticket_key
             raise JiraUnavailable("Another try of this write is in progress.")
+        creating = _Creating()
         try:
             async with asyncio.timeout(self._deadline.total_seconds()):
-                return await self._write(action, key, claim)
+                return await self._write(action, key, claim, creating)
         except TimeoutError as late:
             seconds = round(self._deadline.total_seconds())
             raise JiraUnavailable(f"Jira did not finish within {seconds} seconds.") from late
         finally:
-            await self.records.release(key.text)
+            if creating.unanswered:
+                await self.records.hold(key.text)
+            else:
+                await self.records.release(key.text)
 
-    async def _write(self, action: WriteAction, key: WriteKey, claim: Claim) -> str:
+    async def _write(
+        self, action: WriteAction, key: WriteKey, claim: Claim, creating: _Creating
+    ) -> str:
         project = str(action.target.get("project", ""))
         label = write_label(key)
         title = str(action.fields.get("title", ""))
@@ -417,6 +441,7 @@ class JiraWriteConnector:
                 await self._accept(found, key, label, title, claim.started_at)
                 await self.records.made(key.text, found.key)
                 return found.key
+        creating.unanswered = True
         try:
             ticket = await self._jira.create_issue(
                 NewIssue(project, title, str(action.fields.get("body", "")), (label,))
@@ -424,8 +449,10 @@ class JiraWriteConnector:
         except JiraError as error:
             # A 4xx answer means Jira made nothing. A 5xx or no answer may hide a made ticket.
             if error.status is not None and error.status < 500:
+                creating.unanswered = False
                 await self.records.forget(key.text)
             raise
+        creating.unanswered = False
         await self.records.made(key.text, ticket)
         return ticket
 

@@ -109,3 +109,30 @@ async def test_a_stop_reads_the_same_from_the_run_the_list_the_workflow_and_need
     )
     assert last["stop"] == {"at": needs["stopped_at"], "what_happened": said}
     assert last["stop"]["at"] != last["at"], "it stopped three minutes after it started"
+
+
+async def test_the_list_keeps_to_one_workflow_or_to_the_states_asked_for(lab: Lab):
+    first = await workflow(lab, owner="carol")
+    other = await workflow(lab, owner="carol", name="Watch FastAPI")
+    waiting = await waiting_run(lab, first, by="carol")
+    lab.h.advance(timedelta(seconds=1))
+    stopped = await stopped_run(lab, first, by="carol")
+    lab.h.advance(timedelta(seconds=1))
+    elsewhere = await waiting_run(lab, other, by="carol")
+
+    async def listed(query: str) -> list[str]:
+        response = await lab.call("alice", "GET", f"/api/v1/runs?{query}")
+        assert response.status_code == 200, response.text
+        declared_status(lab.app, "GET", "/api/v1/runs", response)
+        return [r["run_id"] for r in response.json()["runs"]]
+
+    assert await listed("") == [elsewhere, stopped, waiting]
+    assert await listed(f"use_case_id={first}") == [stopped, waiting]
+    assert await listed("state=awaiting_approval") == [elsewhere, waiting]
+    assert await listed("state=awaiting_approval&state=failed") == [elsewhere, stopped, waiting]
+    assert await listed(f"use_case_id={other}&state=failed") == []
+
+
+async def test_a_state_the_list_does_not_know_is_refused(lab: Lab):
+    response = await lab.call("alice", "GET", "/api/v1/runs?state=AwaitingApproval")
+    assert response.status_code == 422, response.text

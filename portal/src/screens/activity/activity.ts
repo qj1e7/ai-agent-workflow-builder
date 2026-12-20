@@ -1,11 +1,23 @@
-import type { RunView } from '../../api/types'
+import type { RunState, RunView } from '../../api/types'
 import { starterName } from '../../api/labels'
+import { POLL_MS } from '../../api/queries'
 import { runPill } from '../run/words'
 import { runWhen } from '../workflows/times'
 import { stageOfRun } from '../workflows/workflow'
 
 /** How many runs Activity draws before Show more. */
 export const ACTIVITY_PAGE = 50
+
+/** How often Activity reads the runs again while none is moving. A run waiting for an Approver waits on a person, so it doesn't count as moving. */
+export const RESTING_MS = 15_000
+
+const MOVING: ReadonlySet<RunState> = new Set<RunState>(['pending', 'working', 'proposed', 'acting'])
+
+/** Every POLL_MS while some run is still moving, so its steps show as they happen, and every RESTING_MS once none is, so an open Activity page doesn't read the whole history every few seconds. */
+export function activityPoll(runs: readonly RunView[] | undefined): number {
+  if (runs === undefined) return POLL_MS
+  return runs.some((run) => MOVING.has(run.state)) ? POLL_MS : RESTING_MS
+}
 
 export const ALL_STATES = 'all'
 

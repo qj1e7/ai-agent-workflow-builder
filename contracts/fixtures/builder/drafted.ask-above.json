@@ -568,6 +568,7 @@
   "asks_note": "At 20 or fewer, nobody is asked.",
   "question": null,
   "notes": [],
+  "not_changed": null,
   "in_n8n": null,
   "can_edit_in_n8n": true,
   "can_deploy": true,

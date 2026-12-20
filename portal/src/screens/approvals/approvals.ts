@@ -29,3 +29,34 @@ export const askedRows = (waiting: readonly WaitingItem[], drafted: readonly Dra
   ...waiting.map((item) => waitingRow(item, now)),
   ...draftsAskedFor(drafted).map((item) => draftRow(item, now)),
 ]
+
+export const DRAFTS_NOT_READ = 'Could not load the drafts you sent for approval.'
+
+/** The read of the person's drafted workflows, as You asked needs it. */
+export interface DraftsRead {
+  /** Whether they are read at all: only an Operator or an Approver has drafts to list. */
+  readonly asked: boolean
+  readonly data: readonly DraftedItemView[] | undefined
+  readonly failed: boolean
+}
+
+export interface AskedSection {
+  readonly rows: readonly AskedRow[]
+  /** The drafts are still being read, so a draft that waits may be missing. */
+  readonly reading: boolean
+  /** The drafts couldn't be read, so a draft that waits may be missing. */
+  readonly failed: boolean
+}
+
+/**
+ * You asked, from Home's runs and the drafts read. While the drafts are being read, or their read failed, the section says so, and
+ * never that nothing is waiting, since a draft sent for approval may be (principle 7). Drafts read once stay shown after a failed reread.
+ */
+export function askedSection(waiting: readonly WaitingItem[], drafts: DraftsRead, now: Date): AskedSection {
+  const read = drafts.asked ? drafts.data : []
+  return {
+    rows: askedRows(waiting, read ?? [], now),
+    reading: read === undefined && !drafts.failed,
+    failed: read === undefined && drafts.failed,
+  }
+}

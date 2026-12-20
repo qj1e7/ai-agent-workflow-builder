@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { App } from '../App'
 import { ApiProvider } from '../api/context'
+import { keys } from '../api/queries'
 import { SIGNED_IN, type Session } from '../api/session'
 import type { Me } from '../api/types'
 import { ASK_HEADING } from './AskToBeAdded'
@@ -22,7 +23,7 @@ const session: Session = {
   signOut: () => Promise.resolve(),
 }
 
-function draw(me: Me, path = '/workflows'): { html: string; asked: string[] } {
+function draw(me: Me, path = '/workflows'): { html: string; asked: string[]; runKeys: readonly unknown[] } {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', session.cacheScope()], me)
   const html = renderToStaticMarkup(
@@ -36,7 +37,8 @@ function draw(me: Me, path = '/workflows'): { html: string; asked: string[] } {
   )
   // A component that would poll the platform has put its query in the cache by the time it is drawn.
   const asked = queryClient.getQueryCache().getAll().map((query) => String(query.queryKey[0]))
-  return { html, asked }
+  const runKeys = queryClient.getQueryCache().findAll({ queryKey: ['runs'] }).map((query) => query.queryKey)
+  return { html, asked, runKeys }
 }
 
 const render = (me: Me, path?: string) => draw(me, path).html
@@ -87,5 +89,9 @@ describe('someone on the People list', () => {
     const { html, asked } = draw(alice, '/settings')
     expect(asked).toEqual(expect.arrayContaining(['runs', 'teams-messages']))
     expect(html).toContain(`aria-label="${TEAMS_TITLE}"`)
+  })
+
+  it('reads only the runs waiting for an approval for its badge, not every run', () => {
+    expect(draw(alice, '/settings').runKeys).toEqual([keys.runs(session.cacheScope(), undefined, ['awaiting_approval'])])
   })
 })

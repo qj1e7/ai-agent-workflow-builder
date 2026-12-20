@@ -603,7 +603,9 @@ def test_a_try_ends_before_its_claim_and_the_claim_before_the_gateway_calls_it_l
     assert timedelta(seconds=5) <= CLAIM_LEASE - CONNECTOR_DEADLINE
 
 
-async def test_a_jira_that_never_answers_fails_the_try_in_time_and_frees_the_write(db: Database):
+async def test_a_jira_that_never_answers_fails_the_try_in_time_and_holds_the_write(db: Database):
+    """The create got no answer, so Jira may have made the ticket. The claim starts again from
+    then, and the next try looks for the label only once it has passed."""
     connector = JiraWriteConnector(
         HangingJira(),  # type: ignore[arg-type]
         db,
@@ -617,7 +619,57 @@ async def test_a_jira_that_never_answers_fails_the_try_in_time_and_frees_the_wri
     assert failed.value.retryable is True
     assert asyncio.get_running_loop().time() - started < 2
     record = await connector.records.get(WRITE.text)
-    assert record is not None and record.claimed_at is None and record.ticket_key is None
+    assert record is not None and record.claimed_at is not None and record.ticket_key is None
+    with pytest.raises(JiraUnavailable, match="in progress"):
+        await asyncio.wait_for(connector.execute(ACTION, WRITE), TIME_LIMIT)
+
+
+class LosesTheCreateAnswer:
+    """Jira makes the ticket, and its answer is lost on the way back, as behind a proxy's 502."""
+
+    def __init__(self, jira: object) -> None:
+        self._jira = jira
+
+    def __getattr__(self, name: str) -> object:
+        return getattr(self._jira, name)
+
+    async def create_issue(self, issue: NewIssue) -> str:
+        await self._jira.create_issue(issue)  # type: ignore[attr-defined]
+        raise JiraError("Jira did not answer.")
+
+
+async def claim_passed(db: Database, key: WriteKey) -> None:
+    async with db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.jira_writes SET claimed_at = claimed_at - %s"
+            " WHERE idempotency_key = %s",
+            (CLAIM_LEASE + timedelta(seconds=1), key.text),
+        )
+
+
+async def test_a_retry_soon_after_a_lost_create_answer_makes_no_second_ticket(
+    target: Target, db: Database
+):
+    """Jira Cloud's search can lag behind a create. A retry once looked for the label at once,
+    found nothing yet, and made a second ticket."""
+    practice = target.needs_practice()
+    connector = JiraWriteConnector(
+        LosesTheCreateAnswer(target.jira),  # type: ignore[arg-type]
+        db,
+        target.site,
+    )
+    with pytest.raises(JiraError):
+        await connector.execute(ACTION, WRITE)
+    [made] = [t.key for t in await practice.tickets()]
+    practice.calls.clear()
+
+    with pytest.raises(JiraUnavailable, match="in progress"):
+        await connector.execute(ACTION, WRITE)
+    assert list(practice.calls) == []
+
+    await claim_passed(db, WRITE)
+    assert await connector.execute(ACTION, WRITE) == made
+    assert [t.key for t in await practice.tickets()] == [made]
 
 
 async def test_a_found_ticket_made_before_the_write_began_is_refused(target: Target, db: Database):
