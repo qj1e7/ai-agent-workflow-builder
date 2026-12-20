@@ -25,6 +25,12 @@ export function olderJoined(newest: readonly RunView[], older: readonly RunView[
   return [...newest, ...older.filter((run) => !seen.has(run.run_id))]
 }
 
+/** While older runs aren't loaded, what the list covers: the newest runs, and with a filter how many of them are in its state. */
+export function loadedWords(shown: number, loaded: number, filter: string | null): string {
+  if (filter === null) return `Showing the newest ${String(loaded)} runs.`
+  return `${String(shown)} of the newest ${String(loaded)} runs ${shown === 1 ? 'is' : 'are'} ${filter.toLowerCase()}. Show more to look further back.`
+}
+
 export const ALL_STATES = 'all'
 
 export interface ActivityRow {

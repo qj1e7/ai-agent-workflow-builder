@@ -12,7 +12,7 @@ import { Link } from '../../ui/Link'
 import { Pill } from '../../ui/Pill'
 import styles from '../../shell/PageList.module.css'
 import type { StageTone } from '../run/words'
-import { ACTIVITY_PAGE, ALL_STATES, activityPoll, activityRows, filtered, filtersOf, olderJoined, startedWords, type ActivityRow } from './activity'
+import { ACTIVITY_PAGE, ALL_STATES, activityPoll, activityRows, filtered, filtersOf, olderJoined, loadedWords, startedWords, type ActivityRow } from './activity'
 
 const OPENED_FROM_ACTIVITY = fromPage('activity')
 
@@ -93,7 +93,7 @@ export function ActivityPage({ heading, lead, now }: { heading: string; lead: st
   } else {
     body = (
       <>
-        <div className={styles['seg']} role="group" aria-label="Filter by state">
+        <div className={styles['seg']} role="group" aria-label={nextPage === null ? 'Filter by state' : `Filter the newest ${String(rows.length)} runs by state`}>
           {[{ state: ALL_STATES, label: 'All' }, ...filters].map((filter) => (
             <button key={filter.state} type="button" aria-pressed={chosen === filter.state} onClick={() => choose(filter.state)}>
               {filter.label}
@@ -108,7 +108,7 @@ export function ActivityPage({ heading, lead, now }: { heading: string; lead: st
         {nextPage !== null ? (
           <div className={styles['more']}>
             <p className="muted" role="status">
-              {more.error === null ? `Showing the newest ${String(rows.length)} runs.` : `Could not load more runs. ${words(more.error)}`}
+              {more.error === null ? loadedWords(kept.length, rows.length, chosen === ALL_STATES ? null : (filters.find((f) => f.state === chosen)?.label ?? null)) : `Could not load more runs. ${words(more.error)}`}
             </p>
             <Button loading={more.loading} onClick={showMore}>
               {more.error === null ? 'Show more' : 'Try again'}

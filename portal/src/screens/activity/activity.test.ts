@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { RunView } from '../../api/types'
 import { POLL_MS } from '../../api/queries'
-import { activityPoll, activityRows, filtered, filtersOf, olderJoined, RESTING_MS, startedWords } from './activity'
+import { activityPoll, activityRows, filtered, filtersOf, olderJoined, loadedWords, RESTING_MS, startedWords } from './activity'
 
 const base = { events_url: '', last_seq: 0, test: false, trigger: 'person', updated_at: '2026-12-18T01:00:00Z', use_case_id: 'uc_1', use_case_version: 1, started_by: 'alice' }
 const run = (extra: Record<string, unknown>): RunView => ({ ...base, ...extra }) as unknown as RunView
@@ -73,5 +73,13 @@ describe('Activity’s pages', () => {
       ['run_c', 'working'],
       ['run_d', 'succeeded'],
     ])
+  })
+})
+
+describe('What Activity says it covers while older runs are not loaded', () => {
+  it('names the loaded runs, so a filter never reads as the whole history (principle 7)', () => {
+    expect(loadedWords(50, 50, null)).toBe('Showing the newest 50 runs.')
+    expect(loadedWords(3, 50, 'Check stopped')).toBe('3 of the newest 50 runs are check stopped. Show more to look further back.')
+    expect(loadedWords(1, 50, 'Done')).toBe('1 of the newest 50 runs is done. Show more to look further back.')
   })
 })
