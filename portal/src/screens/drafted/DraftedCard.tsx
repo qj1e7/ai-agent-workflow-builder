@@ -12,7 +12,7 @@ import { useAsker } from '../home/asker'
 import { AskPlanner, useMainButton } from '../home/primary'
 import { deployLines, DISCARDED_WORDS, draftedPath, draftedTitle, inN8nWords, notDraftedWords, OPEN_THE_DRAFT, settledWords } from './drafted'
 import { CARD_ORDER } from './draftTabs'
-import { Elapsed, Foot, Head, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
+import { Elapsed, Foot, Head, NotChangedLine, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
 import styles from './Drafted.module.css'
 
 export { EditInN8n, InN8nActions } from './DraftParts'
@@ -23,6 +23,7 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
   const pieces = piecesOf(view, work)
   return (
     <Card title={draftedTitle(view)} pill={<Head view={view} revision={view.revision} life={work.life} />} status={statusOf(view, work)} actions={<Foot view={view} send={work.send} onProblem={work.setProblem} />}>
+      <NotChangedLine view={view} />
       {CARD_ORDER.map((id) => (
         <Fragment key={id}>{pieces[id]}</Fragment>
       ))}
@@ -33,13 +34,14 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
 
 /**
  * The newest revision in the chat: its title, where it stands and one button that opens the draft beside the chat (ADR 0081, point 7).
- * On a wide screen the draft opens by itself when this card arrives, as a run or a request does.
+ * On a wide screen the draft opens by itself when this card arrives, as a run or a request does. A change the drafter couldn't make
+ * says so first, so the card never reads as if it was made.
  */
 function CompactDraft({ view }: { view: DraftedWorkflowView }) {
   const main = useMainButton()
   const life = useLife(view)
   useShowBesideOnWide({ kind: 'draft', id: view.drafted_id })
-  const stands = inN8nWords(view) ?? deployLines(view)[0]?.words
+  const stands = view.not_changed ?? inN8nWords(view) ?? deployLines(view)[0]?.words
   return (
     <Card
       title={draftedTitle(view)}

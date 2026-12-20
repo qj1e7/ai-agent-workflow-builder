@@ -526,6 +526,18 @@ export function piecesOf(view: DraftedWorkflowView, work: DraftWork, where: 'car
   }
 }
 
+/**
+ * Said first when the drafter couldn't make the change this revision was asked for. The revision is then the draft as it was, so it
+ * keeps every way forward, and nothing reads as if the change was made (principle 7).
+ */
+export function NotChangedLine({ view }: { view: Pick<DraftedWorkflowView, 'not_changed'> }) {
+  return view.not_changed ? (
+    <p className={styles['problem']} role="status" data-not-changed>
+      {view.not_changed}
+    </p>
+  ) : null
+}
+
 /** The line about what went wrong, under a revision's pieces and above its foot. */
 export function ProblemLine({ work }: { work: DraftWork }) {
   return work.problem ? (

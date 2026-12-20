@@ -459,6 +459,12 @@ class DraftedWorkflowView(WireModel):
         description="What came back from n8n with this revision that didn't count, such as a "
         "channel typed there that the platform can't post in, in words to show on the card."
     )
+    not_changed: str | None = Field(
+        default=None,
+        description="When the drafter couldn't make the change this revision was asked for: why, "
+        "in words to show first on its card. The revision is then the one before it, as it was, "
+        "so the draft keeps every way forward. Null otherwise.",
+    )
     in_n8n: DraftedInN8nView | None = Field(
         description="Who has its copy open in their own space in n8n, without the "
         "platform's keys. Done in n8n reads it back as a new revision."

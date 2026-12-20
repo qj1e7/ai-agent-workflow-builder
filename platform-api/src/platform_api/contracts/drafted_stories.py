@@ -49,6 +49,7 @@ from platform_api.builder.drafted_views import (
     PlaceChoicesOut,
 )
 from platform_api.builder.drafted_workflows import (
+    COULDNT_DRAFT,
     DISCARDED,
     IN_N8N_NOW,
     READ_BACK,
@@ -59,6 +60,7 @@ from platform_api.builder.drafted_workflows import (
     DraftedInN8nView,
     DraftedWorkflowView,
     answer_first,
+    not_changed_words,
     report_settings,
     setting_views,
 )
@@ -905,6 +907,15 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "made_by": "drafter",
                 "simulation": None,
                 "sandbox": None,
+            }
+        ),
+        # A change the drafter couldn't make: revision 2, as it was, under revision 3's card.
+        "builder/drafted.not-changed.json": ready.model_copy(
+            update={
+                "revision": 3,
+                "card_revision": 3,
+                "words": "Post at 10:00 instead",
+                "not_changed": not_changed_words(COULDNT_DRAFT),
             }
         ),
         "builder/drafted.waiting.json": waiting,

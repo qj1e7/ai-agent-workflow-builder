@@ -8,6 +8,8 @@ import checkNotFound from '../../../../contracts/fixtures/builder/drafted.check-
 import discarded from '../../../../contracts/fixtures/builder/drafted.discarded.json'
 import drafting from '../../../../contracts/fixtures/builder/drafted.drafting.json'
 import inN8n from '../../../../contracts/fixtures/builder/drafted.in-n8n.json'
+import notChanged from '../../../../contracts/fixtures/builder/drafted.not-changed.json'
+import notDrafted from '../../../../contracts/fixtures/builder/drafted.not-drafted.json'
 import question from '../../../../contracts/fixtures/builder/drafted.question.json'
 import ready from '../../../../contracts/fixtures/builder/drafted.ready.json'
 import sandboxRefused from '../../../../contracts/fixtures/builder/drafted.sandbox-refused.json'
@@ -168,5 +170,18 @@ describe('the draft pane', () => {
   it('says a discarded draft is discarded, and a draft being drafted is still going', () => {
     expect(text(draw(discarded as DraftedWorkflowView))).toContain('Discarded. Nothing went live.')
     expect(draw(drafting as DraftedWorkflowView)).not.toContain('data-view')
+  })
+
+  it('says above the tabs that a change wasn’t made, whichever tab is open, and keeps every way forward', () => {
+    const html = draw(notChanged as DraftedWorkflowView)
+    const top = html.slice(0, html.indexOf('data-view="steps"'))
+    expect(text(top)).toContain('I couldn’t make that change. The draft is as it was.')
+    expect(buttons(bar(html))).toEqual(['Ask for a change', 'Edit in the sandbox', 'Send for approval', 'Discard'])
+  })
+
+  it('is never blank for a draft that couldn’t be made: the title says so, and Ask the team is there', () => {
+    const html = draw(notDrafted as DraftedWorkflowView)
+    expect(buttons(html)).toEqual(['Ask the team'])
+    expect(html).not.toContain('<p class="muted"></p>')
   })
 })

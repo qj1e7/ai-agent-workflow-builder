@@ -315,6 +315,8 @@ NO_MODEL: Final = "I couldn’t draft that. No AI model is connected yet."
 MODEL_REFUSED_DRAFT: Final = f"I couldn’t draft that. {MODEL_REFUSED}."
 N8N_NOT_READY: Final = "I couldn’t draft that. n8n is not ready yet."
 PAUSED: Final = "Drafting is paused while the platform updates."
+NOT_CHANGED: Final = "I couldn’t make that change."
+AS_IT_WAS: Final = "The draft is as it was."
 N8N_IMAGE: Final = "n8nio/n8n"
 """The repository of the n8n image the drafter's catalogue names (contracts/n8n/catalogue.json)."""
 CHANGED: Final = (
@@ -521,6 +523,9 @@ class Revision:
     """A task the drafter could draft in this one's place, when it couldn't draft it."""
     stored_digest: str | None = None
     """The digest it was stored with, when it was stored with a key's old name (#560)."""
+    not_changed: str | None = None
+    """Why the change it was asked for wasn't made, when the drafter couldn't make it. It is then
+    the revision before it, as it was."""
 
     def is_version(self, digest: str) -> bool:
         """Whether the workflow version with this digest was set up from this revision, under
@@ -1353,6 +1358,7 @@ class DraftedWorkflows:
             kept = await _kept(conn, drafted_id)
         if kept is None:
             return None
+        kept = await self._past_its_time(kept)
         self._ensure_copy(kept)
         self._ensure_open_copy(kept)
         return await self._view(kept, viewer, ASK_NOW)
@@ -1402,7 +1408,8 @@ class DraftedWorkflows:
                     found,
                 )
             ).fetchall()
-            return [k for r in rows if (k := await _kept(conn, str(r["drafted_id"]))) is not None]
+            kept = [k for r in rows if (k := await _kept(conn, str(r["drafted_id"]))) is not None]
+        return [await self._past_its_time(k) for k in kept]
 
     async def _items(
         self, kept: Sequence[Kept], decides: Mapping[str, str]
@@ -2643,7 +2650,7 @@ class DraftedWorkflows:
             return
         if self._n8n is not None and await self._n8n.n8n_version() is None:
             ready = await self._n8n.error_workflow_id() is not None
-            await _finish(self._db, drafted_id, number, said=PAUSED if ready else N8N_NOT_READY)
+            await self._not_made(drafted_id, number, PAUSED if ready else N8N_NOT_READY)
             return
         current = kept.current_plan(number)
         result = await self._drafting.draft(revision.words, await self._facts_for(), current)
@@ -2651,18 +2658,64 @@ class DraftedWorkflows:
             case WorkflowDrafted(plan=plan, catalogue=catalogue):
                 await self._lay_out(kept, number, plan, catalogue)
             case WorkflowNotDrafted(message=message, instead=instead):
-                await _finish(self._db, drafted_id, number, said=message, instead=instead)
+                await self._not_made(drafted_id, number, message, instead)
             case KeyPasted(message=message):
-                await _finish(self._db, drafted_id, number, said=message)
+                await self._not_made(drafted_id, number, message)
             case NoModel():
-                await _finish(self._db, drafted_id, number, said=NO_MODEL)
+                await self._not_made(drafted_id, number, NO_MODEL)
             case RuntimeDown(detail=detail):
                 log.warning("the drafter did not answer for %s: %s", drafted_id, detail)
-                await _finish(self._db, drafted_id, number, said=COULDNT_DRAFT)
+                await self._not_made(drafted_id, number, COULDNT_DRAFT)
             case ModelProblem(reason=reason):
                 log.warning("the drafter's model failed for %s: %s", drafted_id, reason)
                 said = MODEL_REFUSED_DRAFT if reason in REFUSED_REASONS else COULDNT_DRAFT
-                await _finish(self._db, drafted_id, number, said=said)
+                await self._not_made(drafted_id, number, said)
+
+    async def _not_made(
+        self, drafted_id: str, number: int, said: str, instead: str | None = None
+    ) -> None:
+        """Ends a drafting revision the drafter couldn't make. A change asked of a draft that was
+        made keeps that draft: the revision becomes the one before it, as it was, with why the
+        change wasn't made. So a change that fails never takes away a draft that worked, or its
+        place on Workflows. A first draft that fails ends as not drafted, with `instead`."""
+        async with self._db.transaction("builder") as uow:
+            kept = await _kept(uow.conn, drafted_id)
+            before = None if kept is None else _drafted_before(kept, number)
+            if before is None or before.plan is None or before.document is None:
+                kept_it, claimed = False, None
+            else:
+                kept_it = await _as_it_was(
+                    uow.conn,
+                    drafted_id,
+                    number,
+                    before.number,
+                    not_changed_words(said),
+                    self._copies.building,
+                    uow.now,
+                )
+                claimed = (
+                    await self._simulations.claim(uow.conn, before.document, uow.now)
+                    if kept_it and needs_nothing(before.plan, before.sources, before.document)
+                    else None
+                )
+        if kept_it:
+            await self._started(drafted_id, NewRevision(number, claimed))
+        elif before is None:
+            await _finish(self._db, drafted_id, number, said=said, instead=instead)
+
+    async def _past_its_time(self, kept: Kept) -> Kept:
+        """A change still drafting past the drafter's limit, as after a restart, ends now as not
+        made, so the draft it was asked of is back on its card and on Workflows at once."""
+        newest = kept.newest
+        if (
+            newest.state != "drafting"
+            or self._drafting_now(newest)
+            or _drafted_before(kept, newest.number) is None
+        ):
+            return kept
+        await self._not_made(kept.drafted_id, newest.number, COULDNT_DRAFT)
+        async with self._db.connection("builder") as conn:
+            return await _kept(conn, kept.drafted_id) or kept
 
     def _draft_in_the_background(self, drafted_id: str, number: int) -> None:
         task = asyncio.create_task(self._draft_safely(drafted_id, number), context=apart())
@@ -2676,16 +2729,16 @@ class DraftedWorkflows:
             # Only the error's type: the words could be in its message.
             log.error("drafting %s failed: %s", drafted_id, type(error).__name__)
             try:
-                await _finish(self._db, drafted_id, number, said=COULDNT_DRAFT)
+                await self._not_made(drafted_id, number, COULDNT_DRAFT)
             except Exception as again:
                 log.error("could not record that %s failed: %s", drafted_id, type(again).__name__)
 
     async def _lay_out(self, kept: Kept, number: int, plan: WorkflowPlan, catalogue: str) -> None:
         if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
-            await _finish(self._db, kept.drafted_id, number, said=N8N_NOT_READY)
+            await self._not_made(kept.drafted_id, number, N8N_NOT_READY)
             return
         if not drafts_for(catalogue, await self._n8n.n8n_version()):
-            await _finish(self._db, kept.drafted_id, number, said=PAUSED)
+            await self._not_made(kept.drafted_id, number, PAUSED)
             return
         async with self._db.connection("builder") as conn:
             taken = await names_in_use(conn, kept.use_case_id)
@@ -3145,6 +3198,7 @@ class DraftedWorkflows:
                 "asks_note": when.note,
                 "question": None if question is None else question.id,
                 "notes": list(newest.notes),
+                "not_changed": newest.not_changed,
                 "can_edit_in_n8n": editing and built and await self._may_edit_in_n8n(viewer),
                 "can_deploy": deployable,
                 "needs": None if needs is None else needs_view(needs),
@@ -3649,6 +3703,45 @@ async def _insert_revision(
     )
 
 
+def not_changed_words(said: str) -> str:
+    """Why a change wasn't made, from the words a draft that couldn't be made would say."""
+    why = said.removeprefix(COULDNT_DRAFT).strip()
+    return " ".join(part for part in (NOT_CHANGED, why, AS_IT_WAS) if part)
+
+
+async def _as_it_was(
+    conn: Connection,
+    drafted_id: str,
+    number: int,
+    before: int,
+    not_changed: str,
+    building: str | None,
+    now: datetime,
+) -> bool:
+    """Ends a drafting revision as revision `before`, unchanged, with why the change it was asked
+    for wasn't made. `building` marks its own copy in the sandbox n8n as building. False when the
+    revision had already ended."""
+    finished = await conn.execute(
+        "UPDATE builder.drafted_revisions AS r SET state = 'drafted', finished_at = %s,"
+        " plan = e.plan, catalogue = e.catalogue, document = e.document, digest = e.digest,"
+        " grade = e.grade, findings = e.findings, sources = e.sources, notes = e.notes,"
+        " said = NULL, instead = NULL, not_changed = %s, sandbox = %s, sandbox_at = %s"
+        " FROM builder.drafted_revisions AS e"
+        " WHERE r.drafted_id = %s AND r.revision = %s AND r.state = 'drafting'"
+        " AND e.drafted_id = r.drafted_id AND e.revision = %s AND e.state = 'drafted'",
+        (
+            now,
+            not_changed,
+            building,
+            None if building is None else now,
+            drafted_id,
+            number,
+            before,
+        ),
+    )
+    return finished.rowcount == 1
+
+
 async def _finish(
     db: Database,
     drafted_id: str,
@@ -3859,8 +3952,8 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
         await conn.execute(
             "SELECT revision, asked_by, words, started_at, state, plan, document, digest, said,"
             " made_by, sources, catalogue, notes, sandbox, sandbox_at, sandbox_workflow_id,"
-            " sandbox_findings, instead FROM builder.drafted_revisions WHERE drafted_id = %s"
-            " ORDER BY revision",
+            " sandbox_findings, instead, not_changed FROM builder.drafted_revisions"
+            " WHERE drafted_id = %s ORDER BY revision",
             (drafted_id,),
         )
     ).fetchall()
@@ -3882,6 +3975,7 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
                 tuple(str(n) for n in r["notes"] or ()),
                 copy_of(r, row["sandbox_sent_back"]),
                 r["instead"],
+                not_changed=r["not_changed"],
             )
         )
         for r in rows
