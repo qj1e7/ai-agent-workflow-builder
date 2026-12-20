@@ -21,7 +21,7 @@ import { Flag, Words } from '../explain/Report'
 import { ADD_SYSTEM_PATH } from '../settings/systems'
 import { RunLine } from '../run/RunLine'
 import { openPendingTab } from '../../ui/newTab'
-import { WithN8nLogin } from '../workflows/N8nLoginHint'
+import { SetN8nPasswordAfter, WithN8nLogin } from '../workflows/N8nLoginHint'
 import { workingWords } from '../run/words'
 import {
   addedWords,
@@ -531,6 +531,7 @@ export function ProblemLine({ work }: { work: DraftWork }) {
   return work.problem ? (
     <p className={styles['problem']} role="alert">
       {work.problem}
+      <SetN8nPasswordAfter problem={work.problem} />
     </p>
   ) : null
 }

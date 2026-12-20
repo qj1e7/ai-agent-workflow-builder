@@ -10,6 +10,7 @@ import { useRetryAfter } from '../home/HomeItem'
 import { retryProblem } from '../home/home'
 import { useOpenSandbox } from '../workflows/Change'
 import { sandboxOf } from '../workflows/sandboxChange'
+import { SetN8nPasswordAfter } from '../workflows/N8nLoginHint'
 import styles from './RunPage.module.css'
 
 export const OPEN_IN_N8N = 'Open in n8n'
@@ -50,6 +51,7 @@ export function RunMore({ runId, useCaseId, retry, n8n }: RunMoreProps) {
       {problem ? (
         <p className={styles['problem']} role="alert">
           {problem}
+          <SetN8nPasswordAfter problem={problem} />
         </p>
       ) : null}
     </div>

@@ -542,6 +542,14 @@ describe('n8n access on People and permissions', () => {
     expect(row).not.toContain('Set your n8n password')
   })
 
+  it('puts that Act as line in an info note with its icon, so it is not missed where the link would be', () => {
+    const acting: Me = { ...CAROL, real_person: { id: 'alice', display: 'Alice' } }
+    const html = rowOf(render({ me: acting, tab: 'people', people: withCarol({ n8n_account: 'invited' }), myN8n: meN8nReady as MyN8nOut }), 'Carol')
+    const note = html.match(/<div [^>]*data-acted-as-password[^>]*>[\s\S]*?Only Carol sees the link to set it/)?.[0] ?? ''
+    expect(note, 'an info note').toMatch(/^<div [^>]*class="[^"]*_note_[^"]*_info_/)
+    expect(note, 'with its icon first').toMatch(/^<div [^>]*><svg[^>]*aria-hidden="true"/)
+  })
+
   it('never shows the link on another person’s row', () => {
     const html = render({ me: ALICE, tab: 'people', people: withCarol({ n8n_account: 'invited' }), myN8n: meN8nInvited as MyN8nOut })
     expect(html).not.toContain('Set your n8n password')

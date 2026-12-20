@@ -22,7 +22,7 @@ import { liveCheckLine, mayOpenInN8n } from '../liveCheckWords'
 import { useOpenSandbox } from '../workflows/Change'
 import { UseNewNamesButton } from '../workflows/MovedRepositories'
 import { sandboxOf } from '../workflows/sandboxChange'
-import { WithN8nLogin } from '../workflows/N8nLoginHint'
+import { SetN8nPasswordAfter, WithN8nLogin } from '../workflows/N8nLoginHint'
 import { movedPress, movedStep, viewerOf } from '../workflows/workflow'
 import { draftPath } from './card'
 import { useNote } from './ChatProvider'
@@ -139,6 +139,7 @@ export function OpenInN8nButton({ useCaseId, label, primary, describedBy }: { us
       {open.problem ? (
         <p className={styles['problem']} role="alert">
           {open.problem}
+          <SetN8nPasswordAfter problem={open.problem} />
         </p>
       ) : null}
     </>

@@ -12,6 +12,7 @@ import { ASK_N8N_ACCESS, CHECK_AGAIN, PLATFORM_TEAM_FIXES } from '../drafted/sen
 import { TestAgainButton } from '../home/HomeItem'
 import type { Viewer } from './workflow'
 import styles from './Workflows.module.css'
+import { SetN8nPasswordAfter } from './N8nLoginHint'
 
 /**
  * Once its deploy's check on the real systems didn't pass, an Operator may check the draft again for a while (ADR 0061, amended 6
@@ -97,13 +98,13 @@ export function useDraft(useCase: UseCaseView, viewer: Viewer): Draft | null {
   const passed = failed ? (useCase.test_run_passed ?? null) : null
   // A pass puts nothing live: the draft stays a Draft and its button is Send for approval again (ADR 0066, amended 13 Dec 2026, point 2).
   const checkAgain = failed && refused === null && passed === null
-  const problems = (
-    problem || send.problem ? (
-      <p className={styles['problem']} role="alert">
-        {problem ?? send.problem}
-      </p>
-    ) : null
-  )
+  const wrong = problem || send.problem ? (problem ?? send.problem) : null
+  const problems = wrong ? (
+    <p className={styles['problem']} role="alert">
+      {wrong}
+      <SetN8nPasswordAfter problem={wrong} />
+    </p>
+  ) : null
   if (drafted && viaDrafted && drafted.state === 'draft' && drafted.in_n8n) {
     return { words: inN8nWords(drafted) ?? IN_N8N_WORDS, wordsId, checks: null, buttons: <InN8nActions view={drafted} onProblem={setProblem} />, problem: problems, anyway: null, changeIsButton: false }
   }

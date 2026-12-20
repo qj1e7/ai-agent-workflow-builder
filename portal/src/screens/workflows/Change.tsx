@@ -13,7 +13,7 @@ import { ProtoAlert, ProtoEdit, ProtoStop } from '../../ui/protoIcons'
 import { curly, EDIT_IN_SANDBOX, KEEP_THE_CHANGE, needsWords, WHAT_CHANGED, YES_DISCARD } from '../drafted/drafted'
 import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, FIX_IT_FOR_ME, FIX_NEVER, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, showsChange, sureDiscard } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
-import { WithN8nLogin } from './N8nLoginHint'
+import { SetN8nPasswordAfter, WithN8nLogin } from './N8nLoginHint'
 import styles from './Workflows.module.css'
 
 interface OpenProps {
@@ -88,6 +88,7 @@ export function MakeASandboxCopy({ useCaseId, offer, leads, running, label, draf
       {open.problem ? (
         <p className={styles['problem']} role="alert">
           {open.problem}
+          <SetN8nPasswordAfter problem={open.problem} />
         </p>
       ) : null}
     </div>

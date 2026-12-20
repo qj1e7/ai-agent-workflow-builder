@@ -38,6 +38,7 @@ import { Versions } from './Versions'
 import { useDraft } from './DraftActions'
 import { UseCaseSimulation } from './UseCaseSimulation'
 import { ChangeBanner, useOpenSandbox, WithdrawChange } from './Change'
+import { SetN8nPasswordAfter } from './N8nLoginHint'
 import { changeLink, leadingPress, sandboxOf } from './sandboxChange'
 import { mayOpenInN8n } from '../liveCheckWords'
 import { DEPLOY_AGAIN } from '../drafted/drafted'
@@ -477,6 +478,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
       {openSandbox.problem ? (
         <p className={styles['problem']} role="alert">
           {openSandbox.problem}
+          <SetN8nPasswordAfter problem={openSandbox.problem} />
         </p>
       ) : null}
       {draft?.problem}
