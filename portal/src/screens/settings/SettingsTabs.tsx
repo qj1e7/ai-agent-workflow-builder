@@ -4,7 +4,9 @@ import { canChangeSettings, isOperator } from '../../api/me'
 import { useMe, useModelSettings } from '../../api/queries'
 import { Tabs } from '../../ui/Tabs'
 import { useSystems } from '../../api/capabilityQueries'
-import { useApprovalControlReady, useConfirmations } from '../../api/settingsQueries'
+import { useErrorWords } from '../../api/context'
+import { useApprovalControlKnown, useConfirmations } from '../../api/settingsQueries'
+import { Button } from '../../ui/Button'
 import { whatItCanDoPath } from '../agents/agents'
 import { AiUsageSection } from './AiUsageSection'
 import { ApprovalTab } from './ApprovalTab'
@@ -13,7 +15,7 @@ import { PeopleTab } from './PeopleTab'
 import { systemsNeedYou } from './systems'
 import { SystemsTab } from './SystemsTab'
 import { TeamDefaultsTab } from './TeamDefaultsTab'
-import { APPROVAL_TAB_KINDS, modelNeedsYou, needsYou, PEOPLE_TAB_KINDS, sectionFrom, settingsTabsFor, tabFrom, WHAT_IT_CAN_DO_OPERATORS_ONLY, type SettingsTab } from './settings'
+import { APPROVAL_NOT_KNOWN_WORDS, APPROVAL_TAB_KINDS, modelNeedsYou, needsYou, PEOPLE_TAB_KINDS, sectionFrom, settingsTabsFor, tabFrom, WHAT_IT_CAN_DO_OPERATORS_ONLY, type SettingsTab } from './settings'
 import styles from './Settings.module.css'
 
 function useNeedsAttention(): Record<SettingsTab, boolean> {
@@ -33,7 +35,9 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
   const [params, setParams] = useSearchParams()
   const me = useMe().data
   const operator = isOperator(me)
-  const approvalReady = useApprovalControlReady()
+  const control = useApprovalControlKnown()
+  const approvalReady = control.ready
+  const errorWords = useErrorWords()
   const tab = tabFrom(params.get('tab'), approvalReady)
   const section = sectionFrom(params.get('tab'))
   const attention = useNeedsAttention()
@@ -81,7 +85,20 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
         </div>
       ) : tab === 'approval' ? (
         <div className={styles['section']} id="settings-approval">
-          <ApprovalTab myId={me?.id} now={now} />
+          {approvalReady === true ? (
+            <ApprovalTab myId={me?.id} now={now} />
+          ) : control.failed ? (
+            <div role="alert">
+              <p>
+                {APPROVAL_NOT_KNOWN_WORDS} {errorWords(control.error)}
+              </p>
+              <Button onClick={control.retry}>Try again</Button>
+            </div>
+          ) : (
+            <p className="muted" role="status">
+              Loading
+            </p>
+          )}
         </div>
       ) : (
         <div className={styles['section']}>

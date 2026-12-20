@@ -11,9 +11,19 @@ import { stageAnswers, type Answer } from './stageAnswers'
 import { settledOf, stageFactsOf, triggerWords, type NameOf, type Settled, type StageFacts } from './words'
 import type { TroubleshootingProps } from './Outcome'
 
-export function approvalIdOf(run: RunView, model: RunModel): string | null {
+/**
+ * Which request the page reads. An approval link names its own request, so an old link never picks up a later request on the same
+ * run (review F01). Without one, it is the run's latest request.
+ */
+export function approvalIdOf(run: RunView, model: RunModel, pinned: string | null = null): string | null {
+  if (pinned) return pinned
   if (model.approvalId) return model.approvalId
   return 'approval' in run ? (run.approval?.approval_id ?? null) : null
+}
+
+/** The run's later request, when the page shows an earlier one, so the page can point to it. */
+export function newerApprovalOf(pinned: string | null, model: Pick<RunModel, 'approvalId'>): string | null {
+  return pinned !== null && model.approvalId !== null && model.approvalId !== pinned ? model.approvalId : null
 }
 
 export function useNameOf(model: RunModel): NameOf {
@@ -39,6 +49,14 @@ export interface RunStory {
   /** The rows beside the troubleshooter's face while the run is not stopped. */
   readonly answers: readonly Answer[]
   readonly stopped: Pick<TroubleshootingProps, 'advice' | 'loading' | 'me' | 'reports' | 'nameOf' | 'modelOff'>
+}
+
+/** What the page and the panel read beyond the story: how the read of the request went, and the run's newer request. */
+export interface RunStoryRead extends RunStory {
+  /** The read of the request failed, so the page offers Try again instead of loading for ever (review F19). */
+  readonly approvalRead: { readonly failed: boolean; readonly error: unknown; readonly retry: () => void }
+  /** A later request on the same run, while the page shows an earlier one from its link (review F01). */
+  readonly newerApprovalId: string | null
 }
 
 export interface StoryInputs {
@@ -116,13 +134,14 @@ function useReadAgainAt(moment: string, read: (() => unknown) | null): void {
  * Everything the card, the panel and the page say about one run, read once from the run's own events and its workflow, so the
  * three never disagree (principle 7). The stage is the run's state in the words every screen shares.
  */
-export function useRunStory(run: RunView, live: LiveRun): RunStory {
+export function useRunStory(run: RunView, live: LiveRun, pinnedApprovalId: string | null = null): RunStoryRead {
   const me = useMe().data
   const modelOff = useModelOff()
   const nameOf = useNameOf(live.head)
   const useCase = useUseCase(run.use_case_id)
-  const approvalId = approvalIdOf(run, live.head)
-  const waiting = live.shown.phase.state === 'awaiting_approval'
+  const approvalId = approvalIdOf(run, live.head, pinnedApprovalId)
+  const newerApprovalId = newerApprovalOf(pinnedApprovalId, live.head)
+  const waiting = live.shown.phase.state === 'awaiting_approval' && newerApprovalId === null
   const approval = useApproval(approvalId ?? '', { poll: waiting, enabled: approvalId !== null })
   useReadAgainAt(approvalMomentOf(live.head), approvalId === null ? null : approval.refetch)
   const attempt = live.head.chat.filter((item) => item.kind === 'retried').length
@@ -130,5 +149,6 @@ export function useRunStory(run: RunView, live: LiveRun): RunStory {
   const blocks = (useCase.data?.blocks?.length ?? 0) > 0
   const ran = useRunBlocks(blocks ? blocksReadOf(run, live.head) : null).data ?? null
   const story = storyOf({ run, live, me, nameOf, useCase: useCase.data, approval: approval.data, advice: troubleshoot.data, adviceLoading: troubleshoot.isPending, modelOff, now: new Date(), ran })
-  return { ...story, useCase, approvalId }
+  const approvalRead = { failed: approval.isError && approval.data === undefined, error: approval.error, retry: () => void approval.refetch() }
+  return { ...story, useCase, approvalId, approvalRead, newerApprovalId }
 }

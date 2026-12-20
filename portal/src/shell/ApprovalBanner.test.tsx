@@ -43,12 +43,13 @@ const registry = (state: 'planned' | 'ready') => ({
   capabilities: capabilities.capabilities.map((capability) => (capability.id === 'approval.switch' ? { ...capability, state } : capability)),
 })
 
-function render(me: Me, state: 'planned' | 'ready' = 'ready'): string {
+function render(me: Me, state: 'planned' | 'ready' | 'failed' = 'ready'): string {
   const session = createDevSession({ getItem: () => me.id, setItem: () => undefined })
   const user = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', user], me)
-  queryClient.setQueryData(['capabilities', user], registry(state))
+  if (state === 'failed') queryClient.getQueryCache().build(queryClient, { queryKey: ['capabilities', user] }).setState({ status: 'error', error: new Error('503'), fetchStatus: 'idle' })
+  else queryClient.setQueryData(['capabilities', user], registry(state))
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
@@ -74,8 +75,9 @@ describe('the approval-off banner', () => {
     expect(asked.every((enabled) => !enabled)).toBe(true)
   })
 
-  it('shows nothing while approval is off but the switch is still planned', () => {
-    expect(render(ALICE, 'planned')).toBe('')
+  it('says approval is off from who is signed in alone, whatever the registry says or when it can’t be read (review F02)', () => {
+    for (const state of ['planned', 'failed'] as const) expect(text(render(ALICE, state))).toContain('Approval is off. Workflows go live without an Approver.')
+    expect(asked.every((enabled) => !enabled)).toBe(true)
   })
 
   it('says who turned it off, the second Admin who confirmed it, and when, once the switch is ready', () => {
