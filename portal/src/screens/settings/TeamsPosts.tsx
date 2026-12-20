@@ -134,7 +134,7 @@ function TeamsPostForm({ row, label, onDone, onCancel }: FormProps) {
           <Button small variant="primary" type="submit" loading={save.isPending}>
             {TEST_AND_SAVE}
           </Button>
-          <Button small onClick={onCancel}>
+          <Button small disabled={save.isPending} onClick={onCancel}>
             Cancel
           </Button>
         </div>

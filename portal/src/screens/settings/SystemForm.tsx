@@ -20,6 +20,7 @@ import {
   shownFields,
   startOf,
   STOP_ANYTIME_WORDS,
+  TEST_SAVES_WORDS,
   waysOf,
   whereWords,
   wherePointed,
@@ -147,8 +148,9 @@ export function SystemFormView({ form, values, phase, problem, checked, found = 
         ) : (
           <div className={styles['buttons']}>
             <Button small variant="primary" onClick={onTest}>
-              Test connection
+              Test and save
             </Button>
+            <span className={styles['small']}>{TEST_SAVES_WORDS}</span>
           </div>
         )}
       </>
@@ -196,7 +198,7 @@ export function SystemFormView({ form, values, phase, problem, checked, found = 
             {back}
           </Step>
         )}
-        <Step n={hasWays ? 3 : 2} label={signingIn ? 'Sign in' : 'Test connection'} done={phase === 'pass'} live>
+        <Step n={hasWays ? 3 : 2} label={signingIn ? 'Sign in' : 'Test and save'} done={phase === 'pass'} live>
           {signingIn && phase !== 'pass' ? (
             <SigningIn key={String(values[form.fields[0]?.name ?? ''])} way={signingIn} systemName={name} address={String(values[form.fields[0]?.name ?? ''])} onSaved={(system) => onSignedIn?.(system)} />
           ) : (

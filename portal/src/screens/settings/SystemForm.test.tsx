@@ -13,7 +13,7 @@ import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { MoveOut, SystemFormOut, SystemId } from '../../api/types'
 import { type FormPhase, SystemForm, SystemFormView } from './SystemForm'
-import { initialValues, startOf, type FieldValues } from './systems'
+import { initialValues, startOf, TEST_SAVES_WORDS, type FieldValues } from './systems'
 
 const ZEN = zendesk as SystemFormOut
 const WAYS = confluence as SystemFormOut
@@ -48,7 +48,7 @@ describe('a system whose address decides how it connects', () => {
     expect(text(html)).toContain('Where is your Confluence?')
     expect(text(html)).toContain('How it connects Fill in Web address first')
     expect(html).not.toContain('type="password"')
-    expect(buttonsIn(html)).not.toContain('Test connection')
+    expect(buttonsIn(html)).not.toContain('Test and save')
   })
 
   it('asks for a service account at atlassian.net, and for an access token anywhere else', () => {
@@ -74,13 +74,13 @@ describe('a system whose address decides how it connects', () => {
     expect(day).toContain('type="date"')
     expect(text(day)).toContain('Fill in Day it ends first')
     for (const said of [{ tokenEnds: 'never' }, { tokenEnds: 'unknown' }, { tokenEnds: 'day', tokenEndsOn: '2027-06-30' }]) {
-      expect(buttonsIn(draw(WAYS, { values: { ...asked, ...said } }))).toContain('Test connection')
+      expect(buttonsIn(draw(WAYS, { values: { ...asked, ...said } }))).toContain('Test and save')
     }
   })
 
   it('offers the test once its own fields are filled in, and then says the site, the account and the access', () => {
     const values = at('codesparks.atlassian.net', { clientId: 'an-id', clientSecret: 'a-secret' })
-    expect(buttonsIn(draw(WAYS, { values }))).toContain('Test connection')
+    expect(buttonsIn(draw(WAYS, { values }))).toContain('Test and save')
     const { system } = confluenceCloud
     const passed = text(draw(WAYS, { values: { ...values, clientSecret: '' }, phase: 'pass', checked: system.state_words, found: system }))
     expect(passed).toContain('Site: https://codesparks.atlassian.net')
@@ -198,8 +198,8 @@ describe('the system form, step 2', () => {
     expect(text(draw(ZEN, { values: { ...FILLED, email: '' } }))).toContain('Fill in Email first')
   })
 
-  it('offers Test connection once they are filled', () => {
-    expect(buttonsIn(draw(ZEN, { values: FILLED }))).toEqual(['Test connection', 'Cancel'])
+  it('offers Test and save once they are filled', () => {
+    expect(buttonsIn(draw(ZEN, { values: FILLED }))).toEqual(['Test and save', 'Cancel'])
   })
 
   it('says it is asking while the test runs, and locks the boxes', () => {
@@ -220,17 +220,22 @@ describe('the system form, step 2', () => {
     const html = draw(ZEN, { values: FILLED, problem: 'Zendesk didn’t accept it. n8n said: Couldn’t connect with these settings' })
     expect(html).toMatch(/role="alert"/)
     expect(text(html)).toContain('Zendesk didn’t accept it. n8n said: Couldn’t connect with these settings')
-    expect(buttonsIn(html)).toEqual(['Test connection', 'Cancel'])
+    expect(buttonsIn(html)).toEqual(['Test and save', 'Cancel'])
   })
 
   it('tests a system n8n cannot test as any other, then says what the check could not tell', () => {
     const checked = 'The check only reads, so it can’t say if this key may also make changes.'
-    expect(buttonsIn(draw(PD, { values: { apiToken: 'k' } }))).toEqual(['Test connection', 'Cancel'])
+    expect(buttonsIn(draw(PD, { values: { apiToken: 'k' } }))).toEqual(['Test and save', 'Cancel'])
     expect(text(draw(PD, { values: { apiToken: '' }, phase: 'pass', checked }))).toContain(`PagerDuty answered. It is Working. ${checked}`)
   })
 
-  it('says the person can stop at any step', () => {
-    expect(text(draw(ZEN))).toContain('You can stop at any step. Nothing changes until the test passes.')
+  it('says the person can stop at any step, and never that nothing changes, since testing a key also saves it (F13)', () => {
+    expect(text(draw(ZEN))).toContain('You can stop at any step. Nothing is saved until you press Test and save.')
+    expect(text(draw(ZEN))).not.toContain('Nothing changes until the test passes')
+  })
+
+  it('says before the click that Test and save keeps a key n8n has no test for, as Not tested (F13)', () => {
+    expect(text(draw(ZEN, { values: FILLED }))).toContain(TEST_SAVES_WORDS)
   })
 })
 

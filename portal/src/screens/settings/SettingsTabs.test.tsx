@@ -23,7 +23,7 @@ import { ApiError, type ApiClient } from '../../api/client'
 import { sendN8nAccess } from '../../api/settingsQueries'
 import { createDevSession } from '../../api/session'
 import type { ConfirmationOut, ConnectionOut, Me, ModelOut, MyN8nOut, PersonOut, SystemOut, SystemsView } from '../../api/types'
-import { MODEL_READ_ONLY_WORDS, NO_MODEL_WORDS, notNowWords } from './ModelTab'
+import { MODEL_CHECKING_WORDS, MODEL_READ_ONLY_WORDS, NO_MODEL_WORDS, notNowWords } from './ModelTab'
 import { PEOPLE_LEAD } from './PeopleTab'
 import { n8nAccessWords, ONLY_ADMINS_WORDS, SETTINGS_OFF_WORDS, settingsErrorWords } from './settings'
 import { SettingsTabs } from './SettingsTabs'
@@ -176,14 +176,16 @@ describe('the Connections tab mark', () => {
 })
 
 describe('the AI model tab', () => {
-  it('shows the model in use with only the last 2 characters of its key', () => {
+  it('shows the model in use with only the last 2 characters of its key, and calls it Saved until the health check answers (F21)', () => {
     const main = text(render())
-    expect(main).toContain('Connected')
+    expect(main).toContain('Saved AI Singapore gateway')
+    expect(main).toContain(MODEL_CHECKING_WORDS)
+    expect(main).not.toContain('Connected')
     expect(main).toContain('AI Singapore gateway · claude-haiku-5-5')
     expect(main).toContain('API key ending x7. Saved by Alice on Mon 2 Nov. It answered the test in 1.4 s.')
   })
 
-  it('says when the model in use refuses its calls, why in the platform’s words, and what to do, and says Connected again once a call works', () => {
+  it('says when the model in use refuses its calls, why in the platform’s words, and what to do, and says Working, with when it was checked, once a call works', () => {
     const model = (state: ConnectionOut['state'], problem: string | null, fix: string | null): ConnectionOut => ({
       id: 'model',
       name: 'AI model',
@@ -204,7 +206,8 @@ describe('the AI model tab', () => {
     expect(quiet).toContain('Not working right now')
     expect(quiet).toContain('Anthropic is not answering.')
     const back = text(render({ connections: [model('working', null, null)] }))
-    expect(back).toContain('Connected')
+    expect(back).toContain('Working AI Singapore gateway')
+    expect(back).toContain('It answered the test in 1.4 s. Checked today, 10:00.')
     expect(back).not.toContain('Needs attention')
   })
 
