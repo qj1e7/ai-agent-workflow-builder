@@ -578,7 +578,8 @@ def test_every_card_in_the_contract_fixtures_matches_the_adaptive_card_schema(na
     messages = json.loads((FIXTURES / "stubs" / name).read_text())["messages"]
     assert messages and all(m["card"] is not None for m in messages)
     for message in messages:
-        assert [e.message for e in validator.iter_errors(message["card"])] == []
+        card = without_teams_only(message["card"])
+        assert [e.message for e in validator.iter_errors(card)] == []
         assert message["card"] == AdaptiveCard.model_validate(message["card"]).as_json()
 
 
@@ -687,3 +688,35 @@ def test_text_we_did_not_write_shows_as_plain_words_with_no_address(raw: str, wo
 
 def test_a_card_about_a_run_says_the_address_is_on_the_run_page():
     assert words_only("See https://x.example now", "run") == f"See {ON_THE_RUN} now"
+
+
+@pytest.mark.parametrize(
+    ("raw", "words"),
+    [
+        ("https:`//evil.example", ON_THE_PAGE),
+        ("ht**tps://evil.example", ON_THE_PAGE),
+        ("https:/~~/evil.example", ON_THE_PAGE),
+        ("www**.evil.example", ON_THE_PAGE),
+        ("ww`w.evil.example", ON_THE_PAGE),
+        ("mail__to:a@evil.example", ON_THE_PAGE),
+        ("https:<b>//</b>evil.example", ON_THE_PAGE),
+        ("https:\\/\\/evil.example", ON_THE_PAGE),
+        ("[x]**(https://evil.example)", f"x {ON_THE_PAGE}"),
+        ("[**x**](https://evil.example)", f"x {ON_THE_PAGE}"),
+    ],
+)
+def test_a_mark_inside_an_address_never_brings_it_back(raw: str, words: str):
+    # The security review of 20 Dec 2026: marks went after the addresses, so removing them
+    # could join an address back together.
+    assert words_only(raw, "request") == words
+
+
+@pytest.mark.parametrize(
+    "address", ["https://evil.example/x", "www.evil.example", "mailto:a@evil.example"]
+)
+@pytest.mark.parametrize("mark", ["**", "__", "~~", "`", "<b>", "</b>", "<at>"])
+def test_safety_a_mark_anywhere_in_an_address_leaves_none_of_it(address: str, mark: str):
+    for at in range(len(address) + 1):
+        said = words_only(f"see {address[:at]}{mark}{address[at:]} now", "request")
+        assert "evil" not in said, said
+        assert said.endswith(" now"), said

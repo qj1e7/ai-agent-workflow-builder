@@ -317,17 +317,22 @@ def _left_out(found: re.Match[str], page: Page) -> str:
 
 def words_only(text: str, page: Page) -> str:
     """Text we did not write as plain words on one line, for a Teams card (ADR 0036, amended 20 Dec
-    2026). Characters shown as nothing go first, so none can split a marker. A markdown link
-    shows its words and its target, and a tag only what it holds. Each address, which "://", a
-    "www." that starts a host (as `inert` reads one) or "mailto:" starts, becomes ADDRESS_ON. Last,
-    markdown's marks go: bold, strike and code marks, a heading's "#", a quote's ">", a list's
-    bullet, and a "*" or "_" around words. One inside a word stays, as in snake_case."""
+    2026). Characters shown as nothing go first, so none can split a marker. Then markdown's
+    marks go: a tag but what it holds, bold, strike and code marks, a heading's "#", a quote's
+    ">", a list's bullet, and a "*" or "_" around words. One inside a word stays, as in
+    snake_case. A markdown link shows its words and its target.
+
+    Each address goes last, so no mark removed after it can join one back together: anything
+    "://", a "www." that starts a host (as `inert` reads one) or "mailto:" starts becomes
+    ADDRESS_ON, until none is left."""
     words = _ESCAPED.sub(r"\1", _visible(text))
-    words = _LINK.sub(lambda m: f"{m[1]} {m[2]}", words)
     words = _TAG.sub("", _AUTOLINK.sub(r"\1", words))
-    words = _ADDRESS.sub(lambda m: _left_out(m, page), words)
     words = _HEADING_MARK.sub("", _LINE_MARK.sub("", words))
-    said = " ".join(_EMPHASIS.sub("", _MARKS.sub("", words)).split())
+    words = _EMPHASIS.sub("", _MARKS.sub("", words))
+    words = _LINK.sub(lambda m: f"{m[1]} {m[2]}", words)
+    while (left := _ADDRESS.sub(lambda m: _left_out(m, page), words)) != words:
+        words = left
+    said = " ".join(words.replace("](", "] (").split())
     # A space at either end joins it to the words we wrote beside it.
     return f"{' ' * text[:1].isspace()}{said}{' ' * text[-1:].isspace()}" if said else ""
 
