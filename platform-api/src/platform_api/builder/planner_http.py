@@ -59,7 +59,11 @@ CurrentLimit = Annotated[AnswerLimit, Depends(current_limit)]
     },
 )
 async def answer(
-    body: AnswerIn, principal: CurrentPrincipal, front: CurrentFront, limit: CurrentLimit
+    body: AnswerIn,
+    principal: CurrentPrincipal,
+    front: CurrentFront,
+    limit: CurrentLimit,
+    request: Request,
 ) -> PlannerReply:
     # Counted against the person really signed in, so acting as others gives no extra model calls.
     if body.text is not None and not limit.allow((principal.real or principal).user_id):
@@ -68,6 +72,10 @@ async def answer(
         case NoSuchWorkflow():
             raise HTTPException(404, "No such workflow")
         case reply:
+            # A fallback is a 200, so it is counted here, or a timeout would look like a success.
+            counter = getattr(request.app.state, "offline_answers", None)
+            if reply.answer == "offline" and counter is not None:
+                counter.add()
             return reply
 
 

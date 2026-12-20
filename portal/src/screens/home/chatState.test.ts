@@ -153,3 +153,57 @@ describe('the side panel’s short history', () => {
     expect(shownBy(desks, 'bob')).toBeNull()
   })
 })
+
+describe('a reply that comes back after New chat (review F03)', () => {
+  const ANSWER_A: PlannerReply = { trace_id: null, answer: 'reply', form: 'answer', text: 'Answer to A only', software: null, about: [] } as unknown as PlannerReply
+  const ANSWER_B: PlannerReply = { trace_id: null, answer: 'reply', form: 'answer', text: 'Answer to B', software: null, about: [] } as unknown as PlannerReply
+  const twoChats = run([
+    ['alice', { type: 'sent', text: 'A', chat: 'chat-a' }],
+    ['alice', { type: 'new_chat' }],
+    ['alice', { type: 'sent', text: 'B', chat: 'chat-b' }],
+  ])
+  const shown = (desks: Desks) => deskOf(desks, 'alice').thread.messages.map((m) => (m.kind === 'me' ? m.text : m.kind === 'reply' ? `${m.typed}:${(m.reply as { text?: string }).text ?? ''}` : m.kind))
+
+  it('drops the answer to A, whichever arrives first, and keeps B’s answer under B', () => {
+    const aFirst = run(
+      [
+        ['alice', { type: 'answered', reply: ANSWER_A, typed: 'A', chat: 'chat-a' }],
+        ['alice', { type: 'answered', reply: ANSWER_B, typed: 'B', chat: 'chat-b' }],
+      ],
+      twoChats,
+    )
+    const bFirst = run(
+      [
+        ['alice', { type: 'answered', reply: ANSWER_B, typed: 'B', chat: 'chat-b' }],
+        ['alice', { type: 'answered', reply: ANSWER_A, typed: 'A', chat: 'chat-a' }],
+      ],
+      twoChats,
+    )
+    expect(shown(aFirst)).toEqual(['B', 'B:Answer to B'])
+    expect(shown(bFirst)).toEqual(['B', 'B:Answer to B'])
+  })
+
+  it('drops a failure of A, so B’s request, its box and its line stay as they are', () => {
+    const failed = run([['alice', { type: 'failed', chat: 'chat-a', restore: 'A', problem: 'That didn’t send. Try again.' }]], twoChats)
+    expect(shown(failed)).toEqual(['B', 'thinking'])
+    expect(deskOf(failed, 'alice')).toMatchObject({ text: '', problem: null })
+  })
+
+  it('takes back the request and restores the box when the chat shown is the one that failed', () => {
+    const failed = run([['alice', { type: 'failed', chat: 'chat-b', restore: 'B', problem: 'That didn’t send. Try again.' }]], twoChats)
+    expect(shown(failed)).toEqual([])
+    expect(deskOf(failed, 'alice')).toMatchObject({ text: 'B', problem: 'That didn’t send. Try again.' })
+  })
+})
+
+describe('an example or a chip sent while words wait in the box (review F23)', () => {
+  it('keeps the words in the box when it is sent, and when it fails', () => {
+    const sent = run([
+      ['alice', { type: 'typed', text: 'my own request' }],
+      ['alice', { type: 'sent', text: 'Keep track of the LangGraph version', chat: 'c1', keepsBox: true }],
+    ])
+    expect(deskOf(sent, 'alice').text).toBe('my own request')
+    const failed = run([['alice', { type: 'failed', chat: 'c1', restore: null, problem: 'That didn’t send. Try again.' }]], sent)
+    expect(deskOf(failed, 'alice')).toMatchObject({ text: 'my own request', problem: 'That didn’t send. Try again.' })
+  })
+})

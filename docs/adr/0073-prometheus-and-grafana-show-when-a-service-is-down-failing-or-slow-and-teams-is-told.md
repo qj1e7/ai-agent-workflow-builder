@@ -67,6 +67,7 @@ We tried the n8n and Portal changes on 17 Dec 2026. Each page answered on 9464 w
 | `wab_approval_requests_last_day` and `wab_runs_waiting` | platform-api, read from PostgreSQL | none |
 | `wab_check_ok` | platform-api, its `/healthz/ready` checks, whether PostgreSQL answers, and each part it must have: the sealing key, the write gateway and a finished start | the check's name |
 | `wab_check_not_run_yet` | platform-api. 1 while a daily check has never run and the platform began less than 26 hours ago. Platform check failing waits on it. `/healthz/ready` still says the check doesn't pass | the check's name |
+| `wab_planner_offline_answers_total` | platform-api. Each Planner answer that came back as the fallback, such as a model too slow to read the task. It is a `2xx`, so the request times never show it | none |
 | `n8n_http_request_duration_seconds` | n8n | method, status code |
 | n8n's and Python's default numbers, such as memory | n8n, platform-api, agent-runtime | fixed by each library |
 

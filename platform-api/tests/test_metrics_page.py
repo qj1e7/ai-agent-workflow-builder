@@ -17,6 +17,7 @@ from platform_api import serve
 from platform_api.app import create_app
 from platform_api.auth import ConfigError
 from platform_api.bootstrap import LoadedWorkflow, record_status
+from platform_api.builder.planner import OfflineReply, offline
 from platform_api.db import Database
 from platform_api.metrics import PlatformNumbers
 from platform_api.n8n_door import N8nDoor
@@ -165,6 +166,27 @@ def test_a_request_counts_under_its_route_s_pattern(client: TestClient):
     assert "run_01JD" not in page
 
 
+class _OfflineFront:
+    """A Planner whose model was too slow, so every answer is the fallback."""
+
+    async def answer(self, body: object, viewer: object) -> OfflineReply:
+        return offline("too_slow")
+
+
+def test_a_planner_answer_that_fell_back_is_counted_though_it_is_a_200():
+    """Review F30: a timeout came back as a 200 with answer=offline, unseen in request times."""
+    app = create_app(WITH_METRICS)
+    app.state.planner_front = _OfflineFront()
+    client = TestClient(app, raise_server_exceptions=False)
+    assert value(read_page(client), "wab_planner_offline_answers_total") == 0
+    for _ in range(2):
+        reply = client.post(
+            "/api/v1/planner/answer", json={"text": "x"}, headers={"X-Dev-User": "alice"}
+        )
+        assert reply.json()["answer"] == "offline", reply.text
+    assert value(read_page(client), "wab_planner_offline_answers_total") == 2
+
+
 @pytest.mark.parametrize(
     "path",
     [
@@ -271,6 +293,7 @@ ALLOWED: dict[str, set[str]] = {
     "wab_runs_last_day": {"state"},
     "wab_approval_requests_last_day": set(),
     "wab_runs_waiting": set(),
+    "wab_planner_offline_answers_total": set(),
     "wab_check_ok": {"check"},
     "wab_check_not_run_yet": {"check"},
     **SEEN_IN_PYTHON,

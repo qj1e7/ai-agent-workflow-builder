@@ -141,7 +141,7 @@ describe('what a step says', () => {
   const said = (id: string, html: string, pathname = '/') => lookOf(step(id), on(html), pathname)
 
   it('points at the thing itself when it is on the page', () => {
-    expect(said('describe', page('/'))).toMatchObject({ place: 'planner-box', why: 'Nothing is sent until you press Enter or Send. You don’t need to send it.' })
+    expect(said('describe', page('/'))).toMatchObject({ place: 'planner-box', why: 'What you type is sent only when you press Enter or Send. You don’t need to send it.' })
     expect(said('open-workflow', page('/workflows'), '/workflows')).toMatchObject({ place: 'workflow-row' })
   })
 

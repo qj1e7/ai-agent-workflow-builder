@@ -13,7 +13,7 @@ describe('the box’s Examples list', () => {
     expect(html).toMatch(/^<dialog[^>]*aria-labelledby="([^"]+)"/)
     const label = /aria-labelledby="([^"]+)"/.exec(html)?.[1]
     expect(html).toContain(`<h2 id="${label}">${EXAMPLES_TITLE}</h2>`)
-    expect(html).toContain('Pick one to ask the Planner.')
+    expect(html).toContain('Picking one sends it to the Planner now. What you typed stays in the box.')
     expect(html).toMatch(/<button[^>]*>Close<\/button>/)
   })
 

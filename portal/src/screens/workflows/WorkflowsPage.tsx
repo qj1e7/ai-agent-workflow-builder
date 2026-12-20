@@ -28,6 +28,7 @@ import { StatusPills } from './Status'
 import { ToolTile, toolOf } from './ToolTile'
 import { STATE_LABEL } from './stateWords'
 import { RequestView } from './RequestView'
+import { useNewWorkflow } from '../home/ChatProvider'
 import { REQUEST_PARAM } from './requests'
 import { FollowingSection } from './Sections'
 import { changeProblem, changeWords, FILTERS, isOff, lastRunParts, meansOutOfDate, missedRunsShort, NO_RUNS, pressChange, REFRESH_MS, rowsOf, viewerOf, workflowPath, type Filter, type Row } from './workflow'
@@ -325,8 +326,10 @@ function ReadOnlyNote() {
 
 function NewWorkflow() {
   const me = useMe().data
+  // A new workflow starts a new chat, so the box never stays on a drafted workflow they were changing (review F05).
+  const startNew = useNewWorkflow()
   return me && isOperator(me) ? (
-    <ButtonLink to="/" variant="primary" icon={ButtonPlus}>
+    <ButtonLink to="/" variant="primary" icon={ButtonPlus} onClick={startNew ?? undefined}>
       New workflow
     </ButtonLink>
   ) : null

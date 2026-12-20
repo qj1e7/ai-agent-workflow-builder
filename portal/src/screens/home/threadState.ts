@@ -35,9 +35,12 @@ export interface Said {
 export const sayInRegion = (now: Said | null, id: number, text: string): Said | null => (now?.id === id && now.text === text ? now : { id, text })
 
 export type ThreadAction =
-  | { readonly type: 'sent'; readonly text: string; readonly chat: string; readonly at?: number }
-  | { readonly type: 'answered'; readonly reply: PlannerReply; readonly typed: string }
-  | { readonly type: 'failed' }
+  /** `keepsBox` is set when the words came from a chip or an example, not the box, so what they typed there stays. */
+  | { readonly type: 'sent'; readonly text: string; readonly chat: string; readonly at?: number; readonly keepsBox?: boolean }
+  /** `chat` names the chat the request went in. An answer for a chat they left, with New chat, is dropped, never shown under another request. */
+  | { readonly type: 'answered'; readonly reply: PlannerReply; readonly typed: string; readonly chat?: string }
+  /** `restore` goes back in the box and `problem` under it, only while the request's chat is still the one shown. */
+  | { readonly type: 'failed'; readonly chat?: string; readonly restore?: string | null; readonly problem?: string }
   /** A version someone published in n8n, found while the chat is open. It comes with no message from the person before it. */
   | { readonly type: 'arrived'; readonly reply: PlannerReply }
   | { readonly type: 'resumed'; readonly start: CardStart }
@@ -56,6 +59,7 @@ export function threadReducer(state: Thread, action: ThreadAction): Thread {
       return { messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'thinking', id: me + 1, pressed: action.at ?? null }], last: me + 1, chat: state.chat ?? action.chat }
     }
     case 'answered':
+      if (!sameChat(state, action.chat)) return state
       return { ...state, messages: state.messages.map((m) => (m.kind === 'thinking' ? { kind: 'reply', id: m.id, reply: action.reply, typed: action.typed, pressed: m.pressed } : m)) }
     case 'asked_behind': {
       const me = state.last + 1
@@ -75,6 +79,7 @@ export function threadReducer(state: Thread, action: ThreadAction): Thread {
       return { ...state, messages: [...before, card, ...waiting], last: state.last + 1 }
     }
     case 'failed':
+      if (!sameChat(state, action.chat)) return state
       return { ...state, messages: state.messages.slice(0, -2) }
     case 'resumed':
       return { ...state, messages: [...state.messages, { kind: 'card', id: state.last + 1, start: action.start }], last: state.last + 1 }
@@ -82,6 +87,9 @@ export function threadReducer(state: Thread, action: ThreadAction): Thread {
       return EMPTY
   }
 }
+
+/** Whether a reply belongs to the chat shown: always, for a reply that names no chat. */
+export const sameChat = (state: Thread, chat: string | undefined): boolean => chat === undefined || state.chat === chat
 
 /** The drafted workflow whose card a message is, or null for any other message. */
 export function draftedIn(message: Message): string | null {

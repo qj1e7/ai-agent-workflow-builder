@@ -575,19 +575,33 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     latest.current = { form, plan: planQuery.data ? { task, answer: planQuery.data } : null, phase, live, keeping }
   })
 
-  const persist = (onDone?: (saved: string) => void) => {
+  // What the last save that landed held, so leaving the page right after New chat saved it doesn't save it a second time.
+  const landed = useRef<{ form: Form; plan: Planned | null } | null>(null)
+  /** Saves the card as a draft, or null when it keeps nothing. It rejects when the save fails, after the card says why. */
+  const save = (): Promise<string> | null => {
     const now = latest.current
-    if (now.phase.kind !== 'open' || settingUp.current || now.keeping !== 'keeps' || session.cacheScope() !== owner) return
+    if (now.phase.kind !== 'open' || settingUp.current || now.keeping !== 'keeps' || session.cacheScope() !== owner) return null
     const saved = draft.current ?? newIdempotencyKey()
     draft.current = saved
     memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps' })
-    draftOrder
-      .saved(saveDraft.mutateAsync({ draftId: saved, draft: { content: draftContent(now.form, now.plan) } }))
-      .then(
-        () => onDone?.(saved),
-        (error: unknown) => setSaveProblem(words(error)),
-      )
+    return draftOrder.saved(saveDraft.mutateAsync({ draftId: saved, draft: { content: draftContent(now.form, now.plan) } })).then(
+      () => {
+        landed.current = { form: now.form, plan: now.plan }
+        return saved
+      },
+      (error: unknown) => {
+        setSaveProblem(words(error))
+        throw error
+      },
+    )
   }
+  const persist = (onDone?: (saved: string) => void) => void save()?.then((saved) => onDone?.(saved), () => undefined)
+  // New chat waits for this save before it clears the chat, so it never says a draft is saved when the save failed.
+  useEffect(() => {
+    memory.flush.keep(async () => {
+      if (await save()) setSaveProblem(null)
+    })
+  })
 
   useEffect(() => {
     memory.keep({ form, draft: draft.current, phase, keeping })
@@ -621,7 +635,9 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     return () => {
       alive.current = false
       setTimeout(() => {
-        if (!alive.current && latest.current.live && latest.current.phase.kind === 'open') persist()
+        const now = latest.current
+        const unchanged = landed.current?.form === now.form && landed.current.plan?.answer === now.plan?.answer
+        if (!alive.current && now.live && now.phase.kind === 'open' && !unchanged) persist()
       }, 0)
     }
     // Leaving the page keeps what is on the card as a draft. A card a newer answer replaced was kept when it was replaced.

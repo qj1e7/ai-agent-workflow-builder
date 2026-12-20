@@ -34,6 +34,7 @@ from platform_api.metrics import (
     CountRequests,
     MetricsPage,
     MetricsPort,
+    OfflineAnswers,
     PlatformNumbers,
     RequestTimes,
     page_registry,
@@ -137,6 +138,7 @@ def create_app(env: Mapping[str, str] | None = None) -> FastAPI:
         registry = page_registry()
         page = MetricsPage(settings.metrics_key, registry, PlatformNumbers(app.state))
         app.add_middleware(CountRequests, times=RequestTimes(registry))
+        app.state.offline_answers = OfflineAnswers(registry)
         app.add_middleware(MetricsPort, page=page, door=door)
     app.add_middleware(SecurityHeaders)
     app.include_router(builder_http.router)

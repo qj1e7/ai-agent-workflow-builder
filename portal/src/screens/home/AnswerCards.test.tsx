@@ -669,7 +669,15 @@ describe('the offline answer', () => {
     const refused = draw({ ...(offline as OfflineReply), why: 'model_refused' })
     expect(buttons(refused)).toEqual(['Open the Software watchlist', 'Check the AI model'])
     expect(refused).toMatch(/<a[^>]*href="\/settings\?tab=model"[^>]*>Check the AI model<\/a>/)
-    for (const why of ['too_slow', 'trouble'] as const) expect(buttons(draw({ ...(offline as OfflineReply), why }))).toEqual(['Open the Software watchlist'])
+    for (const why of ['too_slow', 'trouble'] as const) expect(buttons(draw({ ...(offline as OfflineReply), why }))).toEqual(['Try again', 'Change it first', 'Open the Software watchlist'])
+  })
+
+  it('after a timeout, offers their exact words again, sent as they were or put back in the box to change (review F30)', () => {
+    const typed = 'Raise a Jira ticket in KAN after an Approver says yes, when I press Run now'
+    const html = draw({ ...(offline as OfflineReply), why: 'too_slow' }, { typed })
+    expect(buttons(html).slice(0, 2)).toEqual(['Try again', 'Change it first'])
+    expect(html.match(/class="[^"]*_primary_[^"]*"/g) ?? [], 'one main button, Try again').toHaveLength(1)
+    for (const why of ['no_model', 'model_refused', 'model_failing'] as const) expect(buttons(draw({ ...(offline as OfflineReply), why }, { typed }))).not.toContain('Try again')
   })
 
   it('gives an Operator who is no Admin no Settings button, since only an Admin changes Settings (ADR 0069)', () => {

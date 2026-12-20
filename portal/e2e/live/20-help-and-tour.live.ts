@@ -300,7 +300,7 @@ test('what the steps say about Enter, Teams and Act as is what the app does', as
   await openTour(page)
   const heading = card(page).getByRole('heading')
 
-  await expect(card(page)).toContainText('Nothing is sent until you press Enter or Send. You don’t need to send it.')
+  await expect(card(page)).toContainText('What you type is sent only when you press Enter or Send. You don’t need to send it.')
   await page.locator('#planner-box').fill('Tell me when langchain-ai/langgraph has a new release')
   await expect(heading, 'typing is enough to finish the step').toHaveText('See what needs you')
   expect(api.writes, 'typing sends nothing').toEqual([])

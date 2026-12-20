@@ -83,6 +83,8 @@ export interface CardMemory extends Slot<CardKept> {
   readonly removals: Slot<Readonly<Record<string, ChangeFeedback['notice']>>>
   /** The workflow “explain it” meant when the answer arrived, or null for none, so the card doesn't change as the side panel does. */
   readonly focus: Slot<string | null>
+  /** Saves an open set-up card as a draft now. New chat waits for it, and keeps the chat when it rejects. */
+  readonly flush: Slot<() => Promise<void>>
   /** How many parts of the set-up card are open, which the lead above the card reads, so the line and the footer never disagree. */
   readonly open: Watched<number>
 }
@@ -94,11 +96,11 @@ export interface RequestRef {
 }
 
 export function newCardMemory(): CardMemory {
-  return { ...slot<CardKept>(), edit: slot<EditKept>(), beside: slot<true>(), run: slot<string>(), approvals: slot<readonly RequestRef[]>(), removals: slot<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: slot<string | null>(), open: watched<number>() }
+  return { ...slot<CardKept>(), edit: slot<EditKept>(), beside: slot<true>(), run: slot<string>(), approvals: slot<readonly RequestRef[]>(), removals: slot<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: slot<string | null>(), flush: slot<() => Promise<void>>(), open: watched<number>() }
 }
 
 const forgets = <T,>(): Slot<T> => ({ kept: () => undefined, keep: () => undefined })
 
-export const NO_MEMORY: CardMemory = { ...forgets<CardKept>(), edit: forgets<EditKept>(), beside: forgets<true>(), run: forgets<string>(), approvals: forgets<readonly RequestRef[]>(), removals: forgets<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: forgets<string | null>(), open: unwatched<number>() }
+export const NO_MEMORY: CardMemory = { ...forgets<CardKept>(), edit: forgets<EditKept>(), beside: forgets<true>(), run: forgets<string>(), approvals: forgets<readonly RequestRef[]>(), removals: forgets<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: forgets<string | null>(), flush: forgets<() => Promise<void>>(), open: unwatched<number>() }
 
 export const CardMemoryContext = createContext<CardMemory>(NO_MEMORY)
