@@ -11,13 +11,13 @@ from dataclasses import dataclass
 from typing import Literal
 
 from platform_api.orchestration.teams import (
-    OPEN_IN,
     AdaptiveCard,
-    OpenUrl,
     TextBlock,
     TextRun,
     _plain,  # pyright: ignore[reportPrivateUsage]
     _runs,  # pyright: ignore[reportPrivateUsage]
+    header,
+    open_in,
 )
 
 logger = logging.getLogger(__name__)
@@ -43,14 +43,15 @@ def request_card(notice: RequestNotice) -> AdaptiveCard:
     return AdaptiveCard(
         fallbackText=FALLBACK,
         body=[
-            TextBlock(text=title, weight="bolder"),
+            header("Team request", "New", "emphasis"),
+            TextBlock(text=title, weight="bolder", size="large", spacing="medium"),
             _runs(
-                _plain(notice.asked_by_name, weight="bolder"),
+                _plain(notice.asked_by_name, weight="bolder", page="request"),
                 TextRun(text=what),
             ),
             TextBlock(text="Open the request to read it. Nothing can be answered in Teams."),
         ],
-        actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
+        actions=[open_in(notice.open_url)],
     )
 
 

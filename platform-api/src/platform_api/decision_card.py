@@ -121,8 +121,8 @@ def theirs(text: str) -> DecisionPiece:
 
     Markdown stays as it was typed, because a card gives it no meaning. So the app must draw a
     piece as a text node, never as HTML or markdown. Teams reads basic markdown in its text
-    fields, so there a piece that isn't ours may go only in a `TextRun`, with its links broken by
-    `inert` (ADR 0036)."""
+    fields, so there a piece that isn't ours may go only in a `TextRun`, as plain words with no
+    address (`words_only`, ADR 0036)."""
     whole = _cleaned(text)
     return _cut_from(whole, shortened(whole, THEIRS_LIMIT))
 

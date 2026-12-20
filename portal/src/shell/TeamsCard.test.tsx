@@ -25,19 +25,27 @@ function draw(card: AdaptiveCard): string {
 const text = (html: string) => html.replace(/<\/?(?:span|strong)\b[^>]*>/g, '').replace(/<[^>]*>/g, ' ').replaceAll('&#x27;', "'").replace(/\s+/g, ' ').trim()
 
 describe('the approval card', () => {
-  it('says the approval page’s lines in the same order, then its one link', () => {
-    const { title, tag, rows, ai_summary, stands } = asked.card
-    const line = (pieces: { text: string }[]) => pieces.map((piece) => piece.text).join('')
-    const lines = [line(title), tag, ...rows.flatMap((row) => [row.label, ...row.lines.map(line)]), ai_summary.label, ai_summary.text, line(stands)]
-    expect(text(draw(WAITING))).toBe([...lines.filter(Boolean), 'Open in AI Workflow Builder'].join(' '))
+  it('draws every line of the card in order, then its one link', () => {
+    type Part = { type: string; text?: string; inlines?: { text: string }[]; items?: Part[]; columns?: { items: Part[] }[] }
+    const lines = (part: Part): string[] =>
+      part.items?.flatMap(lines) ?? part.columns?.flatMap((column) => column.items.flatMap(lines)) ?? [part.text ?? (part.inlines ?? []).map((run) => run.text).join('')]
+    const said = (WAITING.body as Part[]).flatMap(lines)
+    expect(text(draw(WAITING))).toBe([...said, 'Open in AI Workflow Builder'].join(' '))
+    expect(said.slice(0, 4)).toEqual(['AI Workflow Builder', 'Approval request', asked.card.tag, asked.card.title.map((piece) => piece.text).join('')])
   })
 
   it('says until when, and what happens if nobody answers', () => {
     expect(text(draw(WAITING))).toContain('Until Thursday 5 Nov at 10:14. If nobody answers by then, nothing is written.')
   })
 
-  it('keeps the AI summary in a box of its own, under its label', () => {
-    expect(text(/<div[^>]*>([\s\S]*?)<\/div>/.exec(draw(WAITING))?.[1] ?? '')).toBe('AI summary, to help you read LangGraph has a new release: 1.2.16.')
+  it('opens on the app’s name and an amber label that says where it stands', () => {
+    expect(text(/<div[^>]*data-style="warning"[^>]*>([\s\S]*?)<\/div>/.exec(draw(WAITING))?.[1] ?? '')).toBe('Waiting for approval')
+    expect(text(draw(WAITING)).startsWith('AI Workflow Builder Approval request Waiting for approval Software watchlist: approve 1 change')).toBe(true)
+  })
+
+  it('sets the AI summary in italics under its label', () => {
+    expect(text(draw(WAITING))).toContain('AI summary, to help you read LangGraph has a new release: 1.2.16.')
+    expect(draw(WAITING)).toMatch(/<span[^>]*data-italic=""[^>]*>LangGraph has a new release: 1\.2\.16\.<\/span>/)
   })
 
   it('has one button, a link that opens the approval page at its absolute address', () => {
@@ -50,10 +58,10 @@ describe('the approval card', () => {
   it.each([
     ['approved', DECIDED, 'good', 'Approved', 'Approved by Bob at 10:20.'],
     ['declined', DECLINED, 'attention', 'Declined', 'Declined by Bob at 10:20: Wrong version. Nothing was written.'],
-  ])('says it was %s under the title and who did at the end, and keeps the lines it asked with', (_, card, color, tag, stands) => {
+  ])('says it was %s in its label and who did under the title, and keeps the lines it asked with', (_, card, style, tag, stands) => {
     const html = draw(card)
-    expect(html).toContain(`<strong data-color="${color}">${tag}</strong>`)
-    expect(text(html).endsWith(`${stands} Open in AI Workflow Builder`)).toBe(true)
+    expect(text(new RegExp(`<div[^>]*data-style="${style}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? '')).toBe(tag)
+    expect(text(html)).toContain(`Software watchlist: approve 1 change ${stands}`)
     expect(text(html)).toContain('Changes Create Jira ticket in MOCK on the practice Jira')
     expect(html).not.toContain('<button')
   })

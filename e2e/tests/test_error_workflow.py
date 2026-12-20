@@ -106,10 +106,12 @@ def test_failure_reported(api: Api, mock_model: None, github: MockGithub, n8n_pu
 
     [card] = api.poll("the stopped run's card in Teams", lambda: stop_cards(api, run_id))
     assert (card["approval_id"], card["link"]) == (None, f"/runs/{run_id}")
-    title, said = (
-        "".join(run["text"] for run in block["inlines"]) for block in card["card"]["body"]
+    _, title, facts = card["card"]["body"]
+    assert "".join(run["text"] for run in title["inlines"]) == "e2e failure reported"
+    said = " ".join(
+        "".join(run["text"] for line in fact["columns"][1]["items"] for run in line["inlines"])
+        for fact in facts["items"]
     )
-    assert title == "e2e failure reported stopped"
     assert "GitHub didn’t answer, so “Read release” stopped" in said
     assert said.endswith("An Operator can retry it."), said
     [button] = card["card"]["actions"]

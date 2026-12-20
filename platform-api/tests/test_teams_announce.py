@@ -26,7 +26,7 @@ from platform_api.orchestration.teams_setup import FlowPoster
 from platform_api.orchestration.write_actions import WriteGateway
 from platform_api.shared import ApprovalId, Digest, N8nExecutionId, RunId
 from tests.conftest import PostgresUrls, truncate_all
-from tests.support import ALICE, BOB, CONTRACTS, SPEC, TestClient, stands
+from tests.support import ALICE, BOB, CONTRACTS, SPEC, TestClient, stands, teams_lines
 from tests.test_n8n_failures import failed_in_n8n
 from tests.test_orchestrator import (
     ASK_APPROVAL,
@@ -135,8 +135,8 @@ async def test_a_decision_shows_on_the_practice_card_as_a_bot_would_edit_it(
     await h.orchestrator.tick()
     [message] = await h.teams.messages()
     assert message.card is not None
-    title, *_, last = message.card.as_json()["body"]
-    said = ["".join(run["text"] for run in part["inlines"]) for part in (title, last)]
+    _, title, stood, *_ = message.card.as_json()["body"]
+    said = ["".join(run["text"] for run in part["inlines"]) for part in (title, stood)]
     assert said == [f"{SPEC.use_case_name}: approve 1 change", words]
 
 
@@ -318,10 +318,7 @@ async def test_someone_not_on_the_people_list_shows_as_someone_on_this_run(h: Ha
     await work_leg_to_approval(h)
     [message] = await h.teams.messages()
     assert message.card is not None
-    said = [
-        "".join(run["text"] for run in part.get("inlines", []))
-        for part in message.card.as_json()["body"]
-    ]
+    said = teams_lines(message.card.as_json())
     assert "Someone on this run can’t decide, because it is their own work." in said
     assert "alice" not in message.card.model_dump_json()
 
