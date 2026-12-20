@@ -1,10 +1,10 @@
 ---
-status: proposed
+status: accepted
 ---
 
 # Deploy to live again refuses a Software watchlist with nothing on it, before anyone is asked
 
-**Proposed on 20 Dec 2026.** It changes when Deploy to live again can be pressed, which is part of the approval gate, so AGENTS.md asks for an ADR. No rule gets weaker: it adds one more reason a press is refused, and it changes nothing about who approves or when a version goes live.
+**Accepted on 20 Dec 2026,** by the team member who asked for this fix, with its pull request (#630). It changes when Deploy to live again can be pressed, which is part of the approval gate, so AGENTS.md asks for an ADR. No rule gets weaker: it adds reasons a press or a removal is refused, and it changes nothing about who approves or when a version goes live.
 
 ## What happened
 
