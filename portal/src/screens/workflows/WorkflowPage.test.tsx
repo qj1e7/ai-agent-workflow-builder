@@ -329,7 +329,7 @@ describe('a workflow page', () => {
     const html = render({ useCase: SCHEDULED })
     expect(buttons(html).filter((label) => ['Pause', 'Delete'].includes(label)), 'Pause and Delete are in the menu, which is closed').toEqual([])
     expect(buttons(html)).toContain('Run now')
-    expect(mainOf(html)).toMatch(/<a[^>]*class="[^"]*_secondary_[^"]*"[^>]*href="\/\?change=[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change<\/a>|<a[^>]*href="\/\?change=[^"]*"[^>]*class="[^"]*_secondary_[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change<\/a>/)
+    expect(mainOf(html)).toMatch(/<a[^>]*class="[^"]*_secondary_[^"]*"[^>]*href="\/\?change=[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change schedule<\/a>|<a[^>]*href="\/\?change=[^"]*"[^>]*class="[^"]*_secondary_[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change schedule<\/a>/)
     expect(mainOf(html)).toMatch(/_primary_[^>]*>(<svg[\s\S]*?<\/svg>)?Run now/)
     expect(primaries(html), 'one primary action for the state').toHaveLength(1)
     expect(mainOf(html)).toMatch(MORE)
@@ -339,7 +339,7 @@ describe('a workflow page', () => {
     const html = render({ useCase: { ...AGENTS, state: 'paused' } })
     expect(primaries(html)).toHaveLength(1)
     expect(mainOf(html)).toMatch(/_primary_[^>]*>(<svg[\s\S]*?<\/svg>)?Resume</)
-    expect(mainOf(html)).toMatch(/_secondary_[^>]*href="\/\?change=[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change<|href="\/\?change=[^"]*"[^>]*_secondary_[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change</)
+    expect(mainOf(html)).toMatch(/_secondary_[^>]*href="\/\?change=[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change schedule<|href="\/\?change=[^"]*"[^>]*_secondary_[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change schedule</)
     expect(buttons(html)).not.toContain('Run now')
   })
 
@@ -351,7 +351,8 @@ describe('a workflow page', () => {
   it('gives an Operator Change as a link to the Home chat with this workflow’s card, before More', () => {
     const html = render({ useCase: SCHEDULED })
     const link = new RegExp(`<a\\b[^>]*href="/\\?change=${SCHEDULED.use_case_id}"[^>]*>([\\s\\S]*?)</a>`).exec(mainOf(html))
-    expect(text(link?.[1] ?? '')).toBe('Change')
+    // It changes only when the workflow runs, so it says so (F11 in the 21 Dec review).
+    expect(text(link?.[1] ?? '')).toBe('Change schedule')
     expect(mainOf(html).indexOf('href="/?change=')).toBeLessThan(mainOf(html).search(MORE))
   })
 
@@ -364,7 +365,7 @@ describe('a workflow page', () => {
     const html = render()
     expect(buttons(html)).toContain('Run now')
     expect(primaries(html)).toHaveLength(1)
-    expect(mainOf(html)).toMatch(/_secondary_[^>]*href="\/\?change=[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change<|href="\/\?change=[^"]*"[^>]*_secondary_[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change</)
+    expect(mainOf(html)).toMatch(/_secondary_[^>]*href="\/\?change=[^"]*"[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change schedule<|href="\/\?change=[^"]*"[^>]*_secondary_[^>]*>(?:<svg[\s\S]*?<\/svg>)?Change schedule</)
     expect(buttons(html)).not.toContain('Delete')
   })
 
@@ -866,7 +867,7 @@ describe('the Change buttons and the Check on a draft', () => {
 
   it('has one Change button, in the title row, and no quiet Change beside When', () => {
     const html = mainOf(render({ useCase: SCHEDULED }))
-    expect(html.match(/>Change<\/a>/g)).toHaveLength(1)
+    expect(html.match(/>Change schedule<\/a>/g)).toHaveLength(1)
     expect(buttons(html).filter((label) => label.startsWith('Change'))).toEqual([])
     expect(html).not.toContain('aria-label="Change when it runs"')
   })

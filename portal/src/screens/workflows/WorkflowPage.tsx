@@ -18,6 +18,9 @@ import { Button, ButtonLink } from '../../ui/Button'
 import { Tabs } from '../../ui/Tabs'
 import { ButtonEdit, ButtonPlay } from '../../ui/protoIcons'
 import { changePath } from '../home/edit'
+
+/** The chat's edit card changes only when a workflow runs, so the action says so. Steps change through a sandbox copy. */
+const CHANGE_SCHEDULE = 'Change schedule'
 import { draftedPath } from '../drafted/drafted'
 import { useFocusAfterReread } from '../../ui/focus'
 import { FROM_LIST } from '../../ui/fromList'
@@ -348,7 +351,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const MENU: Record<MoreKey, MenuItem> = {
     run: { key: 'run', label: 'Run now', icon: IconPlay, onSelect: runNow.press },
     pause: { key: 'pause', label: 'Pause', icon: IconPause, onSelect: () => pauseOrResume('pause') },
-    change: { key: 'change', label: 'Change', onSelect: () => void navigate(changePath(id)) },
+    change: { key: 'change', label: CHANGE_SCHEDULE, onSelect: () => void navigate(changePath(id)) },
     roll: { key: 'roll', label: 'Roll back', onSelect: () => setRollBacks((times) => times + 1) },
     withdraw: { key: 'withdraw', label: 'Withdraw', onSelect: () => setWithdrawing(true) },
     n8n: { key: 'n8n', label: OPEN_IN_N8N, icon: IconExternal, onSelect: () => openSandbox.press() },
@@ -397,7 +400,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
           {deciding ? <ButtonLink to={deciding.link}>Review</ButtonLink> : null}
           {changeBeside ? (
             <ButtonLink to={changePath(id)} variant={runLeads || button?.kind === 'resume' ? 'secondary' : 'primary'} icon={ButtonEdit}>
-              Change
+              {CHANGE_SCHEDULE}
             </ButtonLink>
           ) : null}
           {runLeads ? (
@@ -608,7 +611,7 @@ function PageButtonView({ button, busy, act, to }: PageButtonProps) {
     case 'change':
       return (
         <ButtonLink to={to.change} variant="primary">
-          Change
+          {CHANGE_SCHEDULE}
         </ButtonLink>
       )
   }
