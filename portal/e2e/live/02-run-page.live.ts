@@ -344,7 +344,10 @@ test('the waiting gate pulses on the stage while the page is in view and pauses 
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   await page.goto(`/runs/${runId}`)
-  await expect(page.locator('[data-stage] li[data-node="wait"]')).toBeVisible()
+  const gate = page.locator('[data-stage] li[data-node="wait"]')
+  await expect(gate).toBeVisible()
+  // The decision sits above the Steps list (ADR 0081), so the stage can open below the fold, where it stays paused until seen.
+  await gate.scrollIntoViewIfNeeded()
   await expect.poll(() => ringState(page), { message: 'the ring around the gate that waits runs' }).toEqual(['running'])
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
