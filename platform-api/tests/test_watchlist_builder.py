@@ -16,6 +16,7 @@ from platform_api.builder.watchlist import (
     RepoAddedAgainSinceRemoval,
     RepoAlreadyWatched,
     WatchlistFull,
+    nothing_watched,
 )
 from platform_api.db import Database
 from platform_api.orchestration import (
@@ -137,6 +138,20 @@ async def added(watchlist: Watchlist, body: AddSoftware, by: Principal = ALICE) 
 
 def ids(view: WatchlistView) -> dict[str, SoftwareId]:
     return {row.name: row.id for row in view.software}
+
+
+async def test_nothing_watched_is_a_version_of_the_watchlist_with_an_empty_list(
+    watchlist: Watchlist, db: Database
+):
+    """ADR 0082: Deploy to live again asks this before it asks anyone. Each list edit is a
+    version, so the version that emptied the list is nothing watched and the one before isn't."""
+    listed = await added(watchlist, LANGGRAPH)
+    emptied = await watchlist.remove(ALICE, ids(listed)["LangGraph"])
+    assert isinstance(emptied, WatchlistView)
+    async with db.connection("builder") as conn:
+        assert await nothing_watched(conn, listed.use_case_id, listed.version) is False
+        assert await nothing_watched(conn, emptied.use_case_id, emptied.version) is True
+        assert await nothing_watched(conn, "uc_none", 1) is False
 
 
 async def test_there_is_no_watchlist_until_the_first_software_is_added(

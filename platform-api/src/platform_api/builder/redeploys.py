@@ -67,6 +67,7 @@ from platform_api.builder.held_before import held_before
 from platform_api.builder.lifecycle import ChangedOutside, Lifecycle, lifecycle_of
 from platform_api.builder.sweep import CHANGE_THROUGH_SANDBOX, CHANGED_IN_N8N_TOO, what_moved
 from platform_api.builder.versions import authors_from, is_yes_to, run_digest
+from platform_api.builder.watchlist import nothing_watched
 from platform_api.builder.workflow_report import SetUp, WorkflowReport, workflow_report
 from platform_api.db import Connection, Database
 from platform_api.orchestration import (
@@ -90,6 +91,11 @@ ANOTHER_DEPLOY: Final = "Another deploy of this workflow is on its way. Wait for
 NOTHING_MOVED: Final = (
     "No system it uses has changed since it was deployed, so put back the approved version instead."
 )
+NOTHING_WATCHED: Final = (
+    "The watchlist is empty, so its check would have nothing to do. Add software first, then "
+    "press Deploy to live again."
+)
+"""ADR 0082: refused before anyone is asked, as its test run could never start."""
 NOT_OFF: Final = "It isn’t off for a changed system any more, so nothing went live."
 CHANGED: Final = (
     "The live version changed after the press, so this deploy never went live. The workflow "
@@ -347,6 +353,8 @@ class Redeploys:
             why_not = DEPLOYING
         elif not moved:
             why_not = NOTHING_MOVED
+        elif await nothing_watched(conn, in_use.use_case_id, in_use.version):
+            why_not = NOTHING_WATCHED
         marked = isinstance(in_use.state, ChangedOutside)
         changed_in_n8n = marked and why_not is None and await self._held_otherwise(in_use)
         if changed_in_n8n:
