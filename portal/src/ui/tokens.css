@@ -1,18 +1,18 @@
-/* Mission control, light (ADR 0052). Values come from the chat-first sketch, docs/design/chat-first/prototype.html, and its README. Light only, on purpose. */
+/* Mission control, light (ADR 0052), with Direction B's light look (ADR 0081). Values come from docs/design/direction-b/prototype.html. Light only, on purpose. */
 :root {
   color-scheme: light;
 
   /* Neutrals, from ink to the page. */
   --n-0: #ffffff;
-  --n-25: #f8f9fb;
-  --n-50: #f1f4f8;
-  --n-100: #e8ecf2;
-  --n-200: #dbe1ea;
-  --n-300: #c2cad7;
+  --n-25: #f7f9fc;
+  --n-50: #f5f7fb;
+  --n-100: #e9edf4;
+  --n-200: #dee4ed;
+  --n-300: #c8d2e0;
   --n-500: #5d6a7e;
-  --n-600: #475569;
-  --n-800: #1c2942;
-  --n-900: #0f1a2b;
+  --n-600: #55667d;
+  --n-800: #34445c;
+  --n-900: #14233b;
   --n-950: #0a1222;
 
   --bg-app: var(--n-50);
@@ -24,35 +24,40 @@
   --line: var(--n-200);
   --line-strong: var(--n-300);
   --edge: #7d8899; /* a field's edge, 3:1 or more on white and on the page */
-  --action: var(--n-900); /* the one filled button */
-  --action-hover: var(--n-800);
+  --action: #2056d8; /* the one filled button */
+  --action-hover: #1746b5;
+  --stroke: #c8d2e0; /* a button's edge */
+  --action-edge: #adc4f8; /* a button's edge under the mouse */
+  --action-pale: #eaf1ff; /* a button's fill under the mouse, and a filter chip that is on */
   --on-ink: #ffffff;
-  --focus: var(--n-900); /* a 3 px ink ring */
-  --focus-on-rail: #ffffff;
-  --focus-halo: rgb(15 26 43 / 0.14); /* around a box whose edge turns ink, such as the Planner's */
+  --focus: #2056d8; /* a 3 px blue ring */
+  --focus-on-rail: #2056d8;
+  --focus-halo: rgb(20 35 59 / 0.14); /* around a box whose edge turns ink, such as the Planner's */
 
   /* Status: one meaning per colour, always with a word and a shape. */
-  --ok: #1e9e58; /* fine: On, Done, Working, Up to date */
-  --ok-bg: #e6f6ec;
-  --ok-text: #11693a;
+  --ok: #159167; /* fine: On, Done, Working, Up to date */
+  --ok-bg: #e3f6ed;
+  --ok-text: #086746;
   --ok-edge: #b2dbbf;
   --wait: #f0a21b; /* a person needs to act */
-  --wait-bg: #fff3da;
-  --wait-text: #7a4500;
+  --wait-bg: #fff1d7;
+  --wait-text: #824606;
   --wait-line: #c27803;
-  --wait-edge: #f3d79c;
+  --wait-edge: #f2dfc4;
   --stop: #e2483c; /* stopped */
-  --stop-bg: #fdebe8;
-  --stop-text: #b0261c;
+  --stop-bg: #ffedeb;
+  --stop-text: #ab302c;
   --stop-edge: #f2c4c1;
-  --run: #3e6ff6; /* at work right now */
-  --run-bg: #e8eeff;
-  --run-text: #1d4cd0;
+  --run: #2056d8; /* at work right now */
+  --run-bg: #eaf1ff;
+  --run-text: #1746b5;
   --off: var(--n-500); /* paused, draft, declined or not reached */
-  --off-bg: var(--n-100);
-  --off-text: var(--n-600);
+  --off-bg: #edf1f6;
+  --gold: #87500a; /* the mark on a tab that has something waiting */
+  --off-text: #485972;
   --on-status: #ffffff;
   --on-wait: var(--n-950);
+  --run-pill-text: #1c4cb6; /* a blue pill's words */
 
   /* Identity, never a status. Violet marks the AI's hand-offs. */
   --ai: #7b5cff;
@@ -60,21 +65,72 @@
   --ai-text: #5532d6;
   --ai-line: #ddd4ff;
   --brand: #02a7e1; /* NCS blue, for the logo only */
-  --brand-ink: #0b78a8; /* the logo's square, dark enough for its letters */
+  --brand-mark: var(--action); /* Direction B's mark beside the product's name (ADR 0081), for the logo only */
+  --brand-mark-light: #769fff;
 
   /* The rail. */
-  --rail-bg: var(--n-950);
-  --rail-text: #c3ccdb;
-  --rail-active: var(--n-800);
-  --rail-hover: #151f33;
-  --rail-count: #26344f;
-  --rail-count-text: #e9eef6;
+  --rail-bg: #f7f9fc;
+  --rail-text: #3e4f66;
+  --rail-active: #e4edff;
+  --rail-active-text: #1849c0;
+  --rail-hover: #e9edf4;
+  --rail-count: #dfe6f0;
+  --rail-count-text: #425876;
+  --rail-hot: #ffeac7; /* Approvals' and Teams' count while a yes waits */
+  --rail-hot-text: #78460b;
   --alert-bg: #ffd7d2; /* Home's count while anything needs the person */
   --alert-text: #7d1209;
 
+  /* A list's rows and the icon tile at a row's left, as Direction B draws them. */
+  --seg-bg: #f1f4fa;
+  --choice-on-bg: #f4f8ff; /* the approval choice in use */
+  --row-hover: #f5f8fe;
+  --row-arrow: #60728c;
+  --node-edge: #ced9e7; /* a step box's edge on the Steps canvas */
+  --shadow-node: 0 2px 5px #1c355408, 0 1px 2px #1c355406;
+  --node-work-edge: #618fea; /* the step a run is at */
+  --node-work-ring: #dae6ff;
+  --node-fail-edge: #db8983; /* the step a run stopped at */
+  --wire: #7a91b2; /* the arrow between two steps */
+  --node-needed-edge: #ddb053; /* a step card that still needs an answer */
+  --node-needed-bg: #fffdf7;
+  --node-fail-bg: #fffafa; /* the run page's Steps list: a step that stopped, a step not run, a hand-off chip, a card's soft shadow */
+  --node-idle-bg: #f9fafc;
+  --chip-bg: #eef3fb;
+  --chip-ink: #2a4a86;
+  --shadow-step: 0 2px 5px #1c355408;
+  --node-needed-ink: #87500a;
+  --canvas-dot: #c9d6e7; /* the dots of the Steps canvas */
+  --tile-size: 38px;
+  --tile-radius: 11px;
+  --tile-bg: #e8f0ff; /* a tile with no tone: the link blue */
+  --tile-ink: #2056d8;
+  --tile-github-bg: #eff2f7;
+  --tile-github-ink: #15233a;
+  --tile-verify-bg: #eeeaff;
+  --tile-verify-ink: #6345b6;
+  --tile-jira-bg: #e7f0ff;
+  --tile-jira-ink: #1156bf;
+  --tile-wait-bg: #fff1d8;
+  --tile-wait-ink: #9a5708;
+  --tile-stop-bg: #ffebe8;
+  --tile-stop-ink: #ab302c;
+  --tile-done-bg: #e1f5eb;
+  --tile-done-ink: #086746;
+
+  /* The run page's status box (Direction B's .ac-verdict): a paler tint than the state's pill, with its own edge. */
+  --box-info-bg: #f3f7ff;
+  --box-info-edge: #cddcf8;
+  --box-wait-bg: #fffaf0;
+  --box-wait-edge: #f0dcb8;
+  --box-ok-bg: #f2faf6;
+  --box-ok-edge: #c7e8d6;
+  --box-bad-bg: #fff6f5;
+  --box-bad-edge: #f1cdc9;
+
   /* The light stage. */
-  --stage: #fbfcfe;
-  --stage-grid: #dfe5ee;
+  --stage: #f6f8fc;
+  --stage-grid: #c9d6e7;
   --stage-dim: #7d8899;
   --stage-wire: #5d6a7e;
 
@@ -82,21 +138,91 @@
   --shadow-1: 0 1px 2px rgb(15 26 43 / 0.06), 0 1px 1px rgb(15 26 43 / 0.04);
   --shadow-2: 0 1px 2px rgb(15 26 43 / 0.06), 0 4px 14px rgb(15 26 43 / 0.06);
   --shadow-3: 0 2px 6px rgb(15 26 43 / 0.08), 0 16px 40px rgb(15 26 43 / 0.14);
+  --shadow-btn: 0 1px 2px #14234108; /* a button */
+  --shadow-primary: 0 2px 3px #16398e1a; /* the filled button */
+  --shadow-seg: 0 1px 3px #182d451a; /* the pressed filter button */
+  --shadow-card: 0 1px 2px #182d4505;
+
+  /* Home, as Direction B draws it (ADR 0081): the ask box, the hero's picture, the page's glow, the chips, the stopped row and the chat's bubble. */
+  --ask-edge: #b9cceb;
+  --shadow-ask: 0 2px 4px #25416e08, 0 12px 32px #1f40730c;
+  --composer-edge: #c6d3e7;
+  --shadow-composer: 0 2px 4px #1f38570a, 0 4px 18px #1f385705;
+  --hero-line: #91ace1;
+  --hero-tile-edge: #bbcae6;
+  --hero-spark: #83a4f7;
+  --hero-jira: #2564e5;
+  --hero-drop: #14379126;
+  --home-glow-1: #ebf2ff;
+  --home-glow-2: #f7faff;
+  --home-dots: #adc3ec;
+  --urgent-bg: #fffafa;
+  --urgent-edge: #eec3bf;
+  --bubble-bg: #eef3fb;
+  --bubble-ink: #1e304d;
+  --gap-chips: 10px; /* between Home's chips */
+  --shadow-dialog: 0 18px 72px #0a183742; /* a dialog and the Teams drawer */
   --r-sm: 8px;
+  --space-card: 22px; /* a card's padding */
+  --r-btn: 9px;
+  --r-pill: 20px;
+  --btn-h: 39px; /* a button's least height */
   --r-md: 12px;
   --r-lg: 16px;
 
-  /* Atkinson Hyperlegible Next in six sizes and three weights. */
+  /* Atkinson Hyperlegible Next, set as Direction B sets it (ADR 0081): a 15 px body, and the variable font's in-between weights. */
   --font: 'Atkinson Hyperlegible Next', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
   --fs-display: 2.25rem; /* Home's heading */
-  --fs-title: 1.625rem; /* page titles and the gate's timer */
-  --fs-head: 1.125rem; /* section heads, tile names and the Planner's lead line */
-  --fs-body: 1rem;
-  --fs-small: 0.875rem; /* labels and buttons */
+  --fs-hero: clamp(28px, 3vw, 40px); /* Direction B's Home question: 40 px at 1440 */
+  --fs-hero-wide: 41px; /* and from 1500 px */
+  --fs-pane-title: 23px; /* the draft pane's title */
+  --fs-pane-title-narrow: 21px; /* and in a window under 960 px */
+  --fs-title: clamp(1.4375rem, 2vw, 1.9375rem); /* page titles: 23 px up to 31 px, 28.8 px at 1440 */
+  --fs-h2: 1.25rem; /* an h2 with no size of its own */
+  --fs-head: 1.0625rem; /* section heads, tile names and the Planner's lead line */
+  --fs-lead: 1.125rem; /* an empty state's bold line: 18 px */
+  --fs-check: 0.90625rem; /* a tick box's words: 14.5 px */
+  --fs-input: 1rem; /* text in a field, which stays 16 px so a phone does not zoom in */
+  --fs-h3: 1rem; /* an h3 with no size of its own */
+  --fs-body: 0.9375rem; /* the page's text, with a 1.48 line */
+  --fs-small: 0.875rem; /* labels, buttons, a lead's or a row's second line at its widest */
+  --fs-fine: 0.84375rem; /* a list row's second line and a filter's buttons: 13.5 px */
   --fs-tiny: 0.8125rem; /* counts, the stage's key and the labels on a small step line */
+  --fs-pill: 0.78125rem; /* a pill's words: 12.5 px */
+  --fs-count: 0.75rem; /* a rail count: 12 px */
+  --fs-eyebrow: 0.71875rem; /* a small capital label: 11.5 px */
+  --lh-body: 1.48;
+  --lh-head: 1.2;
+  --lh-ui: 1.3; /* a button, a rail item, a person's two lines */
+  --ls-title: -0.037em; /* page titles */
+  --ls-h2: -0.024em;
+  --ls-h3: -0.01em;
+  --ls-eyebrow: 0.075em;
   --fw-regular: 400;
-  --fw-semi: 600;
-  --fw-bold: 700;
+  --fw-text: 450; /* a list row's own text */
+  --fw-medium: 500; /* a recent workflow's row */
+  --fw-nav: 530; /* a rail item */
+  --fw-fact: 550; /* the label of a fact row */
+  --fw-summary: 590; /* a disclosure's summary, such as Safety check */
+  --step-w: 474px; /* the column of step cards */
+  --fw-step: 460; /* a step card's words */
+  --fw-node: 650; /* a step box's name on the Steps canvas */
+  --fs-node: 0.96875rem; /* a step box's name: 15.5 px */
+  --fw-button: 570; /* a button */
+  --fw-hand: 650; /* the agents' names in a hand-off */
+  --fw-semi: 575; /* a tab, a summary, a table head */
+  --fw-pill: 620; /* a pill */
+  --fw-on: 660; /* the pressed tab and the current rail item */
+  --fw-bold: 675; /* headings and strong text */
+  --fw-term: 550; /* a detail row's name */
+  --fw-note: 420; /* a form field's small print */
+  --fw-form: 590; /* a form field's label */
+  --fw-label: 690; /* a small capital label and a count */
+  --fw-key: 550; /* a detail row's label */
+  --fw-field: 600; /* a field's label inside a write */
+  --fw-hero: 710; /* Home's question */
+  --fw-chip: 510; /* a suggestion chip */
+  --fw-logo: 735; /* the product's name at the rail's top */
 
   --space-1: 4px;
   --space-2: 8px;
@@ -107,6 +233,7 @@
   --space-7: 48px;
   --space-8: 64px;
   --gutter: var(--space-6);
+  --rail-width: 221px; /* the shell sets it per rail mode */
 
   /* Emil Kowalski's curves: a strong ease-out for anything entering or answering a press, ease-in-out for things moving on screen. */
   --ease-out: cubic-bezier(0.23, 1, 0.32, 1);
@@ -142,16 +269,17 @@
   --agent-4-tint: #ffe7d3;
   --face-ink: #16233a;
   --face-lens: rgba(255, 255, 255, 0.55);
-  --person-1-bg: #ffe0cc;
-  --person-1-ink: #7a3410;
-  --person-2-bg: #d7e3ff;
-  --person-2-ink: #1e3b8a;
-  --person-3-bg: #d8efdf;
-  --person-3-ink: #1d5a33;
+  --person-1-bg: #dfe7ff; /* Alice's, as Direction B tints her initial */
+  --person-1-ink: #254594;
+  --person-2-bg: #d5f2e6; /* Bob's */
+  --person-2-ink: #0b644c;
+  --person-3-bg: #ffe0cc;
+  --person-3-ink: #7a3410;
   --person-4-bg: #f9dde8;
   --person-4-ink: #7a1f45;
   --teams: #4b53bc; /* the practice Teams drawer's bar, in Teams' own colour */
   --scrim: rgba(15, 20, 28, 0.4);
+  --scrim-dialog: #12244257; /* behind the Teams drawer, with a 2 px blur */
 
   /* One stacking scale; nothing uses a z-index outside it. */
   --z-raised: 1;
@@ -199,7 +327,7 @@
   --fail: var(--stop-text);
   --fail-line: var(--stop-edge);
   --fail-tint: var(--stop-bg);
-  --r-card: var(--r-md);
+  --r-card: 14px;
   --r-ctl: var(--r-sm);
   --r-well: var(--r-sm);
   --r-sheet: var(--r-lg);

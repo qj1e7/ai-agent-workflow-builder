@@ -23,6 +23,7 @@ import type {
 export const POLL_MS = 3000
 
 export const keys = {
+  devUsers: () => ['dev-users'] as const,
   me: (user: string) => ['me', user] as const,
   runs: (user: string) => ['runs', user] as const,
   run: (user: string, runId: string) => ['run', user, runId] as const,
@@ -112,6 +113,7 @@ export function useUseCases(options?: QueryOptions) {
     queryKey: keys.useCases(user),
     queryFn: async () => unwrap(await client.GET('/api/v1/use-cases')).use_cases,
     refetchInterval: pollEvery(options),
+    enabled: options?.enabled ?? true,
   })
 }
 
@@ -735,5 +737,19 @@ export function useDecideAddress() {
     mutationFn: async (body: AddressDecisionIn) =>
       unwrap(await client.POST('/api/v1/settings/model/address-decision', { body })),
     onSettled: () => refreshModelSettings(queryClient),
+  })
+}
+
+/**
+ * The demo users a local sign-in can switch between, from the platform's `GET /api/v1/dev/users`. Real sign-in has none, so it is
+ * read only for a local session, and only while the person menu is open.
+ */
+export function useDevUsers(enabled: boolean) {
+  const client = useApiClient()
+  return useQuery({
+    queryKey: keys.devUsers(),
+    queryFn: async () => unwrap(await client.GET('/api/v1/dev/users')).users,
+    staleTime: Infinity,
+    enabled,
   })
 }

@@ -41,11 +41,25 @@ test('Settings opens on Connections, and People lists everyone with their roles'
   await shot(page, info, 'p10-01-people')
 })
 
-test('while approval.switch is planned, People shows no Approval section and the old Approval address opens People', async ({ page, backend }) => {
+test('while approval.switch is planned, there is no Approval tab, its address opens People, and People shows no approval control', async ({ page, backend }) => {
   const registry = await backend.get<{ capabilities: { id: string; state: string }[] }>('alice', '/api/v1/capabilities')
   test.skip(registry.capabilities.find((capability) => capability.id === 'approval.switch')?.state !== 'planned', 'the approval control is ready on this stack')
   await page.goto('/settings?tab=approval')
   await expect(settingsTab(page, 'People')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('group', { name: 'Settings sections' }).getByRole('button', { name: /^Approval/ })).toHaveCount(0)
+  await expect(page.getByRole('heading', { level: 2, name: 'Approval', exact: true })).toHaveCount(0)
+  await page.goto('/settings?tab=people')
+  await expect(page.getByRole('heading', { level: 2, name: 'People' })).toBeVisible()
+  await expect(page.getByRole('heading', { level: 2, name: 'Approval', exact: true })).toHaveCount(0)
+})
+
+test('the Approval tab opens from its address, and People no longer holds the approval control', async ({ page, backend }) => {
+  const registry = await backend.get<{ capabilities: { id: string; state: string }[] }>('alice', '/api/v1/capabilities')
+  test.skip(registry.capabilities.find((capability) => capability.id === 'approval.switch')?.state !== 'ready', 'the approval control is not ready on this stack')
+  await page.goto('/settings?tab=approval')
+  await expect(settingsTab(page, 'Approval')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.getByRole('heading', { level: 2, name: 'Approval', exact: true })).toBeVisible()
+  await settingsTab(page, 'People').click()
   await expect(page.getByRole('heading', { level: 2, name: 'People' })).toBeVisible()
   await expect(page.getByRole('heading', { level: 2, name: 'Approval', exact: true })).toHaveCount(0)
 })
@@ -219,18 +233,20 @@ test('Team defaults lists the five defaults for an Admin, and gives an Operator 
 test('an Operator who is not an Admin sees every tab read-only', async ({ browser }, info) => {
   const carol = await signedInAs(browser, 'carol')
   const page = await carol.newPage()
-  for (const tab of ['systems', 'model', 'people'] as const) {
+  for (const tab of ['systems', 'model', 'people', 'approval'] as const) {
     await openSettings(page, tab)
-    await expect(page.getByRole('main')).toContainText(tab === 'systems' ? 'Everyone can see if a system works. Admins add, update, fix and remove them.' : ONLY_ADMINS)
+    await expect(page.getByRole('main')).toContainText(tab === 'systems' ? 'Everyone can see if a system works. Admins add, update, fix and remove them.' : tab === 'approval' ? 'Always ask' : ONLY_ADMINS)
     await expect(page.getByRole('main').locator('form')).toHaveCount(0)
     const editable = await page.getByRole('main').locator('input:not([disabled]), select:not([disabled]), textarea:not([disabled])').count()
     expect(editable, `${tab}: fields carol could change`).toBe(0)
     await expect(page.getByRole('main').locator(':is(button, input, select, textarea):disabled, [aria-disabled="true"]'), `${tab}: no dead control`).toHaveCount(0)
+    await expect(page.getByRole('main').getByRole('checkbox'), `${tab}: no box to tick`).toHaveCount(0)
+    if (tab !== 'people') continue
+    // People is its own tab since Approval moved out of it (ADR 0081), so each person's roles are read there, as words.
+    await expect(personRow(page, 'alice@example.test').getByText('Operator, Approver and Admin', { exact: true })).toBeVisible()
+    await expect(personRow(page, 'bob@example.test').getByText('Approver and Admin', { exact: true })).toBeVisible()
+    await shot(page, info, 'p10-04-read-only')
   }
-  await expect(page.getByRole('main').getByRole('checkbox')).toHaveCount(0)
-  await expect(personRow(page, 'alice@example.test').getByText('Operator, Approver and Admin', { exact: true })).toBeVisible()
-  await expect(personRow(page, 'bob@example.test').getByText('Approver and Admin', { exact: true })).toBeVisible()
-  await shot(page, info, 'p10-04-read-only')
   await carol.close()
 })
 
@@ -344,7 +360,7 @@ for (const phone of [false, true]) {
   test(`WCAG 2.2 AA: no violations on either Settings tab at ${phone ? 'phone' : 'desktop'} width`, async ({ browser }) => {
     const alice = await signedInAs(browser, 'alice', { phone })
     const page = await alice.newPage()
-    for (const tab of ['systems', 'model', 'people'] as const) {
+    for (const tab of ['systems', 'model', 'people', 'approval'] as const) {
       await openSettings(page, tab)
       await expectAccessible(page, path.join(OUT, 'axe'), `settings-${tab}-${phone ? 'phone' : 'desktop'}`)
       const widths = await page.evaluate(() => ({ scroll: document.documentElement.scrollWidth, client: document.documentElement.clientWidth }))

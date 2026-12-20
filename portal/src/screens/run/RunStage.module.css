@@ -59,7 +59,7 @@
   list-style: none;
 }
 
-/* One step: the circle, its name, the state in a word, and the note under. */
+/* One step: the circle and its name. The Steps list under the stage says its state and what it did in words. */
 .st {
   display: flex;
   flex-direction: column;
@@ -283,27 +283,8 @@
   font-size: var(--fs-body);
   font-weight: var(--fw-bold);
   line-height: 1.3;
+  hyphens: auto;
   overflow-wrap: break-word;
-}
-
-.under {
-  order: 2;
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: var(--space-1);
-  max-width: 100%;
-  color: var(--text-2);
-  font-size: var(--fs-small);
-  font-weight: var(--fw-semi);
-  font-variant-numeric: tabular-nums;
-  line-height: 1.35;
-  overflow-wrap: break-word;
-}
-
-/* The reason a run stopped, under the step it stopped at. */
-.why {
-  color: var(--stop-text);
 }
 
 /* A wire. A track takes the state of the step it leads into, as the step line's links do: dashes into a stop, a step not reached yet,
@@ -507,7 +488,7 @@
   --shake: shake-1;
 }
 
-.st[data-hand] .node {
+.st[data-handed] .node {
   animation: var(--bump) var(--dur-panel) var(--ease-out) var(--arrive) backwards;
 }
 
@@ -515,13 +496,13 @@
   animation: var(--shake) var(--dur-attn) ease-out calc(var(--close) + var(--dur-success)) backwards;
 }
 
-.st[data-hand][data-close].err .node {
+.st[data-handed][data-close].err .node {
   animation:
     var(--bump) var(--dur-panel) var(--ease-out) var(--arrive) backwards,
     var(--shake) var(--dur-attn) ease-out calc(var(--close) + var(--dur-success)) backwards;
 }
 
-.st[data-hand] .ripple {
+.st[data-handed] .ripple {
   animation: ripple var(--dur-success) var(--ease-out) var(--arrive);
 }
 
@@ -564,14 +545,6 @@
   opacity: 0;
 }
 
-/* What a step found, wrote or waits for shows once the work is there. */
-.st[data-arrive] .under {
-  animation: unveil var(--dur-small) ease-out var(--arrive) backwards;
-}
-
-.st[data-close] .under {
-  animation: unveil var(--dur-small) ease-out var(--tick) backwards;
-}
 
 .st[data-close].err .tint,
 .st[data-close].err .halo {
@@ -603,6 +576,19 @@
   top: var(--space-3);
   inset-inline-end: var(--space-3);
   z-index: 1;
+}
+
+/* In a narrow stage, six steps share little room: the names take the small size and break long words with a hyphen, never mid-word. */
+@container stagewrap (max-width: 560px) {
+  .name {
+    font-size: var(--fs-small);
+  }
+}
+
+@media (max-width: 640px) {
+  .wrap {
+    padding: var(--space-3);
+  }
 }
 
 @container stagewrap (max-width: 420px) {

@@ -32,10 +32,6 @@ interface Seed {
   readonly model?: 'none' | 'connected'
   /** How many software the watchlist holds. Left out, the watchlist is empty. */
   readonly watching?: number
-  /** No software was ever added, so the platform answers null for the watchlist. */
-  readonly neverAdded?: boolean
-  /** A later read of the watchlist failed, and the earlier answer is kept. */
-  readonly refetchFailed?: boolean
   /** The person's saved set-up cards. */
   readonly drafts?: readonly DraftView[]
 }
@@ -46,10 +42,9 @@ function render(me: Me, home: HomeOut | Error | 'loading' | { readonly stale: Ho
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   queryClient.setQueryData(['me', scope], me)
   queryClient.setQueryData(['capabilities', scope], CAPABILITIES)
-  queryClient.setQueryData(['watchlist', scope], seed.neverAdded ? null : { software: Array.from({ length: seed.watching ?? 0 }, () => ({})) })
+  queryClient.setQueryData(['watchlist', scope], { software: Array.from({ length: seed.watching ?? 0 }, () => ({})) })
   if (seed.drafts) queryClient.setQueryData(['drafts', scope], seed.drafts)
   if (seed.model) queryClient.setQueryData(['model-settings', scope], seed.model === 'none' ? NO_MODEL : MODEL)
-  if (seed.refetchFailed) queryClient.getQueryCache().build(queryClient, { queryKey: ['watchlist', scope] }).setState({ status: 'error', data: { software: [{}, {}] }, error: new ApiError(503, null), fetchStatus: 'idle' })
   const homeQuery = () => queryClient.getQueryCache().build(queryClient, { queryKey: ['home', scope] })
   if (home instanceof Error) homeQuery().setState({ status: 'error', error: home, fetchStatus: 'idle' })
   else if (home !== 'loading' && 'stale' in home) homeQuery().setState({ status: 'error', data: home.stale, error: new ApiError(503, null), fetchStatus: 'idle' })
@@ -74,12 +69,11 @@ function itemOf(html: string, key: string): string {
   const end = rest.slice(1).search(/<li[^>]*data-home-item=|<\/section>/)
   return end < 0 ? rest : rest.slice(0, end + 1)
 }
-const sectionOf = (html: string, heading: string) => new RegExp(`<section[^>]*>\\s*<h2[^>]*>${heading}[\\s\\S]*?</section>`).exec(html)?.[0] ?? ''
+const sectionOf = (html: string, heading: string) => new RegExp(`<section[^>]*>\\s*(?:<div[^>]*>\\s*)?<h2[^>]*>${heading}[\\s\\S]*?</section>`).exec(html)?.[0] ?? ''
 const linksIn = (html: string) => [...html.matchAll(/<a\b[^>]*href="([^"]*)"[^>]*>([\s\S]*?)<\/a>/g)].map((m) => [text(m[2] ?? ''), m[1]])
 const buttonsIn = (html: string) => [...html.matchAll(/<button\b[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
 const headingsOf = (html: string) => [...html.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1>/g)].map((m) => text(m[1] ?? ''))
 const primaries = (html: string) => (html.match(/class="[^"]*_primary_[^"]*"/g) ?? []).length
-const chipsOf = (html: string, name = 'Suggestions') => buttonsIn(new RegExp(`<div[^>]*role="group"[^>]*aria-label="${name}"[^>]*>([\\s\\S]*?)</div>`).exec(html)?.[1] ?? '')
 const keysOf = (html: string) => [...html.matchAll(/data-home-item="([^"]+)"/g)].map((m) => m[1])
 
 describe('Home for an Operator in a normal week (A1 to A7)', () => {
@@ -91,11 +85,13 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
     expect(html.indexOf('Good afternoon, Alice')).toBeLessThan(html.indexOf('What can I help you with today?'))
   })
 
-  it('has the Planner’s face at 38 px inside the box, at its left, as the sketch draws it', () => {
-    const face = /<svg[^>]*width="(\d+)"/.exec(html)
-    expect(face?.[1]).toBe('38')
-    expect(html.indexOf(face?.[0] ?? '-')).toBeGreaterThan(html.indexOf('<form'))
-    expect(html.indexOf(face?.[0] ?? '-')).toBeLessThan(html.indexOf('<textarea'))
+  it('draws the Planner’s face at 70 px in the picture above the heading, between two tool tiles, and none inside the box', () => {
+    const art = /<div[^>]*data-hero-art[^>]*>[\s\S]*?<\/div>/.exec(html)?.[0] ?? ''
+    expect(/<svg[^>]*class="[^"]*_bot_[^"]*"[^>]*width="(\d+)"/.exec(art)?.[1] ?? /<svg[^>]*width="(\d+)"[^>]*class="[^"]*_bot_/.exec(art)?.[1]).toBe('70')
+    expect(html.indexOf('data-hero-art')).toBeLessThan(html.indexOf('<h1'))
+    expect(html.indexOf('data-hero-art')).toBeLessThan(html.indexOf('<form'))
+    const box = /<form[\s\S]*?<\/form>/.exec(html)?.[0] ?? ''
+    expect(box).not.toMatch(/_bot_/)
     expect(html.indexOf('Good afternoon, Alice')).toBeLessThan(html.indexOf('<form'))
   })
 
@@ -105,9 +101,9 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
     expect(html).toContain('aria-label="Send"')
   })
 
-  it('offers the sketch’s three chips under the box, and no What can I ask for?', () => {
-    expect(chipsOf(html)).toEqual(['What needs me?', 'Which software is behind?', 'What can you do?'])
-    expect(html.indexOf('<textarea')).toBeLessThan(html.indexOf('What needs me?'))
+  it('has Examples in the box and no chips under it (team lead, 20 Dec), and no What can I ask for?', () => {
+    expect(html).toMatch(/<form[\s\S]*aria-haspopup="dialog"[^>]*>(?:(?!<\/button>).)*Examples<\/button>[\s\S]*<\/form>/)
+    expect(html).not.toMatch(/role="group"[^>]*aria-label="(Suggestions|Starting points)"/)
     expect(html).not.toContain('What can I ask for?')
     expect(html).not.toMatch(/I can Check software/)
   })
@@ -124,7 +120,8 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
       ['Bob replied to your report', '/workflows?request=trq_01JD5RP'],
       ['GitHub key expires Wed 18 Nov', '/settings?tab=systems'],
     ])
-    expect(rows).toContain('<b>Software watchlist</b> stopped Wed 4 Nov at 10:14')
+    expect(text(rows.replace(/<\/(b|span)>/g, ' </$1>'))).toContain('Software watchlist stopped Wed 4 Nov at 10:14')
+    expect(rows).toMatch(/<b[^>]*>Software watchlist<\/b>/)
     expect(buttonsIn(rows)).toEqual([])
     expect(linksIn(html), 'Workflows no longer lists Needs you, so Home lists every row').not.toContainEqual(['1 more that need you', '/workflows'])
   })
@@ -136,22 +133,6 @@ describe('Home for an Operator in a normal week (A1 to A7)', () => {
 
   it('has no main button of its own: the box is where they start', () => {
     expect(primaries(html)).toBe(0)
-  })
-
-  it('shows the day-one pair while nothing is watched', () => {
-    const empty = mainOf(render(ALICE, ALICE_HOME))
-    expect(empty).toContain('aria-label="Starting points"')
-    expect(chipsOf(empty, 'Starting points')).toEqual(['Keep track of the LangGraph version', 'What can you do?'])
-  })
-
-  it('shows the day-one pair when no software was ever added and the platform answers null for the watchlist', () => {
-    const fresh = mainOf(render(ALICE, ALICE_HOME, { neverAdded: true }))
-    expect(chipsOf(fresh, 'Starting points')).toEqual(['Keep track of the LangGraph version', 'What can you do?'])
-  })
-
-  it('keeps the three chips of an Operator who watches software when a later read of the watchlist fails', () => {
-    const html = mainOf(render(ALICE, ALICE_HOME, { refetchFailed: true }))
-    expect(chipsOf(html)).toEqual(['What needs me?', 'Which software is behind?', 'What can you do?'])
   })
 
   it('sets up no general workflow from a chip', () => {
@@ -173,10 +154,10 @@ describe('Home for an Approver with a run waiting for their yes', () => {
     expect(headingsOf(one), 'the sketch’s words when only their yes is wanted').toEqual(['1 change needs your approval'])
   })
 
-  it('has the same box, the sketch’s three chips, then every row that needs them (ROLE-home)', () => {
+  it('has the same box with Examples, then every row that needs them (ROLE-home)', () => {
     expect(html).toContain('placeholder="Ask, or describe a task"')
-    expect(chipsOf(html)).toEqual(['What waits for me?', 'What did I decide?', 'What can you do?'])
-    const at = ['<textarea', 'What waits for me?', 'data-home-item'].map((mark) => html.indexOf(mark))
+    expect(html).not.toMatch(/role="group"[^>]*aria-label="(Suggestions|Starting points)"/)
+    const at = ['<textarea', 'Examples', 'data-home-item'].map((mark) => html.indexOf(mark))
     expect(at.every((place, index) => place >= 0 && (index === 0 || place > (at[index - 1] ?? 0)))).toBe(true)
     expect(keysOf(html)).toHaveLength(needsTotal(BOB_HOME))
   })
@@ -224,11 +205,11 @@ describe('Home for the Operator who started that run', () => {
     expect(html).not.toContain('data-draft')
   })
 
-  it('#416 review (I5): lists their saved cards under Saved drafts, after the box and its chips and before Needs you, apart from the workflows', () => {
+  it('#416 review (I5): lists their saved cards under Saved drafts, after the box and before Needs you, apart from the workflows', () => {
     const saved = mainOf(render(ALICE, ALICE_HOME, { drafts: draftsFixture.drafts }))
     const at = saved.indexOf('Saved drafts')
     expect(at, 'Saved drafts is drawn').toBeGreaterThan(0)
-    expect(at, 'after the chips').toBeGreaterThan(saved.indexOf('role="group"'))
+    expect(at, 'after the box').toBeGreaterThan(saved.indexOf('</form>'))
     expect(at, 'before Needs you').toBeLessThan(saved.indexOf('Needs you'))
     expect(linksIn(saved)).toContainEqual([expect.stringContaining('Nudge stale tickets'), '/?draft=drf-7f3a2c'])
     expect(saved).toContain('aria-label="Discard Nudge stale tickets"')
@@ -238,12 +219,18 @@ describe('Home for the Operator who started that run', () => {
 describe('Home on day one', () => {
   const html = mainOf(render(ERIN, DAY_ONE))
 
-  it('asks the sketch’s question, with the box and the platform’s two starting points as chips', () => {
+  it('asks the sketch’s question, with the box and Examples in it, and no chips under it', () => {
     expect(headingsOf(html)).toEqual(['What can I help you with today?'])
     expect(html).toContain('<textarea')
-    expect(chipsOf(html, 'Starting points')).toEqual(CAPABILITIES.examples.map((example) => example.text))
+    expect(html).toContain('Examples</button>')
+    expect(html).not.toMatch(/role="group"[^>]*aria-label="(Suggestions|Starting points)"/)
     expect(text(html)).not.toContain('Start your first workflow')
     expect(keysOf(html)).toEqual([])
+  })
+
+  it('puts Examples in the box, which opens the Try the Planner list and is shut until pressed', () => {
+    expect(html).toMatch(/<button type="button"[^>]*aria-haspopup="dialog"[^>]*>(?:(?!<\/button>).)*Examples<\/button>/)
+    expect(html).not.toContain('<dialog')
   })
 
   it('leaves what the Planner can do to the What can you do? chip, with no list on Home', () => {

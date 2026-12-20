@@ -8,11 +8,12 @@ import { Button, ButtonLink } from '../../ui/Button'
 import { CheckLines } from '../drafted/ChecksBeforeDeploy'
 import { roundWords } from '../drafted/Refinement'
 import { NO_TRY_AGAIN, SimulationResult, TryAgainButton } from '../drafted/SimulationResult'
-import { IconAlert, IconExternal, IconLock, IconPencil } from '../../ui/icons'
+import { IconExternal } from '../../ui/icons'
+import { ProtoAlert, ProtoEdit, ProtoStop } from '../../ui/protoIcons'
 import { curly, EDIT_IN_SANDBOX, KEEP_THE_CHANGE, needsWords, WHAT_CHANGED, YES_DISCARD } from '../drafted/drafted'
 import { APPROVAL_OFF_WORDS, changeLink, changeWords, DEPLOY_TO_LIVE, DISCARD, DONE_IN_SANDBOX, FIX_IT_FOR_ME, FIX_NEVER, KEEPS_RUNNING, leadingPress, openWords, SEE_WHAT_CHANGED, showsChange, sureDiscard } from './sandboxChange'
 import { openEditorTab, type EditorTab } from './editorTab'
-import { WithN8nLogin } from './N8nLoginHint'
+import { SetN8nPasswordAfter, WithN8nLogin } from './N8nLoginHint'
 import styles from './Workflows.module.css'
 
 interface OpenProps {
@@ -87,6 +88,7 @@ export function MakeASandboxCopy({ useCaseId, offer, leads, running, label, draf
       {open.problem ? (
         <p className={styles['problem']} role="alert">
           {open.problem}
+          <SetN8nPasswordAfter problem={open.problem} />
         </p>
       ) : null}
     </div>
@@ -147,7 +149,7 @@ interface BannerProps {
   readonly say: (text: string) => void
 }
 
-const MARK = { wait: IconLock, bad: IconAlert, off: IconPencil } as const
+const MARK = { wait: ProtoAlert, bad: ProtoStop, off: ProtoEdit } as const
 
 /**
  * What the newest change says, in the platform's words, and the buttons the platform offers for it: Done, Deploy to live and
@@ -167,7 +169,7 @@ export function ChangeBanner({ useCaseId, offer, primary, say }: BannerProps) {
   if (change.state === 'open') {
     return (
       <div className={styles['noteLine']} data-change={change.state}>
-        <IconPencil size={16} />
+        <ProtoEdit size={18} />
         <span>{said.text}</span>
         <ChangeButtons useCaseId={useCaseId} change={change} lead={lead} say={say} />
       </div>
@@ -178,7 +180,7 @@ export function ChangeBanner({ useCaseId, offer, primary, say }: BannerProps) {
   return (
     <div className={styles['banner']} data-tone={said.tone} data-change={change.state}>
       <span className={styles['bannerMark']}>
-        <Mark size={20} />
+        <Mark size={18} />
       </span>
       <p>{said.text}</p>
       <div className={styles['bannerButtons']}>

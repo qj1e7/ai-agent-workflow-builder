@@ -413,7 +413,8 @@ for (const phone of [false, true]) {
     await expect(bobPage.getByRole('main')).toContainText('tiangolo/fastapi, which GitHub now calls fastapi/fastapi')
     await decline(bobPage)
     await expect(bobPage.locator('[data-run-pill]'), 'the run is declined').toHaveText('Declined', { timeout: 60_000 })
-    await expect(bobPage.getByRole('heading', { level: 1 }), 'the page is named for the workflow').toHaveText('Software watchlist')
+    await expect(bobPage.getByRole('heading', { level: 1 }), 'the approval page is titled Run approval').toHaveText('Run approval')
+    await expect(bobPage.getByRole('main'), 'and its grey line names the workflow').toContainText(/Software watchlist · version \d+ · asked by Alice/)
     await expect(bobPage.getByRole('main'), 'its decision says who declined and that nothing was written').toContainText(/Declined by Bob (at|on \w+ \d{1,2} \w{3} at) \d{1,2}:\d{2}\. Nothing was written\./)
     await bob.close()
 

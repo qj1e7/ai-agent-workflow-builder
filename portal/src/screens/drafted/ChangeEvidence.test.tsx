@@ -104,6 +104,6 @@ describe('the approval page for a change to a live workflow', () => {
   it('leads to the workflow’s page after the yes, where the next step is (E-11)', () => {
     const approved = { ...CHANGE, card: { ...CHANGE.card, state: 'approved' as const }, approval: { ...CHANGE.approval, status: 'approved' as const, approved_by: ['Bob'], decided_by: 'Bob' }, you_can_decide: false }
     const failed = draw({ ...approved, after_yes: { state: 'test_failed', words: 'The test run stopped, so the change didn’t go live. Version 1 keeps running.' } })
-    expect(links(failed)).toEqual([['Workflows', '/workflows'], ['Open the workflow', `/workflows/${CHANGE.change!.use_case_id}`]])
+    expect(links(failed)).toEqual([['Open the workflow', `/workflows/${CHANGE.change!.use_case_id}`]])
   })
 })

@@ -2,6 +2,7 @@ import { useEffect } from 'react'
 import { Navigate, useSearchParams } from 'react-router'
 import { canChangeSettings, isOperator } from '../../api/me'
 import { useMe, useModelSettings } from '../../api/queries'
+import { Tabs } from '../../ui/Tabs'
 import { useSystems } from '../../api/capabilityQueries'
 import { useApprovalControlReady, useConfirmations } from '../../api/settingsQueries'
 import { whatItCanDoPath } from '../agents/agents'
@@ -12,7 +13,7 @@ import { PeopleTab } from './PeopleTab'
 import { systemsNeedYou } from './systems'
 import { SystemsTab } from './SystemsTab'
 import { TeamDefaultsTab } from './TeamDefaultsTab'
-import { modelNeedsYou, needsYou, PEOPLE_TAB_KINDS, sectionFrom, settingsTabsFor, tabFrom, WHAT_IT_CAN_DO_OPERATORS_ONLY, type SettingsTab } from './settings'
+import { APPROVAL_TAB_KINDS, modelNeedsYou, needsYou, PEOPLE_TAB_KINDS, sectionFrom, settingsTabsFor, tabFrom, WHAT_IT_CAN_DO_OPERATORS_ONLY, type SettingsTab } from './settings'
 import styles from './Settings.module.css'
 
 function useNeedsAttention(): Record<SettingsTab, boolean> {
@@ -23,6 +24,7 @@ function useNeedsAttention(): Record<SettingsTab, boolean> {
   return {
     connections: systemsNeedYou(systems?.added),
     people: needsYou(confirmations, PEOPLE_TAB_KINDS),
+    approval: needsYou(confirmations, APPROVAL_TAB_KINDS),
     advanced: modelNeedsYou(model, me),
   }
 }
@@ -32,7 +34,7 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
   const me = useMe().data
   const operator = isOperator(me)
   const approvalReady = useApprovalControlReady()
-  const tab = tabFrom(params.get('tab'))
+  const tab = tabFrom(params.get('tab'), approvalReady)
   const section = sectionFrom(params.get('tab'))
   const attention = useNeedsAttention()
   // An old address names a section, such as Approval or AI model, and the page lands on it.
@@ -45,24 +47,27 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
   if (oldHow && operator) return <Navigate to={whatItCanDoPath({ show: params.get('show'), agent: params.get('agent') })} replace />
   return (
     <>
-      <div className={styles['tabs']} role="group" aria-label="Settings sections">
-        {settingsTabsFor().map(({ id, label }) => (
-          <button
-            key={id}
-            type="button"
-            aria-pressed={tab === id}
-            onClick={() => setParams(id === 'connections' ? {} : { tab: id }, { replace: true })}
-          >
-            {label}
-            {attention[id] ? (
-              <>
-                <span className={styles['dot']} aria-hidden="true" />
-                <span className="visually-hidden"> (needs you)</span>
-              </>
-            ) : null}
-          </button>
-        ))}
-      </div>
+      <Tabs
+        label="Settings sections"
+        tabs={settingsTabsFor(approvalReady).map(({ id, label }) => ({
+          value: id,
+          label: (
+            <>
+              {label}
+              {attention[id] ? (
+                <>
+                  <span className={styles['dot']} aria-hidden="true">
+                    !
+                  </span>
+                  <span className="visually-hidden"> (needs you)</span>
+                </>
+              ) : null}
+            </>
+          ),
+        }))}
+        value={tab}
+        onChange={(id) => setParams(id === 'connections' ? {} : { tab: id }, { replace: true })}
+      />
       {turnedAway ? (
         <p className="muted" role="status">
           {WHAT_IT_CAN_DO_OPERATORS_ONLY}
@@ -71,15 +76,12 @@ export function SettingsTabs({ now = new Date() }: { now?: Date }) {
       {tab === 'connections' ? (
         <SystemsTab now={now} />
       ) : tab === 'people' ? (
-        <div className={styles['section']}>
-          <div id="settings-people">
-            <PeopleTab me={me} />
-          </div>
-          {approvalReady ? (
-            <div id="settings-approval">
-              <ApprovalTab myId={me?.id} now={now} />
-            </div>
-          ) : null}
+        <div className={styles['section']} id="settings-people">
+          <PeopleTab me={me} />
+        </div>
+      ) : tab === 'approval' ? (
+        <div className={styles['section']} id="settings-approval">
+          <ApprovalTab myId={me?.id} now={now} />
         </div>
       ) : (
         <div className={styles['section']}>

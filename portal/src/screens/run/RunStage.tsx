@@ -5,8 +5,7 @@ import { cx } from '../../ui/cx'
 import { IconBrief, IconCheck, IconClock, IconPlay, IconReplay, IconTag, IconTicket, IconX, type Icon } from '../../ui/icons'
 import { usePauseUnseen } from '../../ui/loops'
 import { motionAllowed } from '../../ui/motion'
-import { NOT_ASKED_SR, STEP_ICON, STEP_STATE_WORDS } from '../../ui/StepLine'
-import { RunLine, UnderStep } from './RunLine'
+import { STEP_ICON } from '../../ui/StepLine'
 import type { StepState } from '../../ui/StepLine'
 import type { Phase, Station } from './runModel'
 import {
@@ -147,8 +146,6 @@ interface NodeProps {
   readonly play: Play | null
   readonly beat: number
   readonly moving: boolean
-  /** Why the run stopped, under the step it stopped at. */
-  readonly stopNote: string | null
 }
 
 /** A face lands in the state the step is in as the work reaches it, and a done or stopped step smiles or frowns once its ring has closed. */
@@ -158,7 +155,7 @@ function faceDelay(play: Play | null, state: StepState): number {
   return state === 'now' ? (play.arrive ?? 0) : 0
 }
 
-function Node({ node, size, play, beat, moving, stopNote }: NodeProps) {
+function Node({ node, size, play, beat, moving }: NodeProps) {
   const Picture = STEP_ICON[node.icon]
   const mark = node.state === 'done' || node.state === 'err'
   const face = useAfter<FaceState>(node.face, moving ? faceDelay(play, node.state) : 0, 'idle')
@@ -167,10 +164,9 @@ function Node({ node, size, play, beat, moving, stopNote }: NodeProps) {
   return (
     <li
       className={cx(styles['st'], styles[node.state], node.gate && styles['gate'])}
-      data-state={node.state}
-      aria-current={node.state === 'now' || node.state === 'wait' ? 'step' : undefined}
+      data-node={node.state}
       data-play={play?.key}
-      data-hand={(play && play.hands.length > 0) || undefined}
+      data-handed={(play && play.hands.length > 0) || undefined}
       data-arrive={(play && play.arrive !== null) || undefined}
       data-close={(play && play.close !== null) || undefined}
       data-beat={play ? beat % 2 : undefined}
@@ -191,16 +187,7 @@ function Node({ node, size, play, beat, moving, stopNote }: NodeProps) {
           </span>
         ) : null}
       </span>
-      {/* The state is for a screen reader, in the step line's words, first as the step line has it. The pill and the shapes say it on screen, and a timer says a step is at work. */}
-      <span className="visually-hidden">{node.notAsked ? NOT_ASKED_SR : STEP_STATE_WORDS[node.state]}</span>
       <span className={styles['name']}>{node.label}</span>
-      {node.under ? (
-        <span className={styles['under']}>
-          <UnderStep under={node.under} small={false} />
-        </span>
-      ) : node.state === 'err' && stopNote ? (
-        <span className={cx(styles['under'], styles['why'])}>{stopNote}</span>
-      ) : null}
     </li>
   )
 }
@@ -281,22 +268,21 @@ interface RunStageProps {
   readonly phase: Phase['state']
   /** Whether the Planner took part in the run. When it did not, its face shows no state and no line leaves it, so it claims no work it never did. Defaults to true. */
   readonly plannerTookPart?: boolean
-  /** One sentence under the stopped step. The run page leaves it out, since the AI troubleshooter's card under the stage says why. */
-  readonly stopNote?: string | null
   readonly stations: readonly Station[]
-  /** The step the run reached while the page watched. The plain step line, when the stage falls back to it, lands it. */
-  readonly arrivedLive: string | null
 }
 
 /**
- * The live activity view as a light stage (ADR 0052): the Planner above one line of up to six steps, the agents' faces on their steps,
- * and the work seen moving. A token carries it from one step into the next with the line filling behind it, and the Planner's brief goes
- * down its own line. A step at work keeps a ring turning and arrows flowing in, a gate that waits does the same in amber, a done step
- * closes its ring in green and a stop shakes once in red. A longer line falls back to the plain step line. Every part comes from the run
- * line, which comes from the run's events. It plays once when it opens, in about five seconds, Replay plays it again once the run is over,
- * and after that only what changed moves. With reduced motion nothing moves and the same words and shapes say the same.
+ * The live activity view as a light stage (ADR 0052), drawn above the run page's Steps list (ADR 0081, point 12): the Planner above one
+ * line of up to six steps, the agents' faces on their steps, and the work seen moving. A token carries it from one step into the next with
+ * the line filling behind it, and the Planner's brief goes down its own line. A step at work keeps a ring turning and arrows flowing in, a
+ * gate that waits does the same in amber, a done step closes its ring in green and a stop shakes once in red. Every part comes from the
+ * run line, which comes from the run's events. It plays once when it opens, in about five seconds, Replay plays it again once the run is
+ * over, and after that only what changed moves. With reduced motion nothing moves.
+ *
+ * It is a picture of the Steps list under it, which says each step's state, what it did and who handed the work on in words. So a screen
+ * reader skips the picture, and only Replay is in the tab order. A longer line draws no stage, and the list alone shows it.
  */
-export function RunStage({ stations, arrivedLive, phase, stopNote, plannerTookPart = true }: RunStageProps) {
+export function RunStage({ stations, phase, plannerTookPart = true }: RunStageProps) {
   const stage = stageOf(stations, plannerTookPart)
   const sig = sigOf(stations, phase)
   const [seen, setSeen] = useState<Seen>(() => seenOf(stations, stage, phase, null))
@@ -305,7 +291,7 @@ export function RunStage({ stations, arrivedLive, phase, stopNote, plannerTookPa
   const pauseUnseen = usePauseUnseen()
   const moving = motionAllowed()
   const base = useId().replace(/:/g, '')
-  if (!stage) return <RunLine stations={stations} arrivedLive={arrivedLive} settled={null} />
+  if (!stage) return null
   const geometry = geometryOf(stage.nodes.length, width)
   const playOf = (key: string): Play | null => (moving ? (seen.plays.find((play) => play.node === key) ?? null) : null)
   const ridden = stage.wires.flatMap((wire) => {
@@ -326,6 +312,7 @@ export function RunStage({ stations, arrivedLive, phase, stopNote, plannerTookPa
         ref={measure}
         style={{ '--hub': `${geometry.hubHeight}px`, '--rise': `${geometry.rise}px`, '--node': `${geometry.node}px`, '--n': stage.nodes.length, '--travel': seconds(TRAVEL) } as CSSProperties}
         data-stage
+        aria-hidden="true"
         data-opening={(moving && seen.opening) || undefined}
         data-moving={moving || undefined}
       >
@@ -347,9 +334,9 @@ export function RunStage({ stations, arrivedLive, phase, stopNote, plannerTookPa
           })}
         </div>
         <Hub key={seen.run} face={plannerFaceOf(phase, plannerTookPart)} after={moving && seen.opening && runIsOver(phase) ? lightAfter(seen.plays) : 0} />
-        <ol className={styles['steps']} aria-label="Steps of this run">
+        <ol className={styles['steps']}>
           {stage.nodes.map((node) => (
-            <Node key={`${node.key}:${String(seen.run)}`} node={node} size={geometry.node} play={playOf(node.key)} beat={seen.beats[node.key] ?? 0} moving={moving} stopNote={stopNote ?? null} />
+            <Node key={`${node.key}:${String(seen.run)}`} node={node} size={geometry.node} play={playOf(node.key)} beat={seen.beats[node.key] ?? 0} moving={moving} />
           ))}
         </ol>
       </div>

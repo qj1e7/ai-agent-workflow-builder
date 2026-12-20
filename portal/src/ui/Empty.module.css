@@ -1,0 +1,14 @@
+/* Direction B's .empty (ADR 0081): a centred, quiet block with a bold line over the words. */
+.empty {
+  display: grid;
+  justify-items: center;
+  gap: 10px;
+  padding: 40px 12px;
+  color: var(--text-2);
+  text-align: center;
+}
+
+.empty b {
+  color: var(--ink);
+  font-size: var(--fs-lead);
+}

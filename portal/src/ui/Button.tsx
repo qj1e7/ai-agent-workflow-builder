@@ -5,13 +5,14 @@ import { IconExternal, type Icon } from './icons'
 import { cx } from './cx'
 import styles from './Button.module.css'
 
-export type ButtonVariant = 'primary' | 'secondary' | 'danger-outline' | 'approve'
+export type ButtonVariant = 'primary' | 'secondary' | 'danger-outline' | 'approve' | 'light'
 
 const variantClass: Record<ButtonVariant, string | undefined> = {
   primary: styles['primary'],
   secondary: styles['secondary'],
   'danger-outline': styles['dangerOutline'],
   approve: styles['approve'],
+  light: styles['light'],
 }
 
 export function buttonClassName(variant: ButtonVariant = 'secondary'): string {

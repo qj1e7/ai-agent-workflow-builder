@@ -39,7 +39,7 @@ body {
   color: var(--ink);
   font-family: var(--font);
   font-size: var(--fs-body);
-  line-height: 1.5;
+  line-height: var(--lh-body);
   font-variant-numeric: tabular-nums;
   -webkit-font-smoothing: antialiased;
   -moz-osx-font-smoothing: grayscale;
@@ -61,26 +61,33 @@ blockquote {
 h1,
 h2,
 h3,
+h4,
+b,
+strong {
+  font-weight: var(--fw-bold);
+}
+
+h1,
+h2,
+h3,
 h4 {
-  font-weight: var(--fw-semi);
-  line-height: 1.3;
+  line-height: var(--lh-head);
   text-wrap: balance;
 }
 
 h1 {
   font-size: var(--fs-title);
-  font-weight: var(--fw-bold);
-  letter-spacing: -0.015em;
-  line-height: 1.2;
+  letter-spacing: var(--ls-title);
 }
 
 h2 {
-  font-size: var(--fs-head);
-  font-weight: var(--fw-bold);
+  font-size: var(--fs-h2);
+  letter-spacing: var(--ls-h2);
 }
 
 h3 {
-  font-size: var(--fs-head);
+  font-size: var(--fs-h3);
+  letter-spacing: var(--ls-h3);
 }
 
 h4 {

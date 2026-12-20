@@ -11,7 +11,7 @@ import capabilities from '../../../../contracts/fixtures/planner/capabilities.js
 import missingRepo from '../../../../contracts/fixtures/troubleshooting/missing-repo.json'
 import { displayName } from '../../api/people'
 import type { CapabilitiesView } from '../../api/types'
-import { actionsOf, approverHeading, approverLine, drawnKeys, draftWords, groupOf, lineOf, needsOf, needsTotal, openPathOf, panelItemOf, pinnedOf, retriedFirstWords, retryProblem, suggestionsOf, waitingWords, wordsOf, type Need } from './home'
+import { actionsOf, approverHeading, approverLine, drawnKeys, draftWords, groupOf, lineOf, needsOf, needsTotal, openPathOf, panelItemOf, pinnedOf, retriedFirstWords, retryProblem, examplesListOf, APPROVER_SUGGESTIONS, waitingWords, wordsOf, type Need } from './home'
 
 /** Bob's Home without their deploy approval, which the tests of the deploy row bring in themselves. */
 const BOB: HomeOut = { ...(bobHome as HomeOut), deploy_approvals: [] }
@@ -470,25 +470,29 @@ describe('the Approver’s heading', () => {
   })
 })
 
-describe('the three suggestions under the box', () => {
+describe('the box’s Examples list', () => {
   const CAPS = capabilities as CapabilitiesView
+  const requests = CAPS.examples.filter((example) => example.kind !== 'learn').map((example) => example.text)
 
-  it('with nothing watched are the platform’s own examples, where the question is an intent and the task is typed words', () => {
-    const chips = suggestionsOf(0, CAPS)
-    expect(chips.map((chip) => chip.label)).toEqual(CAPS.examples.map((example) => example.text))
-    expect(chips.at(-1)?.ask).toEqual({ intent: 'abilities' })
-    expect(chips[0]?.ask).toEqual({ text: CAPS.examples[0]?.text })
-    expect(suggestionsOf(0, undefined)).toEqual([])
+  it('gives an Operator every request the platform can do now, sent as typed words, then the questions that never ask the model', () => {
+    const list = examplesListOf(true, 0, CAPS)
+    expect(list.map((example) => example.label)).toEqual([...requests, 'What needs me?', 'What did I decide?', 'What can you do?'])
+    expect(list.slice(0, requests.length).map((example) => example.ask)).toEqual(requests.map((text) => ({ text })))
+    expect(list.slice(requests.length).map((example) => example.ask)).toEqual([{ intent: 'needs_me' }, { intent: 'decided' }, { intent: 'abilities' }])
   })
 
-  it('with software watched are the sketch’s three: what needs me and what it can do never ask the model, and the question lane reads the middle one', () => {
-    const chips = suggestionsOf(3, CAPS)
-    expect(chips.map((chip) => chip.label)).toEqual(['What needs me?', 'Which software is behind?', 'What can you do?'])
-    expect(chips.map((chip) => chip.ask)).toEqual([{ intent: 'needs_me' }, { text: 'Which software has a newer version?' }, { intent: 'abilities' }])
+  it('adds which software is behind once something is watched, answered from the watchlist', () => {
+    const list = examplesListOf(true, 2, CAPS)
+    expect(list.find((example) => example.label === 'Which software is behind?')?.local).toBe('behind')
+    expect(examplesListOf(true, undefined, CAPS).some((example) => example.local === 'behind')).toBe(false)
   })
 
-  it('shows none until the watchlist has loaded, so the set never flips', () => {
-    expect(suggestionsOf(undefined, CAPS)).toEqual([])
+  it('gives someone who isn’t an Operator their own three questions and no requests', () => {
+    expect(examplesListOf(false, 3, CAPS)).toBe(APPROVER_SUGGESTIONS)
+  })
+
+  it('still offers the questions before the platform’s examples have loaded', () => {
+    expect(examplesListOf(true, 0, undefined).map((example) => example.label)).toEqual(['What needs me?', 'What did I decide?', 'What can you do?'])
   })
 })
 

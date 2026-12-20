@@ -136,7 +136,7 @@ export async function openSettings(page: Page, tab: keyof typeof TAB_HEADINGS = 
   await expect(page.getByRole('heading', { level: 2, name: TAB_HEADINGS[tab] })).toBeVisible()
 }
 
-export function settingsTab(page: Page, name: 'Connections' | 'People' | 'Advanced'): Locator {
+export function settingsTab(page: Page, name: 'Connections' | 'People' | 'Approval' | 'Advanced'): Locator {
   return page.getByRole('group', { name: 'Settings sections' }).getByRole('button', { name: new RegExp(`^${name}`) })
 }
 

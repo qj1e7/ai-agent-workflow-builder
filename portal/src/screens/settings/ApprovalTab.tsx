@@ -97,7 +97,10 @@ export function ApprovalPanel({ view, myId, now: today, picked, busy, problem, o
         {CHOICES.filter((choice) => canPick || choice.id === now).map((choice) => {
           const words = (
             <span className={tab['words']}>
-              <b>{choice.name}</b>
+              <span className={tab['name']}>
+                <b>{choice.name}</b>
+                {choice.id === now ? inUse : null}
+              </span>
               <span className={styles['small']}>{choice.does}</span>
             </span>
           )
@@ -113,12 +116,10 @@ export function ApprovalPanel({ view, myId, now: today, picked, busy, problem, o
                 onChange={() => onEvent({ kind: 'pick', choice: choice.id })}
               />
               {words}
-              {choice.id === now ? inUse : null}
             </label>
           ) : (
-            <div key={choice.id} id={choiceId(choice.id)} tabIndex={-1} className={tab['choice']}>
+            <div key={choice.id} id={choiceId(choice.id)} tabIndex={-1} className={tab['choice']} data-in-use="">
               {words}
-              {inUse}
             </div>
           )
         })}

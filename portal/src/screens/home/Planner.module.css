@@ -54,49 +54,110 @@
   display: grid;
   flex: 1;
   align-content: start;
-  gap: var(--space-6);
+  gap: 26px;
   width: 100%;
-  max-width: 58rem;
+  max-width: 775px;
   margin: 0 auto;
-  padding: var(--space-6) var(--space-5) var(--space-7);
+  padding: 12px 0 var(--space-7);
 }
 
-@media (max-width: 900px) {
+@media (min-width: 1500px) {
   .hero {
-    padding-inline: var(--space-4);
+    max-width: 842px;
+    gap: 42px;
+    padding-top: 38px;
   }
 }
 
+/* The picture, the greeting, the question and the box are one group; the sections under it sit 10 px further off, as in the prototype. */
 .intro {
   display: grid;
-  gap: var(--space-3);
+  justify-items: center;
+  gap: 21px;
+  margin-bottom: 10px;
   text-align: center;
 }
 
 .hi {
-  color: var(--muted);
-  font-weight: var(--fw-semi);
+  margin-block: -6px -11px;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-text);
 }
 
 .hero h1 {
-  font-size: var(--fs-display);
-  font-weight: var(--fw-bold);
-  letter-spacing: -0.01em;
-  line-height: 1.15;
+  font-size: var(--fs-hero);
+  font-weight: var(--fw-hero);
+  letter-spacing: -0.042em;
+  line-height: 1.13;
   text-wrap: balance;
+}
+
+@media (min-width: 1500px) {
+  .hero h1 {
+    font-size: var(--fs-hero-wide);
+  }
+
+  .intro {
+    gap: 25px;
+  }
+}
+
+@media (max-width: 640px) {
+  .hero h1 {
+    max-width: 385px;
+  }
+
+  .intro {
+    gap: 18px;
+  }
+}
+
+/* The picture above the question (Direction B): the Planner between two tool tiles. */
+.art {
+  position: relative;
+  display: grid;
+  place-items: center;
+  width: 262px;
+  max-width: 100%;
+  height: 84px;
+  margin: 0 auto -7px;
+}
+
+.artLines {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+}
+
+.artBot {
+  position: relative;
+  display: grid;
+  place-items: center;
+}
+
+.artBot svg {
+  filter: drop-shadow(0 6px 8px var(--hero-drop));
+}
+
+@media (max-width: 640px) {
+  .art {
+    width: 212px;
+    height: 68px;
+  }
+  .artBot {
+    scale: 0.85;
+  }
 }
 
 /* The box and the chips under it: in the hero first, then docked at the bottom of the chat. The fold glides it between the two. */
 .dock {
   display: flex;
   flex-direction: column;
-  gap: 10px;
+  gap: 15px;
   width: 100%;
   view-transition-name: planner-dock;
-}
-
-.hero .chips {
-  justify-content: center;
 }
 
 :global(::view-transition-group(*)) {
@@ -104,26 +165,50 @@
   animation-timing-function: var(--ease-out);
 }
 
+/* The ask box, as Direction B draws .composer: the text above, the send button at its foot on the right. */
 .composer {
   display: flex;
-  align-items: center;
-  gap: 8px;
-  padding: 6px 6px 6px 14px;
-  border: 1.5px solid var(--rail);
-  border-radius: 12px;
+  flex-wrap: wrap;
+  align-content: flex-start;
+  gap: 7px;
+  width: 100%;
+  padding: 12px 12px 10px;
+  border: 1px solid var(--composer-edge);
+  border-radius: 15px;
   background: var(--surface);
+  box-shadow: var(--shadow-composer);
   transition: border-color var(--dur-small) ease;
 }
 
+/* The hero's box is the big one: 18 px words, a 56 px field, and a 40 px send button. */
 .composer.fresh {
-  min-height: 68px;
-  border-radius: 14px;
+  gap: 10px;
+  padding: 18px 20px 15px;
+  border-color: var(--ask-edge);
+  border-radius: 18px;
+  box-shadow: var(--shadow-ask);
 }
 
-/* The hero's box is a little taller than its line, so its focus ring sits within 8 px of the text, where a keyboard walk's shot of it catches it. */
 .composer.fresh textarea {
-  padding-block: 14px;
-  font-size: var(--fs-head);
+  min-height: 56px;
+  font-size: var(--fs-lead);
+}
+
+.composer.fresh .send {
+  width: 40px;
+  height: 40px;
+  border-radius: 12px;
+}
+
+@media (max-width: 640px) {
+  .composer.fresh {
+    gap: 5px;
+    padding: 14px;
+  }
+
+  .composer.fresh textarea {
+    font-size: var(--fs-h3);
+  }
 }
 
 /* The Visor bot at the left of the box. It is for the eye only. */
@@ -141,10 +226,11 @@
 }
 
 .composer textarea {
-  flex: 1;
+  flex: 1 1 100%;
   min-width: 0;
+  min-height: 47px;
   max-height: 160px;
-  padding: 8px 0;
+  padding: 0 3px;
   border: 0;
   outline: none;
   background: transparent;
@@ -166,25 +252,57 @@
   white-space: nowrap;
 }
 
+/* Direction B's Examples link at the box's foot, left of Send, on Send's centre line. It opens the list of sample requests. */
+.examples {
+  display: inline-flex;
+  align-items: center;
+  align-self: center;
+  gap: 6px;
+  min-height: 39px;
+  padding: 0 var(--space-1);
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--action);
+  font: inherit;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-medium);
+  cursor: pointer;
+}
+
+.examples:hover {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
+.examples[aria-disabled] {
+  cursor: default;
+}
+
+/* A 44 px target under a finger that takes no more room than the 39 px one, so the box keeps the sketch's height. */
+@media (max-width: 640px), (pointer: coarse) {
+  .examples {
+    min-height: 44px;
+    margin-block: calc((39px - 44px) / 2);
+  }
+}
+
 .send {
   display: grid;
   flex: none;
   place-items: center;
-  align-self: flex-end;
-  width: 40px;
-  height: 40px;
+  align-self: center;
+  width: 33px;
+  height: 33px;
+  margin-left: auto;
   border: 0;
-  border-radius: var(--r-ctl);
-  background: var(--ink);
+  border-radius: 10px;
+  background: var(--primary);
   color: var(--on-ink);
   cursor: pointer;
   transition:
     background-color var(--dur-press) ease,
     transform var(--dur-press) var(--ease-out);
-}
-
-.composer.fresh .send {
-  align-self: center;
 }
 
 .send:active:not([aria-disabled='true']) {
@@ -212,24 +330,32 @@
 .chips {
   display: flex;
   flex-wrap: wrap;
-  gap: var(--space-2);
+  gap: var(--gap-chips);
 }
 
+/* Direction B's .chip: a pill with a hair edge, 14 px words in the in-between weight, and a tool's mark in the text's colour. */
 .chip {
-  min-height: 34px;
-  padding: 5px 13px;
-  border: 1px solid var(--rail);
-  border-radius: 999px;
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 35px;
+  padding: 7px 13px;
+  border: 1px solid var(--line);
+  border-radius: 22px;
   background: var(--surface);
-  color: var(--ink);
+  box-shadow: var(--shadow-btn);
+  color: var(--n-800);
   font: inherit;
   font-size: var(--fs-small);
-  font-weight: var(--fw-semi);
+  font-weight: var(--fw-chip);
+  line-height: var(--lh-ui);
   text-align: left;
   overflow-wrap: anywhere;
   cursor: pointer;
   transition:
+    background-color var(--dur-press) ease,
     border-color var(--dur-press) ease,
+    color var(--dur-press) ease,
     transform var(--dur-press) var(--ease-out);
 }
 
@@ -244,9 +370,12 @@
 
 @media (hover: hover) and (pointer: fine) {
   .chip:hover:not([aria-disabled='true']) {
-    border-color: var(--ink);
+    border-color: var(--action-edge);
+    background: var(--action-pale);
+    color: var(--action-hover);
   }
 }
+
 
 .centred {
   display: flex;
@@ -256,7 +385,7 @@
 .thread {
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 19px;
   width: 100%;
   list-style: none;
 }
@@ -268,12 +397,14 @@
 }
 
 .bubble {
-  max-width: 80%;
-  padding: 9px 14px;
-  border-radius: 14px 14px 4px 14px;
-  background: var(--ink);
-  color: var(--on-ink);
+  max-width: 96%;
+  padding: 13px 15px;
+  border-radius: 15px 15px 4px 15px;
+  background: var(--bubble-bg);
+  color: var(--bubble-ink);
+  line-height: 1.55;
   overflow-wrap: anywhere;
+  white-space: pre-line;
 }
 
 /* An agent's answer: its 30 px face, then either words in a bubble with its name, or the cards it leads. */
@@ -649,7 +780,13 @@
 
 /* Beside the build view the chat is a column and the panel takes the rest (the sketch's `.split.wide`). */
 .wideSplit > .chat {
-  flex: 0 0 clamp(360px, 30%, 440px);
+  flex: 0 0 clamp(310px, 33%, 405px);
+}
+
+@media (max-width: 960px) {
+  .wideSplit > .chat {
+    flex-basis: 285px;
+  }
 }
 
 .chat {
@@ -666,7 +803,7 @@
   min-height: 0;
   overflow-y: auto;
   overscroll-behavior: contain;
-  background: var(--chat);
+  background: var(--surface);
 }
 
 .chatScroll:focus-visible {
@@ -677,19 +814,25 @@
 .chatIn,
 .chatDock .dock {
   width: 100%;
-  max-width: 780px;
+  max-width: 840px;
   margin: 0 auto;
 }
 
 .chatIn {
-  padding: 20px 24px;
+  padding: 22px;
+}
+
+@media (min-width: 1500px) {
+  .chatIn {
+    padding: 28px;
+  }
 }
 
 /* With the side panel open, the chat fills its column and its cards their width, so it sits against the panel, as in the sketch. */
 .beside .chatIn,
 .beside .chatDock .dock {
   max-width: none;
-  padding-inline: 16px;
+  padding-inline: 22px;
 }
 
 .beside .cards {
@@ -698,12 +841,11 @@
 
 .chatDock {
   flex: none;
-  border-top: 1px solid var(--hair);
   background: var(--surface);
 }
 
 .chatDock .dock {
-  padding: 10px 24px 14px;
+  padding: 10px 22px 22px;
 }
 
 .dockRow {
@@ -726,11 +868,11 @@
 
 @media (max-width: 900px) {
   .chatIn {
-    padding: 14px;
+    padding: 16px;
   }
 
   .chatDock .dock {
-    padding: 10px 14px 12px;
+    padding: 10px 16px 16px;
   }
 }
 

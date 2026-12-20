@@ -5,6 +5,11 @@ import { useLatch } from '../../api/latch'
 import { useMarkDone, useMe, useMockJiraTickets } from '../../api/queries'
 import type { MockJiraTicket } from '../../api/types'
 import { Button } from '../../ui/Button'
+import { Empty } from '../../ui/Empty'
+import { IconChevronRight } from '../../ui/icons'
+import { Pill } from '../../ui/Pill'
+import { Tile } from '../../ui/Tile'
+import { ToolMark } from '../settings/marks'
 import { useFocusWhenReady } from '../../ui/focus'
 import { createdOn, createdWords, detailsId, EMPTY_WORDS, LOAD_WORDS, groupTickets, missingWords, pressMarkDone, showMarkDone } from './tickets'
 import styles from './Jira.module.css'
@@ -26,20 +31,27 @@ function TicketRow({ ticket, open, operator, marking, onToggle, onMarkDone }: Ro
   return (
     <li className={styles['row']} data-ticket={ticket.key} data-open={open || undefined}>
       <div className={styles['head']}>
-        <span className={styles['key']}>{ticket.key}</span>
-        <h3 className={styles['title']} data-done={done || undefined}>
-          {/* The button's ::after covers the row, so a click anywhere opens the details. The link and Mark done sit above it. */}
-          <button type="button" id={detailsId(ticket.key)} className={styles['toggle']} aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
-            {ticket.title}
-          </button>
-        </h3>
+        <Tile tone="jira">
+          <ToolMark kind="jira" />
+        </Tile>
+        <span className={styles['copy']}>
+          <span className={styles['line']}>
+            <span className={styles['key']}>{ticket.key}</span>
+            <h3 className={styles['title']} data-done={done || undefined}>
+              {/* The button's ::after covers the row, so a click anywhere opens the details. The link and Mark done sit above it. */}
+              <button type="button" id={detailsId(ticket.key)} className={styles['toggle']} aria-expanded={open} aria-controls={open ? bodyId : undefined} onClick={onToggle}>
+                {ticket.title}
+              </button>
+            </h3>
+          </span>
+          <span className={styles['date']}>{createdOn(ticket.created_at)}</span>
+        </span>
         {ticket.run_id ? (
           <Link className={styles['run']} to={`/runs/${ticket.run_id}`}>
             from a run
             <span className="visually-hidden"> that created {ticket.key}</span>
           </Link>
         ) : null}
-        <span className={styles['date']}>{createdOn(ticket.created_at)}</span>
         {showMarkDone(ticket, operator) ? (
           <span className={styles['mark']}>
             <Button loading={marking} onClick={onMarkDone}>
@@ -47,6 +59,12 @@ function TicketRow({ ticket, open, operator, marking, onToggle, onMarkDone }: Ro
             </Button>
           </span>
         ) : null}
+        <Pill tone={done ? 'ok' : 'off'} className={styles['state']}>
+          {ticket.status}
+        </Pill>
+        <span className={styles['arrow']} aria-hidden="true">
+          <IconChevronRight size={16} />
+        </span>
       </div>
       {open ? (
         <div className={styles['body']} id={bodyId}>
@@ -119,16 +137,18 @@ function Loaded({ tickets, operator, openKey }: LoadedProps) {
         </p>
       ) : null}
       {groups.length === 0 ? (
-        <div className={styles['empty']}>
+        <Empty>
           <b>No tickets</b>
           <span>{EMPTY_WORDS}</span>
-        </div>
+        </Empty>
       ) : (
         groups.map((group) => (
           <section key={group.status} className={styles['group']} aria-labelledby={`jira-group-${group.status.replace(/\W+/g, '-')}`}>
-            <h2 id={`jira-group-${group.status.replace(/\W+/g, '-')}`}>
-              {group.name} <span>· {group.tickets.length}</span>
-            </h2>
+            <div className={styles['groupHead']}>
+              <h2 id={`jira-group-${group.status.replace(/\W+/g, '-')}`}>
+                {group.name} <span>{group.tickets.length}</span>
+              </h2>
+            </div>
             <ul className={styles['list']}>
               {group.tickets.map((ticket) => (
                 <TicketRow

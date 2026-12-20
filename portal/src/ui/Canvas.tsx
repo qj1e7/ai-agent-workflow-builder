@@ -25,7 +25,7 @@ const PICTURE: Readonly<Record<N8nBlockKind, Icon>> = {
 }
 
 /** What each block is, under its name: its kind, or for one of n8n's own blocks the tag its class gives it, such as Posts in Slack. */
-const SUB: Readonly<Record<N8nBlockKind, string>> = {
+export const SUB: Readonly<Record<N8nBlockKind, string>> = {
   schedule: 'Schedule',
   start: 'Start',
   manual: 'By hand',

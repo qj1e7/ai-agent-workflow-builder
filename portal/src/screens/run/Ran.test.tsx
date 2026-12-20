@@ -21,4 +21,12 @@ describe('what a run that read says it did', () => {
     expect(html).not.toContain('<button')
     expect(html).toContain('May have changed data in another system')
   })
+
+  it('does not say again in the page what the status box already says: the lead, or how the run ended', () => {
+    const words = { lead: 'Found 7 tickets in Jira.', items: items.slice(0, 2), where: null, changed: 'Changed nothing.' }
+    const html = renderToStaticMarkup(<Ran words={words} ending="Changed nothing" leadInBox endingInBox />)
+    expect(html).not.toContain('Found 7 tickets')
+    expect(html).not.toContain('Changed nothing')
+    expect(html).toContain('<b>OPS-1</b> Ticket 1')
+  })
 })

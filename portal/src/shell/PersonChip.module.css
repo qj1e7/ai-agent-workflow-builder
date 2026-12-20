@@ -10,8 +10,15 @@
   border-radius: 50%;
 }
 
+.root {
+  min-width: 0;
+}
+
 .trigger {
+  padding: 16px 0 4px;
   border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
   background: transparent;
   color: inherit;
   cursor: pointer;
@@ -35,11 +42,11 @@
   display: inline-grid;
   flex: none;
   place-items: center;
-  width: 36px;
-  height: 36px;
+  width: 34px;
+  height: 34px;
   border-radius: 50%;
   font-size: var(--fs-small);
-  font-weight: var(--fw-bold);
+  font-weight: var(--fw-label);
 }
 
 .who {
@@ -51,12 +58,72 @@
   white-space: nowrap;
 }
 
-/* Sign out opens beside the rail, or under the bar in a narrow window. Fixed, so a scrolling rail never clips it. */
+/* Icons only shows the initial alone, in line with the icons above it. */
+.chevron {
+  display: none;
+}
+
+:global([data-rail='icons']) .root {
+  display: grid;
+}
+
+/* In the rail with its labels, and in the drawer, the person's name and roles show beside their initial on two lines, with a
+   chevron for the menu, as Direction B draws it. */
+:global([data-rail='full']) .trigger,
+:global([data-rail='drawer']) .trigger {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  width: 100%;
+  padding: 16px var(--space-2) 4px;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  text-align: left;
+}
+
+:global([data-rail='full']) .who,
+:global([data-rail='drawer']) .who {
+  position: static;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+  width: auto;
+  height: auto;
+  overflow: visible;
+  clip-path: none;
+  min-width: 0;
+  flex: 1;
+  line-height: 1.35;
+  white-space: normal;
+}
+
+.whoName {
+  color: var(--ink);
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+}
+
+/* The roles under the name. A long list, such as all three roles, wraps to a second line and is never cut off. */
+.whoRoles {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-button);
+  overflow-wrap: anywhere;
+}
+
+:global([data-rail='full']) .chevron,
+:global([data-rail='drawer']) .chevron {
+  display: block;
+  flex: none;
+  color: var(--text-2);
+}
+
+/* Sign out opens beside the rail, or over the page in the drawer. Fixed, so a scrolling rail never clips it. */
 .panel {
   position: fixed;
   z-index: var(--z-overlay);
   bottom: var(--space-4);
-  left: calc(92px + var(--space-2));
+  left: calc(var(--rail-width, 71px) + var(--space-2));
   display: grid;
   gap: 2px;
   min-width: 250px;
@@ -71,14 +138,27 @@
   box-shadow: var(--shadow-3);
 }
 
-@media (max-width: 860px) {
-  .panel {
-    top: 56px;
-    right: max(10px, env(safe-area-inset-right, 0px));
-    bottom: auto;
-    left: auto;
-    max-height: calc(100dvh - 56px - var(--space-3));
-  }
+/* In the menu drawer it covers the whole drawer above the person, its entries at the foot, just over the person. A small menu over
+   the drawer would half cover the rail's links or the person's own button, leaving too little of each to press. The drawer holds it,
+   and the person's button sets --above as it opens. */
+:global([data-rail='drawer']) .root {
+  --above: 64px;
+  position: static;
+}
+
+:global([data-rail='drawer']) .panel {
+  position: absolute;
+  inset: 0 0 var(--above);
+  align-content: safe end;
+  min-width: 0;
+  max-width: none;
+  max-height: none;
+  padding: var(--space-4) 13px var(--space-2);
+  border: 0;
+  border-bottom: 1px solid var(--line);
+  border-radius: 0;
+  background: var(--rail-bg);
+  box-shadow: none;
 }
 
 .panel:focus {

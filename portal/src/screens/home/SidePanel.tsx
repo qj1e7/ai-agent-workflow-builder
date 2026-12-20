@@ -1,11 +1,15 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { useHome } from '../../api/homeQueries'
+import { useDrafted } from '../../api/draftedQueries'
 import { useRun, useUseCase, useWatchlist } from '../../api/queries'
+import { Segmented } from '../../ui/Segmented'
 import { Button, ButtonLink } from '../../ui/Button'
 import { escapeIsFree } from '../../ui/escape'
 import { IconChevronLeft } from '../../ui/icons'
 import { backTitle, InSidePanel, isWide, wrapTabIn, type PanelHead, type PanelItem } from '../../ui/sidePanel'
 import { cx } from '../../ui/cx'
+import { DraftHeadPill, DraftPane } from '../drafted/DraftPane'
+import { draftedTitle } from '../drafted/drafted'
 import { SoftwarePanel } from '../software/SoftwarePanel'
 import { softwareInWorkflow } from '../software/software'
 import { workflowPath } from '../workflows/workflow'
@@ -21,6 +25,10 @@ import styles from './SidePanel.module.css'
 export const PANEL_ID = 'side-panel'
 export const PANEL_HEADING = 'side-panel-h'
 
+/** On a narrow window the draft's panel has this switch in place of Close: the chat behind it, or the draft that covers it (ADR 0081, point 7). */
+const CHAT = 'Chat'
+const WORKFLOW = 'Workflow'
+
 /** The run's view brings the run page's line and live feed, which load on demand, as the run page does. So does a request's. */
 const RunPanel = lazy(() => import('../run/RunPanel').then((module) => ({ default: module.RunPanel })))
 const ApprovalPanel = lazy(() => import('../run/RunPanel').then((module) => ({ default: module.ApprovalPanel })))
@@ -34,6 +42,7 @@ function useHead(item: PanelItem): PanelHead {
   const run = useRun(item.kind === 'run' || item.kind === 'approval' ? item.id : '')
   const watchlist = useWatchlist({ enabled: item.kind === 'software' || item.kind === 'watchlist' })
   const home = useHome({ enabled: item.kind === 'connection' })
+  const draft = useDrafted(item.kind === 'draft' ? item.id : '')
   switch (item.kind) {
     case 'needs':
       return { title: 'Needs you', page: null }
@@ -43,6 +52,8 @@ function useHead(item: PanelItem): PanelHead {
       return { title: 'Watchlist', page: watchlist.data ? workflowPath(watchlist.data) : null }
     case 'build':
       return { title: useCase.data?.name ?? 'Build', page: null }
+    case 'draft':
+      return { title: draft.data ? draftedTitle(draft.data) : 'The draft', page: null }
     case 'workflow': {
       const shown = useCase.isError ? undefined : useCase.data
       return shown ? { title: shown.name, page: workflowPath(shown) } : { title: 'Workflow', page: null }
@@ -115,9 +126,12 @@ export function SidePanel({ item, back = null, now, narrow, onClose, onBack, onO
   return (
     <div ref={panel} id={PANEL_ID} className={cx(styles['panel'], isWide(item) && styles['wide'])} data-panel={item.kind} data-wide={isWide(item) || undefined} role={narrow ? 'dialog' : 'complementary'} aria-modal={narrow || undefined} aria-labelledby={PANEL_HEADING}>
       <div className={styles['bar']}>
-        <h2 ref={heading} id={PANEL_HEADING} tabIndex={-1}>
-          {head.title}
-        </h2>
+        <div className={styles['titleRow']}>
+          <h2 ref={heading} id={PANEL_HEADING} tabIndex={-1}>
+            {head.title}
+          </h2>
+          {item.kind === 'draft' ? <DraftHeadPill id={item.id} /> : null}
+        </div>
         <div className={styles['btns']}>
           <span className={styles['lefts']}>
             {back && onBack ? (
@@ -127,7 +141,22 @@ export function SidePanel({ item, back = null, now, narrow, onClose, onBack, onO
             ) : null}
             {head.page ? <ButtonLink to={head.page}>More details</ButtonLink> : null}
           </span>
-          <Button onClick={onClose}>Close</Button>
+          {narrow && item.kind === 'draft' ? (
+            <Segmented
+              className={cx(styles['switch'])}
+              label="Show"
+              value="workflow"
+              onChange={(value) => {
+                if (value === 'chat') onClose()
+              }}
+              options={[
+                { value: 'chat', label: CHAT },
+                { value: 'workflow', label: WORKFLOW },
+              ]}
+            />
+          ) : (
+            <Button onClick={onClose}>Close</Button>
+          )}
         </div>
       </div>
       <div ref={body} className={styles['body']}>
@@ -168,6 +197,8 @@ function View({ item, now, onOpen }: { item: PanelItem; now: Date; onOpen: ((ite
       return <ConnectionPanel id={item.id} now={now} />
     case 'build':
       return <BuildPanel id={item.id} />
+    case 'draft':
+      return <DraftPane id={item.id} />
   }
 }
 

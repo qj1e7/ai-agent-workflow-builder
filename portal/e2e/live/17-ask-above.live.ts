@@ -6,7 +6,7 @@ import { askAndWait } from './support/edit'
 import { connectMockModel, openSettings, signedInAs } from './support/settings'
 import type { Backend } from './support/stack'
 import { expect, test } from './support/test'
-import { devContext, OUT, shot } from './support/ui'
+import { devContext, draftPane, draftTab, OUT, shot } from './support/ui'
 
 /**
  * An Ask an Approver step that asks only above a number of records (ADR 0070, section 5), on real n8n: an Operator sets the number on
@@ -24,8 +24,10 @@ const stepRow = (card: Locator): Locator => card.getByRole('listitem').filter({ 
 
 async function drafted(page: Page, words: string): Promise<Locator> {
   await page.goto('/')
-  const card = draftOf(page, await askAndWait(page, words))
-  await expect(card.locator('[data-draft-pill]')).toHaveText('Draft', { timeout: 90_000 })
+  const chat = draftOf(page, await askAndWait(page, words))
+  await expect(chat.locator('[data-draft-pill]')).toHaveText('Draft', { timeout: 90_000 })
+  const card = await draftPane(page)
+  await draftTab(card, 'Overview')
   const anyone = card.getByRole('button', { name: 'Any Approver on the team' })
   await expect(anyone.or(stepRow(card)).first()).toBeVisible()
   if ((await anyone.count()) > 0) await anyone.click()

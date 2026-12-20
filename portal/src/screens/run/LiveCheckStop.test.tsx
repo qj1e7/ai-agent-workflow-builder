@@ -67,7 +67,9 @@ describe('who can fix a missing field, and Open in n8n', () => {
     text(inPortal(<LiveCheckStop runId="run_1" useCaseId="uc_1" stop={stop} check={{ ...check, ...over }} mayOpenN8n={may} retryable={true} operator={true} />))
 
   it('says who can fix it after the lead, only for a missing field', () => {
-    expect(draw(doesntFit, {})).toContain('Stopped before anything ran. Jira project MOCK now needs Component/s on new tickets. A Jira admin can give Component/s a default or take it off the create screen. Nothing was read or changed.')
+    // The status box above says it stopped before anything ran, so the card starts with why.
+    expect(draw(doesntFit, {})).toContain('Jira project MOCK now needs Component/s on new tickets. A Jira admin can give Component/s a default or take it off the create screen. Nothing was read or changed.')
+    expect(draw(doesntFit, {})).not.toContain('Stopped before anything ran')
     expect(draw(doesntFit, { fix_by: 'platform_team' })).toContain('The platform team can fix it.')
     expect(draw(doesntFit, { fix_by: 'n8n_copy' })).toContain('Someone with n8n access can change the step.')
     expect(draw(refused, {})).not.toContain('Jira admin')

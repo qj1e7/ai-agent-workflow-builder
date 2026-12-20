@@ -4,7 +4,7 @@ import type { Browser, BrowserContext, Locator, Page, TestInfo } from '@playwrig
 import { expectAccessible } from '../support/axe'
 import { tabTo } from '../support/keyboard'
 import { assertClean, watchPage } from '../support/test'
-import { glowsStarted, holdRunAtWork, linkAnimations, ringState, runLinks, watchGlows } from './support/runLine'
+import { glowsStarted, handOffs, holdRunAtWork, linkAnimations, ringState, runLinks, stepAgents, watchGlows } from './support/runLine'
 import { connectMockModel } from './support/settings'
 import { setMockGithubMode, type Backend, type WaitingRun } from './support/stack'
 import { expect, test } from './support/test'
@@ -31,7 +31,11 @@ const APPROVE = { name: 'Approve', exact: true } as const
 /** Every animation that ends has ended. The dashes marching into a yes that waits loop, as they should. */
 const settled = (page: Page) => page.waitForFunction(() => document.getAnimations().every((animation) => animation.effect?.getComputedTiming().iterations === Infinity))
 const steps = (page: Page) => page.getByRole('list', { name: 'Steps of this run' }).locator('li[data-state]')
-/** How visible the green tick on the face above a step is, 0 to 1. */
+/** What each step is called, in order. The state, the agent and the line under it are read apart. */
+const stepTitles = (page: Page) => steps(page).locator('[data-step-title]')
+/** The stage's steps, the animated picture above the Steps list. A screen reader skips it, so it is found by its marks. */
+const stageSteps = (page: Page) => page.locator('[data-stage] li[data-node]')
+/** How visible the green tick on the face above a stage step is, 0 to 1. */
 const faceTick = (step: Locator) => step.locator('[data-face] circle[fill="var(--green)"]').evaluate((circle) => getComputedStyle(circle.parentElement ?? circle).opacity)
 /** Under the waiting gate, once the platform says the request is in Teams: who may decide it, never the person whose run it is. */
 const sentLine = (page: Page) => page.locator('li[data-state="wait"] [data-sent]')
@@ -89,9 +93,15 @@ test('alice starts a check; bob opens the waiting run, sees the ticket it will c
   await showHistory(bob)
   await expect(bob.locator('li[aria-current="step"]')).toContainText('Waiting for approval')
   expect(await runLinks(bob), 'amber dashes lead into the yes that waits, and the links into the steps done are solid').toEqual(['solid', 'wait', 'todo'])
-  await expect(steps(bob), 'the line is the workflow’s blocks and nothing else').toHaveText([/Started by Alice$/, /Read every source$/, /Ask an Approver\s*Sent to .+ in Teams, to decide in the Portal$/, /Create Jira tickets$/])
+  await expect(stepTitles(bob), 'the list is the workflow’s blocks and nothing else').toHaveText(['Started by Alice', 'Read every source', 'Ask an Approver', 'Create Jira tickets'])
+  const agents = await stepAgents(bob)
+  expect(agents.slice(2), 'each step names the agent at it: the Approvers at the gate, the writer at the write').toEqual(['Approver', 'Writer'])
+  expect(agents[1], 'and the agent that joined names its step').not.toBe('')
+  expect((await handOffs(bob)).slice(-1), 'the work was handed to the Approvers, and no hand-off is drawn into the write, which is not reached').toEqual([`${agents[1] ?? ''} to Approver`])
   await expect(sentLine(bob), 'the gate says who the request went to in Teams, and never Alice, whose run it is').toHaveText(SENT_TO_BOB)
-  await expect.poll(() => faceTick(steps(bob).nth(1)), { message: 'the agent that finished looks done once the stage has played its step' }).toBe('1')
+  await expect(bob.locator('[data-stage]'), 'the stage draws the same steps above the list, as a picture a screen reader skips').toHaveAttribute('aria-hidden', 'true')
+  await expect(stageSteps(bob)).toHaveCount(4)
+  await expect.poll(() => faceTick(stageSteps(bob).nth(1)), { message: 'the agent that finished looks done once the stage has played its step' }).toBe('1')
   await shot(bob, info, 'p5-02-bob-waiting')
 
   const ticketsBefore = (await backend.tickets()).filter((ticket) => ticket.run_id === runId)
@@ -102,7 +112,8 @@ test('alice starts a check; bob opens the waiting run, sees the ticket it will c
   await expect(steps(bob)).toHaveCount(4)
   for (const step of await steps(bob).all()) await expect(step).toHaveAttribute('data-state', 'done')
   await expect.poll(() => runLinks(bob), { message: 'every link is solid once the run is done' }).toEqual(['solid', 'solid', 'solid'])
-  await expect.poll(() => faceTick(steps(bob).nth(1)), { message: 'and still looks done after the run moved on' }).toBe('1')
+  await expect.poll(() => handOffs(bob), { message: 'the Steps list filled in as the run moved on: the Approvers handed it to the writer' }).toContain('Approver to Writer')
+  await expect.poll(() => faceTick(stageSteps(bob).nth(1)), { message: 'and the agent on the stage still looks done after the run moved on' }).toBe('1')
   const said = bob.locator('[data-gate-said]').last()
   await expect(said, 'Bob opened Run history, so after his approval focus moves to his row in it').toBeFocused()
   await expect(said).toContainText('Bob approved')
@@ -205,7 +216,7 @@ for (const phone of [false, true]) {
     await page.getByText('Show full text', { exact: true }).click()
     await expect(page.locator('#decision')).toContainText(/Where\s*Jira project MOCK on the practice Jira\s*Summary/)
     await expect(page.locator('#decision'), 'when it went to Teams').toContainText(/Notice in Teams (\d{1,2}:\d{2}|\w{3} \d{1,2} \w{3}, \d{1,2}:\d{2})\./)
-    await expect(page.getByRole('main'), 'nothing it checked was left out, and the old rows are gone').not.toContainText(/Not checked|Why you|What will be written/)
+    await expect(page.getByRole('main'), 'nothing it checked was left out, and the old rows are gone').not.toContainText(/Not checked|Why you/)
     await expect(part(page, 'What the run read'), 'the run’s items show in full, and the agents’ report is one of them (DG-ASK)').toContainText(answered.found)
     expect(await outsideWhatItRead(page), 'the agents’ report is nowhere else on the page').not.toContain(answered.found)
     await expect(part(page, 'What the run read'), 'the findings read as rows under plain labels, with List beside them').toContainText(/Findings\s*List\s*Software id\s*sw_\w+\s*State\s*behind/)
@@ -221,7 +232,7 @@ for (const phone of [false, true]) {
     await expect(page.getByRole('button', { name: /^(Approve|Decline)$/ })).toHaveCount(2)
     await expect(page.getByRole('button', { name: 'Ask Alice', exact: true })).toBeVisible()
 
-    await expect(page.locator('summary', { hasText: /^Run history \(\d+ updates?\)$/ }), 'the history is folded while a request waits').toBeVisible()
+    await expect(page.locator('summary', { hasText: /^(?:Run history|Details and history) \(\d+ updates?\)$/ }), 'the history is folded while a request waits').toBeVisible()
     await showHistory(page)
     await expect(sentLine(page)).toHaveText(SENT_TO_BOB)
     await expect(stepLog(page)).toContainText('Asked an Approver, with a notice in Teams')
@@ -296,9 +307,8 @@ test('scenario C: the agents’ words are never a summary on the page, before or
   await context.close()
 })
 
-test('the stage rides each hand-off once as a token, keeps only the arrows into the step at work going, and holds still with reduced motion', async ({ browser, backend }, info) => {
+test('the stage rides each hand-off once as a token and keeps only the arrows into the step at work going, the Steps list shows the work handed into it, and nothing moves with reduced motion', async ({ browser, backend }, info) => {
   const { runId } = await backend.waitingRun('alice')
-  const frames = path.join(OUT, 'shots')
   for (const reducedMotion of [false, true]) {
     const context = await devContext(browser, 'alice', { reducedMotion })
     const page = await context.newPage()
@@ -306,38 +316,38 @@ test('the stage rides each hand-off once as a token, keeps only the arrows into 
     await watchGlows(page)
     await page.goto(`/runs/${runId}`)
     await expect(state(page)).toHaveText('Running')
-    const line = page.getByRole('list', { name: 'Steps of this run' })
-    await expect(line.locator('li[aria-current="step"]'), 'the step at work says how long it has worked').toContainText(/Read every source\s*Working, \d+ (s|min|h)$/)
-    expect(await runLinks(page), 'the same link into the step at work, whether it moves or not').toEqual(['flow', 'todo', 'todo'])
+    const list = page.getByRole('list', { name: 'Steps of this run' })
+    await expect(list.locator('li[aria-current="step"]'), 'the step at work says how long it has worked').toContainText(/Read every source\s*Working, \d+ (s|min|h)/)
+    expect(await runLinks(page), 'the same state into the step at work, whether it moves or not').toEqual(['flow', 'todo', 'todo'])
+    expect(await handOffs(page), 'the Planner handed the run to the agent at work').toHaveLength(1)
+    await expect(stageSteps(page), 'the stage draws the same steps').toHaveCount(4)
     if (reducedMotion) {
+      expect(await page.evaluate(() => document.querySelectorAll('[data-run-steps] li[data-hand]').length > 0 && [...document.querySelectorAll('[data-run-steps] li[data-hand]')].every((row) => row.getAnimations().length === 0)), 'no hand-off animates').toBe(true)
       await expect(page.locator('[data-glow]'), 'no token is drawn').toHaveCount(0)
       expect(await glowsStarted(page), 'no token ever rode').toBe(0)
-      expect(await linkAnimations(page), 'no animation runs on the links or the hand-offs').toEqual([])
+      expect(await linkAnimations(page), 'no animation runs on the stage\'s lines or hand-offs').toEqual([])
+      await expect(page.getByRole('button', { name: 'Replay', exact: true }), 'and there is nothing to replay').toHaveCount(0)
       await shot(page, info, 'r11-02-at-work-reduced')
-      for (const frame of [1, 2]) {
-        await line.screenshot({ path: path.join(frames, `r11-march-reduced-${String(frame)}.png`) })
-        await page.waitForTimeout(200)
-      }
     } else {
       await expect.poll(() => glowsStarted(page), { message: 'a token rides the hand-off into the step at work' }).toBeGreaterThan(0)
       await shot(page, info, 'r11-02-at-work')
-      for (const frame of [1, 2, 3]) {
-        await line.screenshot({ path: path.join(frames, `r11-march-${String(frame)}.png`) })
-        await page.waitForTimeout(200)
-      }
       await expect.poll(() => linkAnimations(page), { message: 'once the token has ridden, only the arrows flowing into the step at work still move, by transform alone', timeout: 10_000 }).toEqual([['transform']])
+      await expect(page.getByRole('button', { name: 'Replay', exact: true }), 'Replay waits for the run to end').toHaveCount(0)
     }
     await page.unrouteAll({ behavior: 'ignoreErrors' })
     await context.close()
   }
 })
 
-test('the waiting gate pulses while the page is in view and pauses while the tab is hidden', async ({ browser, backend }) => {
+test('the waiting gate pulses on the stage while the page is in view and pauses while the tab is hidden', async ({ browser, backend }) => {
   const { runId } = await backend.waitingRun('alice')
   const context = await devContext(browser, 'alice')
   const page = await context.newPage()
   await page.goto(`/runs/${runId}`)
-  await expect(page.locator('li[data-state="wait"]')).toBeVisible()
+  const gate = page.locator('[data-stage] li[data-node="wait"]')
+  await expect(gate).toBeVisible()
+  // The decision sits above the Steps list (ADR 0081), so the stage can open below the fold, where it stays paused until seen.
+  await gate.scrollIntoViewIfNeeded()
   await expect.poll(() => ringState(page), { message: 'the ring around the gate that waits runs' }).toEqual(['running'])
   await page.evaluate(() => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
@@ -394,12 +404,20 @@ test('scenario B: a stopped run opens on the three answers, an Operator retries 
   await expect(page.getByRole('region', { name: 'Why it stopped' }).getByRole('button', { name: 'Retry', exact: true }), 'Retry sits under the answers').toBeVisible()
   await shot(page, info, 'n15-b-stopped')
 
+  const replay = page.getByRole('button', { name: 'Replay', exact: true })
+  await expect(replay, 'the run is over, so it can be played again').toBeVisible()
+  const glowsBeforeReplay = await glowsStarted(page)
+  await replay.click()
+  await expect.poll(() => glowsStarted(page), { message: 'Replay plays the work into the stop again' }).toBeGreaterThan(glowsBeforeReplay)
+  await expect.poll(() => linkAnimations(page), { message: 'and then the stop is still again', timeout: 10_000 }).toEqual([])
+
   const glowsBefore = await glowsStarted(page)
   await page.getByRole('button', { name: 'Retry', exact: true }).click()
   await expect
     .poll(() => runLinks(page), { message: 'mid-run, dashes lead into the step at work and the links before it are solid', intervals: [100], timeout: 90_000 })
     .toEqual(['flow', 'todo', 'todo'])
-  await expect.poll(() => glowsStarted(page), { message: 'the work rides into the step again as a token' }).toBeGreaterThan(glowsBefore)
+  await expect.poll(() => handOffs(page), { message: 'the work is handed into the step again' }).toHaveLength(1)
+  await expect.poll(() => glowsStarted(page), { message: 'the work rides into the step again as a token on the stage' }).toBeGreaterThan(glowsBefore)
   await expect(state(page)).toHaveText('Waiting for approval', { timeout: 90_000 })
   await expect(page.getByRole('button', { name: 'Retry', exact: true })).toHaveCount(0)
   expect((await backend.tickets()).filter((ticket) => ticket.run_id === runId), 'a retry writes nothing before a yes').toEqual([])
@@ -817,7 +835,9 @@ test('KEYS-APPR: Ask, the decline reasons and Decline with the keyboard only, ea
   expect(await ringShows(page), 'Send has a visible focus').toBe(true)
   await page.keyboard.press('Enter')
   await expect(questionsOf(page)).toContainText('You asked Alice: Is the LangGraph upgrade urgent?')
-  await tabTo(page, page.getByRole('button', { name: 'Decline' }), 20)
+  // Send moves focus to the Questions heading, under the buttons, so Decline is a few presses back up the page.
+  await expect(questionsOf(page).getByRole('heading', { name: 'Questions' }), 'the send moves focus to the questions').toBeFocused()
+  await tabTo(page, page.getByRole('button', { name: 'Decline' }), 5, 'Shift+Tab')
   await page.keyboard.press('Enter')
   const why = declineReasons(page)
   await expect(why.getByRole('button', { name: 'Not this week' }), 'focus is on the first reason').toBeFocused()
@@ -981,7 +1001,7 @@ test.describe('what a run didn’t check', () => {
         await expect(newest(page)).toHaveAttribute('data-answer', 'true')
         await newest(page).locator(`[data-opens="approval:${run.runId}"]`).click()
         const panel = sidePanel(page)
-        await expect(panel, 'what the run wants to do, then the whole ticket one click away').toContainText(/approve 1 change[\s\S]*Where[\s\S]*Summary/)
+        await expect(panel, 'what the run wants to do, then the whole ticket one click away').toContainText(/What will be written[\s\S]*Where[\s\S]*Summary[\s\S]*approve 1 change/)
         await expect(unchecked(panel), 'nothing was left unchecked, so the card has no row for it').toHaveCount(0)
         await noSidewaysScroll(page)
         if (width === 1280) await expectAccessible(page, path.join(OUT, 'axe'), `r14-not-checked-panel-${kind}-1280`)

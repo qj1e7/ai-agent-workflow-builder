@@ -1,6 +1,6 @@
 # Chat first, on the desktop
 
-**Status:** the design target since 13 Nov 2026. The team lead chose it on that day, and the app is built from it. Since 22 Nov 2026 it is drawn in the Mission control look, light (ADR 0052).
+**Status:** the design target since 13 Nov 2026. The team lead chose it on that day, and the app is built from it. Since 22 Nov 2026 it is drawn in the Mission control look, light (ADR 0052). Since 19 Dec 2026, Direction B (`docs/design/direction-b/`, ADR 0081) is the target for the look, the rail and header, Activity, Approvals, the Settings tabs and the workspace's layout. This sketch stays the target for flows, words and motion that Direction B doesn't show.
 
 `prototype.html` is the clickable sketch "Chat first, on the desktop", version 3. Its shared copy is https://claude.ai/artifact/76LFBEeXhPxGKYdwB6EsRg. Open the file in a browser. It needs no server.
 

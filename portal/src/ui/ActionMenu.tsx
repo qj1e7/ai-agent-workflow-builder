@@ -2,6 +2,7 @@ import { Fragment, useEffect, useId, useRef, useState, type KeyboardEvent, type 
 import { Button } from './Button'
 import { cx } from './cx'
 import { IconChevronDown, type Icon } from './icons'
+import { ProtoMore } from './protoIcons'
 import styles from './ActionMenu.module.css'
 
 export interface MenuItem {
@@ -64,10 +65,12 @@ interface ActionMenuProps {
   readonly label?: string
   readonly busy?: boolean
   readonly place?: string
+  /** Direction B's quiet round-cornered dots button, named by `label`, in place of the word and chevron. */
+  readonly iconOnly?: boolean
 }
 
 /** A button that opens a menu of quieter actions. Enter, Space or the Down arrow open it, the arrow keys move, Escape closes it and focus returns to the button. */
-export function ActionMenu({ items, buttonRef, label = 'More actions', busy = false, place }: ActionMenuProps) {
+export function ActionMenu({ items, buttonRef, label = 'More actions', busy = false, place, iconOnly = false }: ActionMenuProps) {
   const menuId = useId()
   const [open, setOpen] = useState(false)
   const wrap = useRef<HTMLDivElement>(null)
@@ -109,6 +112,13 @@ export function ActionMenu({ items, buttonRef, label = 'More actions', busy = fa
     all[focusAfter(event.key as Move, Math.max(at, 0), all.length)]?.focus()
   }
 
+  function onTriggerKey(event: KeyboardEvent<HTMLElement>) {
+    if (event.key === 'ArrowDown' && !open) {
+      event.preventDefault()
+      setOpen(true)
+    }
+  }
+
   function pick(item: MenuItem) {
     closeToButton()
     item.onSelect()
@@ -116,24 +126,36 @@ export function ActionMenu({ items, buttonRef, label = 'More actions', busy = fa
 
   return (
     <div ref={wrap} className={styles['wrap']}>
-      <Button
-        ref={buttonRef}
-        data-place={place}
-        loading={busy}
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-controls={open ? menuId : undefined}
-        onClick={() => setOpen(!open)}
-        onKeyDown={(event) => {
-          if (event.key === 'ArrowDown' && !open) {
-            event.preventDefault()
-            setOpen(true)
-          }
-        }}
-      >
-        {label}
-        <IconChevronDown size={16} aria-hidden="true" />
-      </Button>
+      {iconOnly ? (
+        <button
+          ref={buttonRef}
+          type="button"
+          className={styles['dots']}
+          data-place={place}
+          aria-label={label}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          onClick={() => setOpen(!open)}
+          onKeyDown={onTriggerKey}
+        >
+          <ProtoMore size={18} />
+        </button>
+      ) : (
+        <Button
+          ref={buttonRef}
+          data-place={place}
+          loading={busy}
+          aria-haspopup="menu"
+          aria-expanded={open}
+          aria-controls={open ? menuId : undefined}
+          onClick={() => setOpen(!open)}
+          onKeyDown={onTriggerKey}
+        >
+          {label}
+          <IconChevronDown size={16} aria-hidden="true" />
+        </Button>
+      )}
       {open ? <MenuItems id={menuId} label={label} items={items} onPick={pick} onKeyDown={onMenuKey} /> : null}
     </div>
   )

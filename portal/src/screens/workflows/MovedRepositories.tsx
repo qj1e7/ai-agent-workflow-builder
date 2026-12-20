@@ -4,7 +4,7 @@ import { useLatch } from '../../api/latch'
 import type { UseCaseView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { useChatNavigate } from '../../ui/fromChat'
-import { IconInfo } from '../../ui/icons'
+import { ProtoInfo } from '../../ui/protoIcons'
 import { Note } from './Banner'
 import { newNamesLabel, newNamesOffer, renamingWords, repositoriesMoved } from './workflow'
 import styles from './Workflows.module.css'
@@ -18,7 +18,7 @@ export function UseNewNamesButton({ useCaseId, label, primary, describedBy }: { 
   const press = () => latch.run((settled) => rename.mutate(undefined, { onSuccess: () => navigate(`/workflows/${useCaseId}`), onSettled: settled }))
   return (
     <>
-      <Button variant={primary ? 'primary' : 'secondary'} small={!primary} loading={rename.isPending} onClick={press} aria-describedby={describedBy}>
+      <Button variant={primary ? 'primary' : 'secondary'} loading={rename.isPending} onClick={press} aria-describedby={describedBy}>
         {label}
       </Button>
       {rename.isError ? (
@@ -45,11 +45,11 @@ export function MovedRepositories({ useCase, operator }: { useCase: Pick<UseCase
         <Note key={moved}>{moved}</Note>
       ))}
       {operator && moves.length > 0 ? (
-        <p className={styles['noteLine']}>
-          <IconInfo size={16} />
+        <div className={styles['noteLine']}>
+          <ProtoInfo size={18} />
           <span>{renaming === null ? newNamesOffer(moves) : renamingWords(renaming)}</span>
           {renaming === null ? <UseNewNamesButton useCaseId={useCase.use_case_id} label={newNamesLabel(moves)} primary={false} /> : null}
-        </p>
+        </div>
       ) : null}
     </>
   )

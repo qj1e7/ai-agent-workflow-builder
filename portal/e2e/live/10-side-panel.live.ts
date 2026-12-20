@@ -6,7 +6,7 @@ import { assertClean, watchPage } from '../support/test'
 import { connectMockModel } from './support/settings'
 import { setMockGithubMode, type Backend } from './support/stack'
 import { expect, test } from './support/test'
-import { decline, devContext, OUT, shot, showRun } from './support/ui'
+import { decline, devContext, OUT, pickExample, shot, showRun } from './support/ui'
 
 /**
  * The side panel (spec 3.3, 3.4, ADR 0043): an item opened from a card in the chat shows beside it, one at a time, with More
@@ -304,7 +304,7 @@ test('APPR-panel: Alice declines in the side panel, focus goes to its heading, t
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/')
   await openRequest(page, runId)
-  await expect(panel(page), 'exactly what will be written, from the request').toContainText(/approve 1 change[\s\S]*Where[\s\S]*Summary/)
+  await expect(panel(page), 'exactly what will be written, from the request').toContainText(/What will be written[\s\S]*Where[\s\S]*Summary[\s\S]*approve 1 change/)
   await expect(heading(page), 'focus is on the heading once the request has loaded').toBeFocused()
   await expect(panel(page), 'and the AI’s words in a box of their own').toContainText('AI summary, to help you read')
   await expectAccessible(page, path.join(OUT, 'axe'), 'side-panel-approval-1280')
@@ -607,7 +607,7 @@ test(`PANEL-lists at ${String(width)} px: See all workflows and See the watchlis
   await expect(heading(page)).toHaveText('Workflows')
   await panel(page).getByRole('button', { name: 'Close' }).click()
 
-  await page.getByRole('group', { name: 'Suggestions' }).getByRole('button', { name: 'Which software is behind?' }).click()
+  await pickExample(page, 'Which software is behind?')
   await expect(newest(page), 'it answers at once from the watchlist').toContainText(/\d+ (has|have) a newer version/)
   await newest(page).getByRole('button', { name: 'See the watchlist' }).click()
   await expect(heading(page)).toHaveText('Watchlist')
@@ -657,7 +657,7 @@ for (const width of [1440, 390]) {
     await expect(heading).toHaveText(/^(\d+ changes? needs? your approval|\d+ things? needs? you)$/)
     const line = (await heading.innerText()).trim()
     const cards = /needs? your approval$/.test(line)
-    await page.getByRole('group', { name: 'Suggestions' }).getByRole('button', { name: 'What waits for me?' }).click()
+    await pickExample(page, 'What waits for me?')
     await expect(newest(page)).toHaveAttribute('data-answer', 'true')
     if (cards) await expect(newest(page).locator('p').first(), 'the sketch’s lead over the cards').toHaveText(/^(This needs|These need) your approval\.$/)
     else await expect(newest(page).getByRole('heading', { level: 3 }).first(), 'what needs him is his Home heading, as the card’s head').toHaveText(line)

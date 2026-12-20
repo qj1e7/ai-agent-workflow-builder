@@ -99,7 +99,7 @@ export function AnswerList({ answers, children }: { answers: readonly Answer[]; 
  * to give, only the note and the failure text. `named` is for a card that already says AI troubleshooter. Someone who isn't an
  * Operator reads the answer, and a note where the buttons are.
  */
-export function StopAnswers({ failure, advice, loading, modelOff = false, safeId, named = false }: Pick<TroubleshootingProps, 'failure' | 'advice' | 'loading' | 'modelOff'> & { safeId: string; named?: boolean }) {
+export function StopAnswers({ failure, advice, loading, modelOff = false, safeId, named = false, happenedInBox = false }: Pick<TroubleshootingProps, 'failure' | 'advice' | 'loading' | 'modelOff'> & { safeId: string; named?: boolean; happenedInBox?: boolean }) {
   const cause = advice ? withCurrentNames(advice.advice.likely_cause) : ''
   const waitsForModel = advice?.answers.retry.possible === true && modelOff
   const details = [advice?.answers.what_affected ?? '', cause, failureLine(failure.message)].filter((part) => part !== '')
@@ -107,7 +107,7 @@ export function StopAnswers({ failure, advice, loading, modelOff = false, safeId
     <>
       {advice ? (
         <div className={styles['answer']}>
-          <p>{withCurrentNames(advice.answers.what_happened)}</p>
+          {happenedInBox ? null : <p>{withCurrentNames(advice.answers.what_happened)}</p>}
           <p id={safeId}>{waitsForModel ? NOT_YET_NO_MODEL : withCurrentNames(advice.answers.safe_to_retry)}</p>
         </div>
       ) : (

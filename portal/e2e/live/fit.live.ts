@@ -45,9 +45,12 @@ const ANY_HEADING = /\S/
 const SCREENS: readonly Screen[] = [
   { name: 'Home', path: '/', heading: ANY_HEADING },
   { name: 'Workflows', path: '/workflows', heading: 'Workflows' },
+  { name: 'Activity', path: '/activity', heading: 'Activity' },
+  { name: 'Approvals', path: '/approvals', heading: 'Approvals' },
   { name: 'Watchlist', path: '/software', heading: 'Software watchlist', lead: /^(?:(?:\d+ (?:has|have) a newer version|\d+ can’t be found|\d+ can’t be checked|\d+ (?:is|are) up to date|\d+ watching)(?: · (?:\d+ (?:has|have) a newer version|\d+ can’t be found|\d+ can’t be checked|\d+ (?:is|are) up to date|\d+ watching))*)$/ },
   { name: 'Settings, Connections', path: '/settings', heading: 'Settings' },
   { name: 'Settings, People', path: '/settings?tab=people', heading: 'Settings' },
+  { name: 'Settings, Approval', path: '/settings?tab=approval', heading: 'Settings' },
   { name: 'Settings, Advanced', path: '/settings?tab=advanced', heading: 'Settings' },
   { name: 'What it can do', path: '/what-it-can-do', heading: 'What it can do', operatorOnly: true },
   { name: 'What it can do, Agents', path: '/what-it-can-do?show=agents', heading: 'Agents', operatorOnly: true },
@@ -396,7 +399,7 @@ test('the side panel draws the same run line, small and without faces, at work, 
   const samePage = async (state: string) => {
     await runPage.goto(`/runs/${runId}`)
     await expect.poll(() => runLinks(runPage), { message: `the run page draws the panel's links ${state}` }).toEqual(await runLinks(panel))
-    await expect(runPage.getByRole('list', { name: 'Steps of this run' }).locator('[data-face]').first(), 'the run page has the faces').toBeVisible()
+    await expect(runPage.getByRole('list', { name: 'Steps of this run' }).locator('li[data-agent]').first(), 'the run page names the agents at its steps').toBeVisible()
   }
   try {
     await page.goto('/')
@@ -485,21 +488,35 @@ for (const width of WIDTHS) {
       }
       if (problems.length) found.push(`${state} at ${String(width)} px:\n${describeProblems(problems).replace(/^/gm, '    ')}`)
     }
-    // Each state is ready once all its words show: a drafted card once it asks its first question.
+    // Each state is ready once all its words show: a drafted card once the draft beside it asks its first question.
     const states = [
-      ['a drafted card with a question, under a long line on what to check', 'card', `Find bug tickets in MOCK with no update for 10 days and create one ticket that lists them. ${LONG_CROSS}.`, [WHAT_TO_CHECK, 'How often should it run?']],
-      ['a drafted card under the part to check', 'part', 'Every Friday at 5pm, find tickets in MOCK with no update for 10 days that mention VPN and create one ticket that lists them', [WHAT_TO_CHECK, 'Who approves “Make the ticket” on each run?']],
-      ['a watched software’s own time, its own release check', 'own-time', 'Watch LangGraph releases on the watchlist every Thursday at 7am', ['Thursday at 7:00']],
-      ['a clash between two days', 'clash', 'Every Monday and Friday at 9am, find bug tickets in MOCK with no update for 10 days and create one ticket that lists them', ['Monday or Friday?']],
+      ['a drafted card with a question, under a long line on what to check', 'card', `Find bug tickets in MOCK with no update for 10 days and create one ticket that lists them. ${LONG_CROSS}.`, [WHAT_TO_CHECK], 'How often should it run?'],
+      ['a drafted card under the part to check', 'part', 'Every Friday at 5pm, find tickets in MOCK with no update for 10 days that mention VPN and create one ticket that lists them', [WHAT_TO_CHECK], 'Who approves “Make the ticket” on each run?'],
+      ['a watched software’s own time, its own release check', 'own-time', 'Watch LangGraph releases on the watchlist every Thursday at 7am', ['Thursday at 7:00'], null],
+      ['a clash between two days', 'clash', 'Every Monday and Friday at 9am, find bug tickets in MOCK with no update for 10 days and create one ticket that lists them', ['Monday or Friday?'], null],
     ] as const
+    // Since ADR 0081 a drafted card in the chat is compact and its questions are in the draft beside the chat, which a window 900 px
+    // wide or narrower opens only when asked, over the chat.
+    const draft = page.locator('[data-panel="draft"]')
+    const narrow = width <= 900
     try {
       await page.goto('/')
-      for (const [state, name, words, ready] of states) {
+      for (const [state, name, words, ready, asks] of states) {
         await box.fill(words)
         await box.press('Enter')
         await expect(newest).toHaveAttribute('data-answer', 'true')
         for (const words of ready) await expect(newest).toContainText(words, { timeout: 90_000 })
-        await check(state, name, newest)
+        if (asks === null) {
+          await check(state, name, newest)
+          continue
+        }
+        if (narrow) await newest.getByRole('button', { name: 'Open the draft' }).click()
+        await expect(draft).toContainText(asks, { timeout: 90_000 })
+        await check(state, name, draft)
+        if (narrow) {
+          await draft.getByRole('group', { name: 'Show' }).getByRole('button', { name: 'Chat' }).click()
+          await expect(draft).toBeHidden()
+        }
       }
       const before = await page.evaluate(() => [window.scrollX, document.documentElement.scrollLeft])
       await newest.getByRole('button', { name: 'Monday', exact: true }).click()

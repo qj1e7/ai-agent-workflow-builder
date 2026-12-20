@@ -4,7 +4,7 @@ import { assertClean, watchPage } from '../support/test'
 import { askAndWait } from './support/edit'
 import { connectMockModel } from './support/settings'
 import { expect, test } from './support/test'
-import { devContext, OUT, shot } from './support/ui'
+import { devContext, draftPane, draftTab, OUT, shot } from './support/ui'
 
 /**
  * A workflow drafted from words (ADR 0051, build steps 6 and 7): an Operator asks in the chat, the drafter lays it out, and the card
@@ -38,25 +38,32 @@ test.describe('Drafted workflow', () => {
     // An answer makes a new revision that stays on this card, so the card is found by its pill and not by its revision.
     const card = answer.locator('section', { has: alice.locator('[data-draft-pill]') })
     await expect(card.locator('[data-draft-pill]'), 'the drafter works, then it is a Draft').toHaveText('Draft', { timeout: 90_000 })
-    await expect(card.locator('[data-in-short]')).toBeVisible()
-    await expect(card.getByText('Start from the Portal'), 'the step line leaves the Portal start out').toHaveCount(0)
+    const pane = await draftPane(alice)
+    await expect(card.getByRole('button', { name: 'Send for approval' }), 'the chat’s card is compact: the button is in the pane’s bar').toHaveCount(0)
+    // The step cards leave the Portal start out. The n8n map under it, in the closed disclosure, keeps every block.
+    await draftTab(pane, 'Steps')
+    const stepLine = pane.getByRole('list', { name: 'Steps in order' })
+    await expect(stepLine).toBeVisible()
+    await expect(stepLine.getByText('Start from the Portal'), 'the step line leaves the Portal start out').toHaveCount(0)
+    await draftTab(pane, 'Overview')
+    await expect(pane.locator('[data-in-short]')).toBeVisible()
     const name = (await card.getByRole('heading', { level: 3 }).innerText()).trim()
-    await expect(card.getByText('Who approves “Make the ticket” on each run?'), 'the card asks what it still needs').toBeVisible()
-    await expect(card.getByRole('button', { name: 'Send for approval' }), 'Send for approval stays off until nothing is needed').toHaveCount(0)
-    await card.getByRole('button', { name: 'Any Approver on the team' }).click()
-    await expect(card.getByText('Who approves “Make the ticket” on each run?')).toHaveCount(0)
-    await expect(card.getByRole('button', { name: 'Send for approval' })).toBeVisible()
-    await expect(card.getByRole('button', { name: 'Turn on' }), 'one button, no separate Turn on').toHaveCount(0)
-    await expect(card.getByRole('button', { name: 'Ask for a change' })).toBeVisible()
+    await expect(pane.getByText('Who approves “Make the ticket” on each run?'), 'the draft asks what it still needs').toBeVisible()
+    await expect(pane.getByRole('button', { name: 'Send for approval' }), 'Send for approval stays off until nothing is needed').toHaveCount(0)
+    await pane.getByRole('button', { name: 'Any Approver on the team' }).click()
+    await expect(pane.getByText('Who approves “Make the ticket” on each run?')).toHaveCount(0)
+    await expect(pane.getByRole('button', { name: 'Send for approval' })).toBeVisible()
+    await expect(pane.getByRole('button', { name: 'Turn on' }), 'one button, no separate Turn on').toHaveCount(0)
+    await expect(pane.getByRole('button', { name: 'Ask for a change' })).toBeVisible()
     await expectAccessible(alice, path.join(OUT, 'axe'), 'drafted-card')
     await shot(alice, info, 'drafted-card')
 
     const setUpPosts = async () => (await backend.teamsMessages()).filter((message) => message.link.startsWith('/deploy-approvals/'))
     const postedBefore = new Set((await setUpPosts()).map((message) => message.id))
     const postedNow = async () => (await setUpPosts()).find((message) => !postedBefore.has(message.id))
-    await card.getByRole('button', { name: 'Send for approval' }).click()
+    await pane.getByRole('button', { name: 'Send for approval' }).click()
     await expect(card.getByText('Waiting for an Approver. You can’t approve your own draft.'), 'Send for approval asks an Approver first').toBeVisible({ timeout: 20_000 })
-    await expect(card.getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
+    await expect(pane.getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
     await shot(alice, info, 'drafted-waiting')
 
     // The platform posts the request in Teams as a job of its own, so it can land a moment after the card says it waits.
@@ -137,22 +144,24 @@ test.describe('Drafted workflow', () => {
 
     const card = answer.locator('section', { has: alice.locator('[data-draft-pill]') })
     await expect(card.locator('[data-draft-pill]')).toHaveText('Draft', { timeout: 90_000 })
-    await expect(card.getByText('Mondays, at what time?'), 'the words name no time, so it asks for one first').toBeVisible()
-    await expect(card.getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
+    const pane = await draftPane(alice)
+    await draftTab(pane, 'Overview')
+    await expect(pane.getByText('Mondays, at what time?'), 'the words name no time, so it asks for one first').toBeVisible()
+    await expect(pane.getByRole('button', { name: 'Send for approval' })).toHaveCount(0)
     await shot(alice, info, 'drafted-question-time')
 
-    await card.getByRole('button', { name: 'Type a time' }).click()
-    await card.getByRole('textbox', { name: 'Type a time' }).fill('9')
-    await card.getByRole('button', { name: 'Set' }).click()
-    await expect(card.getByRole('alert'), 'a time it cannot read stays a question, with the words under the box').toContainText("I couldn’t read a time in that.")
-    await expect(card.getByText('Mondays, at what time?')).toBeVisible()
+    await pane.getByRole('button', { name: 'Type a time' }).click()
+    await pane.getByRole('textbox', { name: 'Type a time' }).fill('9')
+    await pane.getByRole('button', { name: 'Set' }).click()
+    await expect(pane.getByRole('alert'), 'a time it cannot read stays a question, with the words under the box').toContainText("I couldn’t read a time in that.")
+    await expect(pane.getByText('Mondays, at what time?')).toBeVisible()
 
-    await card.getByRole('textbox', { name: 'Type a time' }).fill('9:30')
-    await card.getByRole('button', { name: 'Set' }).click()
-    await expect(card.getByText('Mondays, at what time?')).toHaveCount(0)
-    await expect(card.getByText('Who approves “Make the ticket” on each run?'), 'the next question comes up').toBeVisible()
-    await card.getByRole('button', { name: 'Any Approver on the team' }).click()
-    await expect(card.getByRole('button', { name: 'Send for approval' })).toBeVisible()
+    await pane.getByRole('textbox', { name: 'Type a time' }).fill('9:30')
+    await pane.getByRole('button', { name: 'Set' }).click()
+    await expect(pane.getByText('Mondays, at what time?')).toHaveCount(0)
+    await expect(pane.getByText('Who approves “Make the ticket” on each run?'), 'the next question comes up').toBeVisible()
+    await pane.getByRole('button', { name: 'Any Approver on the team' }).click()
+    await expect(pane.getByRole('button', { name: 'Send for approval' })).toBeVisible()
     await expectAccessible(alice, path.join(OUT, 'axe'), 'drafted-card-answered')
     await shot(alice, info, 'drafted-question-answered')
 

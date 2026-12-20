@@ -1,9 +1,22 @@
 import type { ReactNode } from 'react'
 import type { WatchedSoftwareView } from '../../api/types'
 import { cx } from '../../ui/cx'
-import { Pill } from '../../ui/Pill'
+import { Pill, type PillTone } from '../../ui/Pill'
+import { ProtoAlert, ProtoDone, ProtoList, ProtoRight, ProtoStop } from '../../ui/protoIcons'
+import { Tile, type TileTone } from '../../ui/Tile'
+import type { Icon } from '../../ui/icons'
 import { newestOf, oursOf, rowNote, stateOf, watchRank } from './software'
 import styles from './Software.module.css'
+
+/** A software's tile on the page's list, tinted by its state as Direction B tints it: a cross when it can't be found, a warning when it is behind or moved, a tick when it is up to date, a list otherwise. */
+const TILE: Readonly<Partial<Record<PillTone, { readonly Mark: Icon; readonly tone: TileTone }>>> = {
+  bad: { Mark: ProtoStop, tone: 'stop' },
+  wait: { Mark: ProtoAlert, tone: 'wait' },
+  ok: { Mark: ProtoDone, tone: 'done' },
+  on: { Mark: ProtoDone, tone: 'done' },
+  good: { Mark: ProtoDone, tone: 'done' },
+}
+const PLAIN_TILE = { Mark: ProtoList, tone: 'blue' } as const
 
 interface ListProps {
   readonly rows: readonly WatchedSoftwareView[]
@@ -33,8 +46,14 @@ export function SoftwareList({ rows, checkedBy, label, now, surface = false, ope
       <ul className={styles['list']} aria-label={label}>
         {sorted.map((row) => {
           const state = stateOf(row)
+          const { Mark, tone } = TILE[state.tone] ?? PLAIN_TILE
           const cells = (
             <>
+              {surface ? (
+                <Tile tone={tone} className={styles['rowTile']}>
+                  <Mark size={21} />
+                </Tile>
+              ) : null}
               <span className={styles['who']}>
                 <b>{row.name}</b>
                 <span className={styles['src']}>{rowNote(row, now, checkedBy)}</span>
@@ -48,6 +67,7 @@ export function SoftwareList({ rows, checkedBy, label, now, surface = false, ope
                 {newestOf(row).version}
               </span>
               <Pill tone={state.tone}>{state.words}</Pill>
+              {surface ? <ProtoRight size={17} className={styles['rowArrow']} /> : null}
             </>
           )
           return (

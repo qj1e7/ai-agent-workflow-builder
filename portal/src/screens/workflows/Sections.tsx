@@ -2,19 +2,21 @@ import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useFollowingPages, useHome } from '../../api/homeQueries'
 import { Button } from '../../ui/Button'
-import { IconChevronRight, IconTrash } from '../../ui/icons'
+import { IconTrash } from '../../ui/icons'
+import { ProtoBook, ProtoRight } from '../../ui/protoIcons'
+import { Tile } from '../../ui/Tile'
 import { ShowMore } from '../../ui/ShowMore'
-import homeStyles from '../home/Home.module.css'
+import pageList from '../../shell/PageList.module.css'
 import { followingWords, requestPath } from './requests'
 import styles from './Workflows.module.css'
 
 function Section({ id, title, count, children }: { id: string; title: string; count?: number; children: ReactNode }) {
   const headingId = useId()
   return (
-    <section className={homeStyles['section']} aria-labelledby={headingId} data-section={id}>
+    <section className={pageList['section']} aria-labelledby={headingId} data-section={id}>
       <h2 id={headingId}>
         {title}
-        {count === undefined ? null : <span className={homeStyles['count']}>{count}</span>}
+        {count === undefined ? null : <span className={styles['counter']}>{count}</span>}
       </h2>
       {children}
     </section>
@@ -65,18 +67,21 @@ export function FollowingSection({ now, meId }: { now: Date; meId: string | unde
   const { items, total, ...pager } = useFollowingPages(useHome().data)
   if (items.length === 0) return null
   return (
-    <Section id="following" title="Following up">
-      <ul className={homeStyles['rows']}>
+    <Section id="following" title="Following up" count={total}>
+      <ul className={pageList['list']}>
         {items.map((item) => {
           const words = followingWords(item, now, meId)
           return (
             <li key={item.request_id} data-request={item.request_id}>
-              <Link to={requestPath(item.request_id)} className={homeStyles['rowLink']}>
-                <span>
-                  <span className={homeStyles['rowName']}>{words.name}</span>
-                  <span className={homeStyles['rowSub']}>{words.sub}</span>
+              <Link to={requestPath(item.request_id)} className={pageList['row']}>
+                <Tile>
+                  <ProtoBook size={21} />
+                </Tile>
+                <span className={pageList['main']}>
+                  <b>{words.name}</b>
+                  <span className={pageList['sub']}>{words.sub}</span>
                 </span>
-                <IconChevronRight size={16} />
+                <ProtoRight size={17} />
               </Link>
             </li>
           )

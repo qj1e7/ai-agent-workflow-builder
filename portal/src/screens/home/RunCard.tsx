@@ -3,7 +3,7 @@ import { useHome } from '../../api/homeQueries'
 import { awaitsFirstAnswer, useRun, useMe, useUseCases } from '../../api/queries'
 import { isOperator } from '../../api/me'
 import type { HomeOut, RunView, UseCaseView } from '../../api/types'
-import { AgentFace } from '../../ui/AgentFace'
+import { PlannerBot } from '../../ui/PlannerBot'
 import { ButtonLink } from '../../ui/Button'
 import { Card } from '../../ui/Card'
 import { OpenButton } from '../../ui/OpenItem'
@@ -14,7 +14,7 @@ import { RunLine, SettledLine } from '../run/RunLine'
 import { RunPill } from '../run/RunPill'
 import { POLL_FAILED_MS, useReconnectWhenBehind } from '../run/follow'
 import { useLiveRun } from '../run/liveRun'
-import { TROUBLE_FACE } from '../run/troubleFace'
+import { botOf, TROUBLE_FACE } from '../run/troubleFace'
 import { type RunStory, useRunStory } from '../run/useRunStory'
 import { sentence, stageWords, type NameOf, type RunState } from '../run/words'
 import { useShowBesideOnWide } from './autoOpen'
@@ -160,7 +160,7 @@ export function RunCardMessage({ useCaseId, say, leftovers }: { useCaseId: strin
   const [state, setState] = useState<RunState>('failed')
   return (
     <>
-      <AgentFace id="troubleshooter" size={30} state={TROUBLE_FACE[state]} />
+      <PlannerBot size={30} state={botOf(TROUBLE_FACE[state])} still />
       <div className={styles['cards']}>
         <span className="visually-hidden">AI troubleshooter: </span>
         {leftovers}

@@ -1,4 +1,4 @@
-import { useId, useState, type AnimationEvent, type CSSProperties } from 'react'
+import { useId, useState, type AnimationEvent, type CSSProperties, type ReactNode } from 'react'
 import { Link } from '../../ui/Link'
 import { useChatNavigate } from '../../ui/fromChat'
 import { useErrorWords } from '../../api/context'
@@ -10,7 +10,7 @@ import { RetriedFirst, useMe, useModelOff, useRetry, useStartRun, type RetryAfte
 import { useDisplayName } from '../../api/people'
 import { useWorkflowChange } from '../../api/changeQueries'
 import type { DraftItem, LiveCheckItem, Me, WaitingItem } from '../../api/types'
-import { AgentFace } from '../../ui/AgentFace'
+import { PlannerBot } from '../../ui/PlannerBot'
 import { Button, ButtonLink } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { IconAlert, IconChevronRight, IconExternal, IconInfo, IconShield, IconX, type Icon } from '../../ui/icons'
@@ -22,12 +22,18 @@ import { liveCheckLine, mayOpenInN8n } from '../liveCheckWords'
 import { useOpenSandbox } from '../workflows/Change'
 import { UseNewNamesButton } from '../workflows/MovedRepositories'
 import { sandboxOf } from '../workflows/sandboxChange'
-import { WithN8nLogin } from '../workflows/N8nLoginHint'
+import { SetN8nPasswordAfter, WithN8nLogin } from '../workflows/N8nLoginHint'
 import { movedPress, movedStep, viewerOf } from '../workflows/workflow'
 import { draftPath } from './card'
 import { useNote } from './ChatProvider'
 import { actionsOf, CONNECT_ABOVE, draftWords, isModelNeed, lineOf, movedStepOf, NO_MODEL_TITLE, openPathOf, panelItemOf, retriedFirstWords, retryProblem, waitingWords, wordsOf, type Action, type Need, type Tone } from './home'
+import { markToneOf, type MarkTone } from './needTabs'
+import { ProtoIcon } from './ProtoIcon'
+import { Tile, type TileTone } from '../../ui/Tile'
 import styles from './Home.module.css'
+
+/** A row's mark tone as the tile paints it: gold for what waits on the person, red for what broke, blue for news. */
+const TILE_OF: Record<MarkTone, TileTone> = { stop: 'stop', wait: 'wait', info: 'blue' }
 
 const TONE_ICON: Record<Tone, Icon> = { wait: IconShield, tool: IconShield, bad: IconAlert, info: IconInfo, off: IconX }
 
@@ -133,6 +139,7 @@ export function OpenInN8nButton({ useCaseId, label, primary, describedBy }: { us
       {open.problem ? (
         <p className={styles['problem']} role="alert">
           {open.problem}
+          <SetN8nPasswordAfter problem={open.problem} />
         </p>
       ) : null}
     </>
@@ -257,7 +264,7 @@ export function NeedItem({ need, card, quiet = false, connectAbove = false, now,
         {words.note ? <p className={styles['note']}>{words.note}</p> : null}
         {words.why ? (
           <div className={styles['says']}>
-            <AgentFace id="troubleshooter" size={32} />
+            <PlannerBot size={30} still />
             <p>
               <b>AI troubleshooter</b>
               {words.why}
@@ -304,17 +311,41 @@ function PutAway({ of, describedBy }: { of: PutAwayOf; describedBy: string }) {
  * whole row opens the item, beside the chat when the chat drew it and as its page anywhere else. A request nobody answered also has its
  * next step, and a change another Admin made what changed, with Put away in both looks, because nothing else takes the row off the list.
  */
-export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; tile?: boolean }) {
+/** The icon on a plain row's tile: a shield for a yes, a message for a question or reply, a clock for a request that ended, and a cross or alert for what broke. */
+function plainIcon(need: Need, tone: 'err' | 'wait'): ReactNode {
+  switch (need.kind) {
+    case 'approval':
+    case 'deploy':
+    case 'confirmation':
+      return <ProtoIcon name="shield" size={17} />
+    case 'question':
+    case 'reply':
+      return <ProtoIcon name="question" size={17} />
+    case 'unanswered':
+      return <ProtoIcon name="clock" size={17} />
+    case 'news':
+      return <ProtoIcon name="info" size={17} />
+    default:
+      return <ProtoIcon name={tone === 'err' ? 'stop' : 'alert'} size={17} />
+  }
+}
+
+export function NeedRow({ need, now, tile = false, plain = false, state }: { need: Need; now: Date; tile?: boolean; /** Home's look (Direction B): a white row, a small tinted icon tile, a bold title and a grey second line. */ plain?: boolean; /** Passed to the link, so the page it opens knows where it was opened from. */ state?: unknown }) {
   const { tone, subject, rest } = lineOf(need, now)
   const wordsId = useId()
   const item = panelItemOf(need)
   const to = openPathOf(need)
   const away = putAwayOf(need)
   // A turned-off workflow's tile says the next step the platform gives, so the person reads what to do without opening it.
-  const next = tile && need.kind === 'fix' ? wordsOf(need, now).why : null
+  const rich = tile || plain
+  const next = rich && need.kind === 'fix' ? wordsOf(need, now).why : null
   const words = (
     <>
-      {tile ? (
+      {plain ? (
+        <Tile small tone={TILE_OF[markToneOf(need, tone)]}>
+          {plainIcon(need, tone)}
+        </Tile>
+      ) : tile ? (
         <span className={styles['mark']} aria-hidden="true">
           {tone === 'err' ? <IconX size={18} /> : <IconAlert size={18} />}
         </span>
@@ -322,8 +353,17 @@ export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; ti
         <span className={styles['dot']} aria-hidden="true" />
       )}
       <span className={styles['needText']}>
-        <span id={wordsId}>
-          <b>{subject}</b> {rest}
+        <span id={wordsId} className={plain ? styles['needWords'] : undefined}>
+          {plain ? (
+            <>
+              <b className={styles['needTitle']}>{subject}</b>{' '}
+              <span className={styles['needSub']}>{rest}</span>
+            </>
+          ) : (
+            <>
+              <b>{subject}</b> {rest}
+            </>
+          )}
         </span>
         {next ? (
           <span className={styles['needNext']}>
@@ -331,20 +371,26 @@ export function NeedRow({ need, now, tile = false }: { need: Need; now: Date; ti
             <MovedStep need={need} />
           </span>
         ) : null}
-        {tile && need.kind === 'live_check' ? <LiveCheckNext item={need.item} /> : null}
+        {rich && need.kind === 'live_check' ? <LiveCheckNext item={need.item} /> : null}
         {away ? <span className={styles['needNext']}>{wordsOf(need, now).note}</span> : null}
       </span>
-      <IconChevronRight size={16} aria-hidden="true" />
+      {plain ? (
+        <span className={styles['arr']} aria-hidden="true">
+          <ProtoIcon name="right" size={17} />
+        </span>
+      ) : (
+        <IconChevronRight size={16} aria-hidden="true" />
+      )}
     </>
   )
   return (
     <li className={away ? styles['dismissible'] : undefined} data-home-item={need.key} data-kind={need.kind} data-tone={tone}>
       {item ? (
-        <OpenLink item={item} to={to} className={styles['need']}>
+        <OpenLink item={item} to={to} state={state} className={styles['need']}>
           {words}
         </OpenLink>
       ) : (
-        <Link to={to} className={styles['need']}>
+        <Link to={to} state={state} className={styles['need']}>
           {words}
         </Link>
       )}

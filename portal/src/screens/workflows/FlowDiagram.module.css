@@ -1,46 +1,35 @@
-/* A workflow page's steps as the sketch's flow diagram (.flow-card, .flow, .fn). A box per step, a link between boxes, a note under a stop or a wait. */
+/* A workflow page's steps as Direction B's Steps tab (.canvasBody.dots.rounded and .node): a column of step boxes on a dotted canvas, an arrow between them,
+   a note under a stop or a wait. */
 .card {
   display: grid;
   gap: var(--space-3);
   min-width: 0;
-  margin-bottom: var(--space-5);
-  padding: var(--space-5);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  box-shadow: var(--shadow-2);
-}
-
-.head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: var(--space-2) var(--space-4);
-}
-
-.head h2 {
-  margin: 0;
-  font-size: var(--fs-body);
-  font-weight: var(--fw-bold);
 }
 
 .when {
+  margin: 0;
   color: var(--text-2);
-  font-weight: var(--fw-regular);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-text);
 }
 
 .scroll {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  padding: 23px 20px;
   overflow-x: auto;
-  padding: var(--space-3) var(--space-3) var(--space-1) 0;
+  border: 1px solid var(--line);
+  border-radius: var(--r-card);
+  background-image: radial-gradient(var(--canvas-dot) 0.85px, transparent 1px);
+  background-size: 16px 16px;
 }
 
-/* Equal boxes in a row. Each item is two rows of the row's grid, the box and its note, so a note sits in its box's column and the tallest note sets the row. */
 .flow {
   display: grid;
-  grid-template-columns: repeat(var(--n), minmax(9rem, 1fr));
-  grid-template-rows: auto auto;
-  column-gap: var(--space-6);
-  margin: 0;
+  grid-template-columns: minmax(0, 1fr);
+  width: min(100%, 474px);
+  margin: 0 auto;
   padding: 0;
   list-style: none;
 }
@@ -48,101 +37,79 @@
 .item {
   position: relative;
   display: grid;
-  grid-row: span 2;
-  grid-template-rows: subgrid;
-  row-gap: var(--space-3);
   min-width: 0;
+}
+
+.wire {
+  display: grid;
+  place-items: center;
+  height: 23px;
+  color: var(--wire);
 }
 
 .box {
   position: relative;
   display: flex;
-  flex-direction: column;
-  gap: var(--space-1);
-  min-height: 6rem;
-  padding: var(--space-3);
-  border: 1.5px dashed var(--edge);
-  border-radius: var(--r-md);
-  background: var(--surface);
-  transition:
-    border-color var(--dur-small) ease,
-    box-shadow var(--dur-small) ease;
-}
-
-/* The link to the box before it: dashed, solid and green once that step is done. It runs on the box's icon line. */
-.item + .item::before {
-  position: absolute;
-  inset-inline-end: calc(100% + 1.5px);
-  top: calc(var(--space-3) + 14px);
-  width: var(--space-6);
-  border-top: 2px dashed var(--edge);
-  content: '';
-}
-
-.done + :is(.done, .err, .wait, .now, .no)::before {
-  border-top-style: solid;
-  border-color: var(--ok);
-}
-
-.top {
-  display: flex;
   align-items: center;
-  gap: var(--space-2);
+  gap: 14px;
+  width: 100%;
+  min-height: 68px;
+  padding: 13px 15px;
+  border: 1px solid var(--node-edge);
+  border-radius: 12px;
+  background: var(--surface);
+  box-shadow: var(--shadow-node);
+  font-weight: var(--fw-text);
+  text-align: left;
 }
 
-.ico {
-  display: grid;
+.face {
+  display: inline-flex;
   flex: none;
-  place-items: center;
-  width: 28px;
-  height: 28px;
-  border-radius: var(--r-sm);
-  background: var(--sunk);
-  color: var(--text-2);
 }
 
-.agent {
-  background: none;
+.copy {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  gap: 4px;
+  min-width: 0;
+  line-height: 1.35;
 }
 
-.ico > svg:not([data-face]) {
-  width: 16px;
-  height: 16px;
-}
-
-.name {
-  font-weight: var(--fw-semi);
-  line-height: 1.25;
+.copy b {
+  font-size: var(--fs-node);
+  font-weight: var(--fw-node);
+  overflow-wrap: anywhere;
 }
 
 .tag {
-  margin-top: auto;
   color: var(--text-2);
   font-size: var(--fs-small);
 }
 
 .done .box {
-  border: 1.5px solid var(--ok);
+  border-color: var(--ok);
 }
 
 .now .box {
-  border: 2px solid var(--run);
-  box-shadow: 0 0 0 5px var(--run-bg);
+  border-color: var(--node-work-edge);
+  box-shadow: 0 0 0 3px var(--node-work-ring);
 }
 
 .wait .box {
-  border: 2px solid var(--wait-line);
-  box-shadow: 0 0 0 5px var(--wait-bg);
+  border-color: var(--wait-line);
+  box-shadow: 0 0 0 3px var(--wait-bg);
 }
 
 .err .box {
-  border: 2px solid var(--stop);
-  background: var(--stop-bg);
+  border-color: var(--node-fail-edge);
 }
 
 .no .box,
 .skip .box {
-  border: 1.5px dashed var(--muted);
+  border-style: dashed;
+  border-color: var(--muted);
 }
 
 .badge {
@@ -172,30 +139,17 @@
   height: 12px;
 }
 
-/* The note under a stop or a wait: in its box's column, and as tall as its words need. */
+/* The note under a stop or a wait: Direction B's .note, in its box's column. */
 .note {
-  position: relative;
   display: flex;
   align-items: flex-start;
-  gap: var(--space-2);
-  margin: 0;
-  padding: var(--space-2) var(--space-3);
-  border-radius: var(--r-sm);
+  gap: 10px;
+  margin: 8px 0 0;
+  padding: 13px 15px;
+  border-radius: 10px;
   font-size: var(--fs-small);
-  font-weight: var(--fw-semi);
-  line-height: 1.4;
+  line-height: 1.5;
   overflow-wrap: anywhere;
-}
-
-.note::before {
-  position: absolute;
-  top: -6px;
-  inset-inline-start: var(--space-5);
-  width: 12px;
-  height: 12px;
-  background: inherit;
-  rotate: 45deg;
-  content: '';
 }
 
 .note[data-note='err'] {
@@ -209,49 +163,41 @@
 }
 
 .note[data-note='quiet'] {
-  background: var(--sunk);
-  color: var(--text-2);
+  background: var(--n-50);
+  color: var(--n-800);
 }
 
 .note > svg {
   flex: none;
-  width: 14px;
-  height: 14px;
+  width: 18px;
+  height: 18px;
   margin-top: 2px;
 }
 
-/* In a narrow window the steps stack in one column, so the strip never scrolls inside its card and no step is cut (principle 11).
-   The link to the box before it turns to run down from that box. */
 @media (max-width: 640px) {
   .scroll {
+    padding: 15px 12px;
     overflow-x: visible;
-    padding-inline-end: var(--space-3);
+  }
+
+  .box {
+    gap: 11px;
+    padding: 12px;
   }
 
   .flow {
     grid-template-columns: minmax(0, 1fr);
-    row-gap: var(--space-6);
   }
 
-  .item + .item::before {
-    inset-inline-end: auto;
-    inset-inline-start: var(--space-5);
-    top: calc(-1 * var(--space-6));
-    width: 0;
-    height: var(--space-6);
-    border-top: 0;
-    border-inline-start: 2px dashed var(--edge);
+  .copy b {
+    font-size: var(--fs-body);
   }
 
-  .done + :is(.done, .err, .wait, .now, .no)::before {
-    border-top: 0;
-    border-inline-start-style: solid;
-    border-color: var(--ok);
+  .tag {
+    font-size: var(--fs-tiny);
   }
-}
 
-@media (prefers-reduced-motion: reduce) {
-  .box {
-    transition: none;
+  .wire {
+    height: 20px;
   }
 }

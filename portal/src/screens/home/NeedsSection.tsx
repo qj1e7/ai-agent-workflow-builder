@@ -102,13 +102,13 @@ export function NeedsSection({ needs, now, arrival, more, whenNone, quiet = fals
  * Needs you as one list, one link per row, with no buttons, so every place says a row in the same words and tone. `tiles` draws
  * them as the sketch's bright tiles (Home); otherwise they are compact rows (the chat's card, the side panel). `more` follows.
  */
-export function NeedRows({ needs, now, more, tiles = false }: { needs: readonly Need[]; now: Date; more: ReactNode; tiles?: boolean }) {
+export function NeedRows({ needs, now, more, tiles = false, plain = false, label = 'Needs you', state }: { needs: readonly Need[]; now: Date; more: ReactNode; tiles?: boolean; /** Home's white rows with a tinted icon tile. */ plain?: boolean; label?: string; state?: unknown }) {
   if (needs.length === 0) return null
   return (
-    <div className={cx(styles['plain'], tiles && styles['tiles'])}>
-      <ul className={styles['needRows']} aria-label="Needs you">
+    <div className={cx(styles['plain'], tiles && styles['tiles'], plain && styles['listed'])}>
+      <ul className={styles['needRows']} aria-label={label}>
         {needs.map((need) => (
-          <NeedRow key={need.key} need={need} now={now} tile={tiles} />
+          <NeedRow key={need.key} need={need} now={now} tile={tiles} plain={plain} state={state} />
         ))}
       </ul>
       {more}

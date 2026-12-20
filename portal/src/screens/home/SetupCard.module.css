@@ -206,6 +206,11 @@ button.chip:hover {
   min-width: 0;
 }
 
+/* A part's pill, such as I guessed, keeps its words whole. The words beside it wrap instead. */
+.piece > [data-tone] {
+  flex: none;
+}
+
 .after {
   color: var(--text-2);
 }

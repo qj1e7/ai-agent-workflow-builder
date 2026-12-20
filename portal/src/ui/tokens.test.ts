@@ -80,7 +80,8 @@ const TEXT_ON: readonly (readonly [text: string, background: string])[] = [
   ] as const),
   ['on-ink', 'action'],
   ['on-ink', 'action-hover'],
-  ['on-ink', 'brand-ink'],
+  ['action', 'surface'],
+  ['action-hover', 'surface'],
   ['on-wait', 'wait'],
   ...(['ok', 'wait', 'stop', 'run', 'off', 'ai'] as const).flatMap((tone) => [
     [`${tone}-text`, `${tone}-bg`],
@@ -89,8 +90,10 @@ const TEXT_ON: readonly (readonly [text: string, background: string])[] = [
   ] as const),
   ['rail-text', 'rail-bg'],
   ['rail-text', 'rail-hover'],
-  ['on-ink', 'rail-active'],
+  ['rail-active-text', 'rail-active'],
   ['rail-count-text', 'rail-count'],
+  ['rail-hot-text', 'rail-hot'],
+  ['rail-text', 'rail-active'],
   ['alert-text', 'alert-bg'],
   ['on-ink', 'teams'],
   ['on-ink', 'lead'],
@@ -265,27 +268,27 @@ function offending(pattern: RegExp, allowed: RegExp): string[] {
 }
 
 describe('every stylesheet', () => {
-  it('sets text in the six sizes and the three weights', () => {
-    expect(offending(/font-size:\s*([^;]+);/g, /^(var\(--fs-(display|title|head|body|small|tiny)\)|inherit)$/)).toEqual([])
-    expect(offending(/font-weight:\s*([^;]+);/g, /^(var\(--fw-(regular|semi|bold)\)|inherit)$/)).toEqual([])
-    expect(offending(/font:\s*([^;]+);/g, /^(inherit|var\(--fw-(regular|semi|bold)\) var\(--fs-(display|title|head|body|small|tiny)\) var\(--font\))$/)).toEqual([])
+  it('sets text only in the type tokens sizes and weights', () => {
+    expect(offending(/font-size:\s*([^;]+);/g, /^(var\(--fs-(display|hero|hero-wide|pane-title|pane-title-narrow|title|h2|lead|head|h3|body|small|fine|tiny|pill|count|eyebrow|node|input|check)\)|inherit)$/)).toEqual([])
+    expect(offending(/font-weight:\s*([^;]+);/g, /^(var\(--fw-(regular|text|medium|nav|button|semi|pill|on|bold|label|key|field|form|term|note|hero|chip|logo|hand|fact|node|summary|step)\)|inherit)$/)).toEqual([])
+    expect(offending(/font:\s*([^;]+);/g, /^(inherit|var\(--fw-(regular|text|medium|nav|button|semi|pill|on|bold|label|key|field|form|term|note|hero|chip|logo|hand|fact|node|summary|step)\) var\(--fs-(display|hero|hero-wide|pane-title|pane-title-narrow|title|h2|lead|head|h3|body|small|fine|tiny|pill|count|eyebrow|node|input|check)\) var\(--font\))$/)).toEqual([])
   })
 
   it('names the sizes and weights the sketch uses', () => {
     expect(value(light, 'fs-display')).toBe('2.25rem')
-    expect(value(light, 'fs-title')).toBe('1.625rem')
-    expect(value(light, 'fs-head')).toBe('1.125rem')
-    expect(value(light, 'fs-body')).toBe('1rem')
+    expect(value(light, 'fs-title')).toBe('clamp(1.4375rem, 2vw, 1.9375rem)')
+    expect(value(light, 'fs-head')).toBe('1.0625rem')
+    expect(value(light, 'fs-body')).toBe('0.9375rem')
     expect(value(light, 'fs-small')).toBe('0.875rem')
     expect(value(light, 'fs-tiny')).toBe('0.8125rem')
-    expect([value(light, 'fw-regular'), value(light, 'fw-semi'), value(light, 'fw-bold')]).toEqual(['400', '600', '700'])
+    expect([value(light, 'fw-regular'), value(light, 'fw-semi'), value(light, 'fw-bold')]).toEqual(['400', '575', '675'])
   })
 })
 
 describe('the rail’s two colours', () => {
-  it('keeps --rail the light grey line the screens draw edges with, and --rail-bg the navy of the shell', () => {
+  it('keeps --rail the light grey line the screens draw edges with, and --rail-bg a light ground, as Direction B draws it (ADR 0081)', () => {
     expect(luminance(channels(light, 'rail'))).toBeGreaterThan(0.5)
-    expect(luminance(channels(light, 'rail-bg'))).toBeLessThan(0.02)
+    expect(luminance(channels(light, 'rail-bg'))).toBeGreaterThan(0.9)
   })
 
   it('draws an unreached step, an idle node and a field’s edge as a light line, not as navy', () => {

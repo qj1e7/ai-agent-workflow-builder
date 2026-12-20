@@ -1,7 +1,7 @@
 import type { ReactNode } from 'react'
 import type { Icon, IconProps } from '../ui/icons'
 
-function drawn(name: string, shapes: ReactNode, strokeWidth = 1.75): Icon {
+function drawn(name: string, shapes: ReactNode, strokeWidth = 1.8): Icon {
   function ShellIcon({ size = 20, ...rest }: IconProps) {
     return (
       <svg
@@ -25,38 +25,70 @@ function drawn(name: string, shapes: ReactNode, strokeWidth = 1.75): Icon {
   return ShellIcon
 }
 
-/** Teams on the rail: a speech bubble. */
-export const ChatIcon = drawn('ChatIcon', <path d="M4 5h16v11H9l-5 4z" />)
+/* The rail's icons are Direction B's own shapes (ADR 0081), drawn on a 24 px grid with a 1.8 stroke. */
 
-export const TicketIcon = drawn('TicketIcon', <path d="M4 8a2 2 0 0 0 0 4v0a2 2 0 0 0 0 4v2h16v-2a2 2 0 0 0 0-4v0a2 2 0 0 0 0-4V6H4zM9 6v12" />)
-
-/** Home on the rail: a house, as in the sketch. */
-export const HomeIcon = drawn(
-  'HomeIcon',
+/** Teams on the rail: Direction B's Teams logo. */
+export const ChatIcon = drawn(
+  'ChatIcon',
   <>
-    <path d="M3.5 10.5 12 3.5l8.5 7" />
-    <path d="M5.5 9v11.5h13V9" />
-    <path d="M10 20.5v-6h4v6" />
+    <path fill="currentColor" stroke="none" d="M3 6h11v13H3z M15 9h7v5a4 4 0 0 1-7 3z" />
+    <circle cx="18" cy="5" r="2" fill="currentColor" />
+    <path d="M6 10h5m-2.5 0v6" stroke="var(--rail-bg)" />
   </>,
 )
 
-/** Workflows on the rail: two steps joined, as in the sketch. */
+/** Jira on the rail: Direction B's Jira logo. */
+export const TicketIcon = drawn(
+  'TicketIcon',
+  <path
+    stroke="none"
+    fill="currentColor"
+    d="M9 2h12a1 1 0 0 1 1 1v12a5 5 0 0 1-5-5V7h-3a5 5 0 0 1-5-5ZM5 8h10a1 1 0 0 1 1 1v10a5 5 0 0 1-5-5v-1h-1a5 5 0 0 1-5-5ZM1 14h8a1 1 0 0 1 1 1v8a5 5 0 0 1-5-5 5 5 0 0 1-4-4Z"
+  />,
+)
+
+/** Home on the rail. */
+export const HomeIcon = drawn('HomeIcon', <path d="M3 10 12 3l9 7v10H15v-6H9v6H3z" />)
+
+/** Workflows on the rail, and beside a recent workflow: two steps joined. */
 export const WorkflowsIcon = drawn(
   'WorkflowsIcon',
   <>
-    <rect x="3" y="4" width="6" height="6" rx="1.5" />
-    <rect x="15" y="14" width="6" height="6" rx="1.5" />
-    <path d="M9 7h4a3 3 0 0 1 3 3v4" />
+    <rect x="3" y="3" width="7" height="7" rx="2" />
+    <rect x="14" y="14" width="7" height="7" rx="2" />
+    <path d="M10 6h5a2 2 0 0 1 2 2v6" />
   </>,
 )
 
-/** Settings at the rail's foot: a gear, as in the sketch. */
+/** Activity on the rail: a pulse line. */
+export const ActivityIcon = drawn('ActivityIcon', <path d="M2 12h5l3-8 4 16 3-8h5" />)
+
+/** Approvals on the rail: a tick in a shield. */
+export const ApprovalsIcon = drawn('ApprovalsIcon', <path d="M12 2c2 2 6 3 8 3v7c0 5-5 8-8 10-3-2-8-5-8-10V5c2 0 6-1 8-3Zm-3 10 2 2 4-4" />)
+
+/** The header's menu button, which opens the rail in a narrow window. */
+export const MenuIcon = drawn('MenuIcon', <path d="M3 5h18M3 12h18M3 19h18" />)
+
+/** Help and tour at the rail's foot: a question mark in a ring. */
+export const HelpIcon = drawn('HelpIcon', <path d="M3 12a9 9 0 1 0 18 0 9 9 0 1 0-18 0m6-3a3 3 0 1 1 4 3l-1 1v1m0 3v.1" />)
+
+/** The product's mark at the top of the rail, as Direction B draws it: two blue shapes that read as a W. */
+export function BrandMark() {
+  return (
+    <svg viewBox="0 0 24 24" width={29} height={32} aria-hidden="true" focusable="false">
+      <path fill="var(--brand-mark)" d="M2 3h8l4 7-4 7zM10 18l5-9h8l-7 12h-4z" />
+      <path fill="var(--brand-mark-light)" d="m13 3 3 5h7l-3-5z" />
+    </svg>
+  )
+}
+
+/** The header's button that folds the rail to its icons. */
+export const CollapseIcon = drawn('CollapseIcon', <path d="M5 4h14a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V6a2 2 0 0 1 2-2M9 4v16" />)
+
+/** Settings at the rail's foot: a gear. */
 export const SettingsIcon = drawn(
   'SettingsIcon',
-  <>
-    <path d="M12.22 2h-.44a2 2 0 0 0-2 2v.18a2 2 0 0 1-1 1.73l-.43.25a2 2 0 0 1-2 0l-.15-.08a2 2 0 0 0-2.73.73l-.22.38a2 2 0 0 0 .73 2.73l.15.1a2 2 0 0 1 1 1.72v.51a2 2 0 0 1-1 1.74l-.15.09a2 2 0 0 0-.73 2.73l.22.38a2 2 0 0 0 2.73.73l.15-.08a2 2 0 0 1 2 0l.43.25a2 2 0 0 1 1 1.73V20a2 2 0 0 0 2 2h.44a2 2 0 0 0 2-2v-.18a2 2 0 0 1 1-1.73l.43-.25a2 2 0 0 1 2 0l.15.08a2 2 0 0 0 2.73-.73l.22-.39a2 2 0 0 0-.73-2.73l-.15-.08a2 2 0 0 1-1-1.74v-.5a2 2 0 0 1 1-1.74l.15-.09a2 2 0 0 0 .73-2.73l-.22-.38a2 2 0 0 0-2.73-.73l-.15.08a2 2 0 0 1-2 0l-.43-.25a2 2 0 0 1-1-1.73V4a2 2 0 0 0-2-2z" />
-    <circle cx="12" cy="12" r="3" />
-  </>,
+  <path d="M10 3h4l1 2 2 1 2-.3 2 3-1.5 2v2.6l1.5 2-2 3-2-.3-2 1-1 2h-4l-1-2-2-1-2 .3-2-3 1.5-2v-2.6L3 9l2-3 2 .3 2-1z M15.4 12a3.4 3.4 0 1 1-6.8 0 3.4 3.4 0 1 1 6.8 0" />,
 )
 
 export function Mark({ height = 22 }: { height?: number }) {

@@ -69,10 +69,11 @@ These come from our October feasibility test and from ADR 0061. ADR 0061 made th
 
 ## Designing screens
 
-The design target is the chat-first sketch, `docs/design/chat-first/prototype.html` ("Chat first, on the desktop", version 3), chosen on 13 Nov 2026. Its README says how to use it.
+There are two design targets. Each README says how to use its prototype.
 
-- It is the source of truth for screens, flows, words and motion. The app is built from it.
-- Where it is silent (Settings, the Teams drawer, the Jira page, sign-in), the app keeps what it has.
+- Direction B, `docs/design/direction-b/prototype.html`, chosen on 19 Dec 2026 (ADR 0081), is the target for the look, the rail and header, Activity, Approvals, the Settings tabs and the workspace's layout.
+- The chat-first sketch, `docs/design/chat-first/prototype.html` ("Chat first, on the desktop", version 3), chosen on 13 Nov 2026, stays the target for flows, words and motion that Direction B doesn't show.
+- Where both are silent (the Teams drawer, the Jira page, sign-in), the app keeps what it has. Where a prototype and an accepted ADR disagree about what a screen does, the ADR wins.
 - Prototype version 4 in `docs/design/ai-native-redesign/`, with its spec and build plan, is kept only as a record. So is the 6 Nov prototype in `docs/design/portal-routines/`.
 - `docs/design/prototypes/` is out of date. Do not use it.
 
@@ -91,7 +92,7 @@ Every new or changed screen, component or flow follows `docs/design/ai-native-pr
 11. **Calm, plain and accessible.** A calm Home, plain words, the keyboard, a responsive web view from a narrow window to a wide screen, and reduced motion. No phone-only design.
 12. **Evidence, not looks.** Measure the tasks, and test with real users.
 
-- Design a new screen or component in the sketch first, then build it in the Portal.
+- Design a new screen or component in the design target first, then build it in the Portal.
 - Walk the checklist there before you build. If you break a principle on purpose, say why in the design note or an ADR.
 - In the pull request, say under Verification which principles applied and how you checked each one.
 - Never ship anything on that page's "Never" list. It includes an unbuilt feature shown as working, part of a request dropped silently, and the AI's summary used as the check.

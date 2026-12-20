@@ -39,6 +39,7 @@ import {
 } from './settings'
 import { FieldError, History, Rules, useFocusOnNextRender, useSettingsWords } from './SettingsParts'
 import styles from './Settings.module.css'
+import { SettingsNote } from './marks'
 import { Pill } from '../../ui/Pill'
 
 const NOTICE_ID = 'people-notice'
@@ -397,9 +398,12 @@ export function PersonRow({ person, me, admin, confirmations, names, busy, chang
         <p className={styles['rolesText']}>{rolesWords(person)}</p>
       )}
       {(me?.real_person?.id ?? me?.id) === person.id && person.n8n_access ? <MyN8nLine /> : null}
+      {/* Under Act as, the password link is the chosen person's alone, so the row says so in a note that is hard to miss, where the link would be. */}
       {actedAs && person.n8n_access && person.n8n_account === 'invited' ? (
         <div className={styles['rowNote']}>
-          <span className={styles['small']}>{actedAsPasswordWords(person.display)}</span>
+          <SettingsNote tone="info" data-acted-as-password>
+            {actedAsPasswordWords(person.display)}
+          </SettingsNote>
         </div>
       ) : null}
       {asking ? (

@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { StepState } from '../../ui/StepLine'
 import type { Station } from './runModel'
-import { carriedBy, geometryOf, lightAfter, MAX_STAGE_STEPS, plannerFaceOf, playsOf, runIsOver, stageOf, stoppedAt, toneOf, TRAVEL } from './stage'
+import { carriedBy, geometryOf, lightAfter, linkInto, MAX_STAGE_STEPS, plannerFaceOf, playsOf, reached, runIsOver, stageOf, stoppedAt, toneOf, TRAVEL } from './stage'
 
 const agent = { id: 'version_checker', display: 'Version checker' }
 
@@ -324,5 +324,23 @@ describe('the Planner\'s lines', () => {
   it('draws the one light across the whole line, first step to last', () => {
     const geometry = geometryOf(4, 800)
     expect(geometry.span).toBe(`M100 ${geometry.centreY}H700`)
+  })
+})
+
+describe('the link into a step', () => {
+  it('takes the state of the step it leads into', () => {
+    const links: Record<StepState, string> = { todo: 'todo', now: 'flow', wait: 'wait', done: 'solid', err: 'stop', no: 'solid', skip: 'dead', notrun: 'todo' }
+    for (const [state, link] of Object.entries(links)) expect(linkInto({ state: state as StepState })).toBe(link)
+  })
+
+  it('joins a step nobody was asked at solid, since the run did go that way', () => {
+    expect(linkInto({ state: 'skip', notAsked: true })).toBe('solid')
+  })
+})
+
+describe('which steps a run reached', () => {
+  it('counts a step at work, waiting, done, stopped or declined, and not one skipped or not yet reached', () => {
+    expect((['now', 'wait', 'done', 'err', 'no'] as const).every(reached)).toBe(true)
+    expect((['todo', 'skip', 'notrun'] as const).some(reached)).toBe(false)
   })
 })

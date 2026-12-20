@@ -152,7 +152,7 @@ export function AiUsageSection() {
   const usage = useAiUsage(picked?.month ?? null)
   const words = useSettingsWords()
   return (
-    <section className={styles['panel']} aria-labelledby="usage-heading">
+    <section className={`${styles['panel']} ${styles['cardPanel']}`} aria-labelledby="usage-heading">
       <h2 id="usage-heading" className={styles['sectionTitle']}>
         AI usage
       </h2>

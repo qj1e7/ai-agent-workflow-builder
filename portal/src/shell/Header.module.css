@@ -1,0 +1,123 @@
+.header {
+  position: sticky;
+  top: 0;
+  z-index: var(--z-nav);
+  display: flex;
+  flex: none;
+  align-items: center;
+  gap: 10px;
+  /* Direction B's header: 65 px tall, a little more room on the right than the left. */
+  min-height: 65px;
+  padding: 12px 23px 12px 18px;
+  padding-right: max(23px, env(safe-area-inset-right, 0px));
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+.icon {
+  display: inline-grid;
+  flex: none;
+  place-items: center;
+  width: 34px;
+  height: 34px;
+  border: 0;
+  border-radius: var(--r-sm);
+  background: none;
+  color: var(--text-2);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-press) ease,
+    color var(--dur-press) ease;
+}
+
+.icon:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 0;
+}
+
+.icon[aria-pressed='true'] {
+  color: var(--ink);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .icon:hover {
+    background: var(--rail-hover);
+    color: var(--ink);
+  }
+}
+
+/* Under a finger, in a narrow window or on a touch screen, the button is a 44 px target. */
+@media (max-width: 860px), (pointer: coarse) {
+  .icon {
+    width: 44px;
+    height: 44px;
+  }
+}
+
+/* A short upright line between the button that folds the rail and where you are. */
+.divider {
+  flex: none;
+  width: 1px;
+  height: 19px;
+  margin-inline-end: 14px;
+  background: var(--line);
+}
+
+.crumb {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 2px 10px;
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: var(--lh-body);
+}
+
+.title {
+  color: var(--ink);
+  font-weight: var(--fw-bold);
+  overflow-wrap: anywhere;
+}
+
+/* The way up is a link, in the link blue. */
+.up {
+  display: inline-flex;
+  align-items: center;
+  min-height: 40px;
+  color: var(--action);
+  font-weight: var(--fw-semi);
+  text-decoration: none;
+}
+
+.up:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .up:hover {
+    color: var(--action-hover);
+    text-decoration: underline;
+    text-underline-offset: 3px;
+  }
+}
+
+.sep {
+  flex: none;
+  color: var(--text-2);
+}
+
+@media (max-width: 860px) {
+  .header {
+    min-height: 56px;
+    padding: var(--space-2) 14px;
+  }
+}
+
+@media (max-width: 640px) {
+  .header {
+    gap: 5px;
+    padding-inline: 10px;
+  }
+}

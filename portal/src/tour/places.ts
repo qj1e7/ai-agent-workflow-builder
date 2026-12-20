@@ -1,11 +1,10 @@
-import { settingsTabsFor, type SettingsTab } from '../screens/settings/settings'
+import type { SettingsTab } from '../screens/settings/settings'
 import type { DECISION_ID } from '../screens/run/Chat'
 import type { MarkedPlace } from './mark'
 
 const marked = (place: MarkedPlace) => `[data-tour="${place}"]`
 
-/** Settings draws one button per entry of its own list, in order. */
-const settingsTab = (id: SettingsTab) => `[aria-label="Settings sections"] > button:nth-of-type(${settingsTabsFor().findIndex((tab) => tab.id === id) + 1})`
+const settingsTab = (id: SettingsTab) => `[aria-label="Settings sections"] > button[data-tab="${id}"]`
 
 /** How to find each place on the page. */
 export const PLACES = {
@@ -17,11 +16,13 @@ export const PLACES = {
   'rail-workflows': marked('rail-workflows'),
   'rail-settings': marked('rail-settings'),
   teams: marked('teams'),
+  help: marked('help'),
+  menu: marked('menu'),
   'person-menu': marked('person-menu'),
   'what-it-can-do': marked('what-it-can-do'),
   workflows: marked('workflows'),
   'workflow-row': marked('workflow-row'),
-  'workflow-history': `${marked('workflow-history')} > summary`,
+  'workflow-history': `${marked('workflow-history')} button[data-tab="history"]`,
   'approval-details': '[data-details] > details > summary',
   'settings-people': settingsTab('people'),
   'settings-advanced': settingsTab('advanced'),
@@ -40,9 +41,9 @@ export function placeOnPage(place: TourPlace): HTMLElement | null {
 /** The run's own id for it. Only the type is imported, so a new id fails the type check and the run page's code stays out of the tour's. */
 const RUN_DECISION: typeof DECISION_ID = 'decision'
 
-/** What the card never covers: an open menu, every button of a decision, and each button that acts with the buttons right beside it, such as Keep it beside Yes. */
+/** What the card never covers: an open menu, the header's button that opens the menu drawer, every button of a decision, and each button that acts with the buttons right beside it, such as Keep it beside Yes. */
 export function keepClear(): readonly Element[] {
-  const found = new Set(document.querySelectorAll(`[role="menu"], ${marked('decision')} button, #${RUN_DECISION} button`))
+  const found = new Set(document.querySelectorAll(`[role="menu"], [data-tour-clear], ${marked('decision')} button, #${RUN_DECISION} button`))
   for (const button of document.querySelectorAll('button[data-acts]')) for (const beside of button.parentElement?.children ?? []) if (beside.matches('button')) found.add(beside)
   return [...found].filter(drawn)
 }

@@ -1,0 +1,8 @@
+/* The deploy approval page is one centred column, as Direction B's approval page is: the title with its state, the status box, the
+   rows, then the practice result, the evidence and Compared in the same white boxes. */
+.wrap {
+  width: 100%;
+  max-width: 830px;
+  min-width: 0;
+  margin-inline: auto;
+}

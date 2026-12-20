@@ -1,0 +1,145 @@
+/* Fills the side panel's body: the head and tabs on top, the tab's view scrolling in the middle, the bar pinned at the foot (the sketch's workspace). */
+.pane {
+  display: flex;
+  flex: 1;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+}
+
+/* Direction B's .canvasTop: a white block holding the version line and the tabs, with a hair under it across the pane. */
+.top {
+  display: grid;
+  flex: none;
+  gap: 8px;
+  padding: 0 25px;
+  background: var(--surface);
+  box-shadow: 0 1px var(--line);
+}
+
+.head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2) var(--space-3);
+}
+
+.version {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+}
+
+.tabs {
+  gap: 20px;
+}
+
+@media (min-width: 881px) {
+  .top .tabs button {
+    padding-top: 7px;
+  }
+}
+
+@media (min-width: 1500px) {
+  .top {
+    padding-inline: 36px;
+  }
+}
+
+@media (max-width: 900px) {
+  .top {
+    padding-inline: 18px;
+  }
+}
+
+@media (max-width: 640px) {
+  .top {
+    padding-inline: 14px;
+  }
+}
+
+.dot {
+  display: inline-block;
+  width: 8px;
+  height: 8px;
+  margin-left: 8px;
+  border-radius: 50%;
+  background: var(--amber);
+  vertical-align: 1px;
+}
+
+.views {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+/* The Steps tab's canvas sits on Direction B's dots, over its pale stage. */
+.views[data-shown='steps'] {
+  background-color: var(--stage);
+  background-image: radial-gradient(var(--canvas-dot) 0.85px, transparent 1px);
+  background-size: 16px 16px;
+}
+
+.view {
+  display: grid;
+  align-content: start;
+  gap: var(--space-3);
+  min-width: 0;
+  padding: 23px 20px;
+}
+
+.view[data-view='steps'] {
+  min-height: 100%;
+  align-content: center;
+}
+
+.view[hidden] {
+  display: none;
+}
+
+.view > * {
+  margin: 0;
+}
+
+.bar {
+  display: flex;
+  flex: none;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 22px;
+  border-top: 1px solid var(--line);
+  background: var(--surface);
+}
+
+@media (max-width: 640px) {
+  .view {
+    padding: var(--space-4) var(--space-3);
+  }
+
+  .bar {
+    padding: 14px 16px;
+  }
+}
+
+.bar > p {
+  flex: 1 1 100%;
+  margin: 0;
+}
+
+.status {
+  min-width: 0;
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  line-height: 1.45;
+}
+
+.actions {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-3);
+  margin-left: auto;
+}

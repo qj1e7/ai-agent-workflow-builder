@@ -62,12 +62,13 @@ function draw(approval: ApprovalView, over: Partial<RunDecisionProps> & { me?: s
 describe('the run page’s decision, for an Approver while it waits', () => {
   const html = draw(BOB)
 
-  it('leads with the decision card, then what was found, then the ticket as a small preview', () => {
+  it('leads with the writes under What will be written, then the decision card with its rows and buttons, then what was found', () => {
     const words = text(html)
-    expect(words.indexOf(lineText(BOB.card.title))).toBe(0)
-    expect(words.indexOf('Until Thursday 5 Nov at 10:14. If nobody answers by then, nothing is written.')).toBeGreaterThan(0)
+    expect(words.indexOf('What will be written')).toBe(0)
+    expect(words.indexOf('LangGraph has 2 new releases on GitHub')).toBeGreaterThan(0)
+    expect(words.indexOf(lineText(BOB.card.title))).toBeGreaterThan(words.indexOf('LangGraph has 2 new releases on GitHub'))
+    expect(words.indexOf('Until Thursday 5 Nov at 10:14. If nobody answers by then, nothing is written.')).toBeGreaterThan(words.indexOf(lineText(BOB.card.title)))
     expect(words.indexOf('Approve Decline')).toBeLessThan(words.indexOf(FOUND))
-    expect(words.indexOf('LangGraph has 2 new releases on GitHub')).toBeGreaterThan(words.indexOf(FOUND))
   })
 
   it('says only what the card lacks beside the buttons: when Teams got its notice', () => {

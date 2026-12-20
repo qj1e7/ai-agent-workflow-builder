@@ -1,46 +1,30 @@
-.tabs {
-  display: flex;
-  max-width: 100%;
-  margin: 0 0 var(--space-5);
-  flex-wrap: wrap;
-  gap: 0 var(--space-4);
-  border-bottom: 1px solid var(--hair);
-}
-
-.tabs button {
-  position: relative;
-  flex: none;
-  min-height: 44px;
-  margin-bottom: -1px;
-  padding: 0 var(--space-2);
-  border: 0;
-  border-bottom: 2px solid transparent;
-  border-radius: 0;
-  background: none;
-  color: var(--muted);
-  font-weight: var(--fw-semi);
-  white-space: nowrap;
-  transition: color var(--dur-press) ease;
-}
-
-.tabs button[aria-pressed='true'] {
-  border-bottom-color: var(--ink);
-  color: var(--ink);
-}
-
+/* The tab's gold mark when something waits: Direction B's .se-dot. */
 .dot {
-  display: inline-block;
-  width: 8px;
-  height: 8px;
-  margin-left: 8px;
-  border-radius: 50%;
-  background: var(--amber);
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 18px;
+  height: 18px;
+  margin-left: 5px;
+  padding: 0 5px;
+  border-radius: 9px;
+  background: var(--gold);
+  color: var(--on-ink);
+  font-size: var(--fs-count);
+  font-weight: var(--fw-bold);
+  line-height: 1;
   vertical-align: 1px;
 }
 
 .panel {
-  display: grid;
-  gap: 14px;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+  min-width: 0;
+}
+
+.panel > * {
   min-width: 0;
 }
 
@@ -50,7 +34,8 @@
   align-items: center;
   gap: 4px 12px;
   margin: 0;
-  color: var(--muted);
+  color: var(--text-2);
+  font-size: var(--fs-small);
 }
 
 .health b {
@@ -83,8 +68,8 @@
 }
 
 .note {
-  max-width: 75ch;
-  color: var(--muted);
+  margin: 0;
+  color: var(--text-2);
   font-size: var(--fs-small);
 }
 
@@ -93,9 +78,6 @@
   flex-wrap: wrap;
   align-items: center;
   gap: 10px 14px;
-  padding: 12px 16px;
-  border-radius: var(--r-card);
-  background: var(--sunk);
 }
 
 .now:focus,
@@ -119,7 +101,6 @@
 
 .now > .said {
   flex-basis: 100%;
-  background: var(--surface);
 }
 
 .small {
@@ -132,11 +113,10 @@
   grid-template-columns: 24px minmax(0, 1fr) auto;
   align-items: center;
   gap: 12px;
-  padding: 14px 18px;
-  border: 1px solid var(--amber-line);
-  border-radius: var(--r-card);
-  background: var(--amber-soft);
-  color: var(--amber-ink);
+  padding: 13px 15px;
+  border-radius: 10px;
+  background: var(--wait-bg);
+  color: var(--wait-text);
 }
 
 .waiting span {
@@ -156,11 +136,10 @@
   gap: 8px;
 }
 
+/* A form on the page, in Direction B's card. */
 .form {
-  display: grid;
+  composes: card from '../../ui/Card.module.css';
   gap: 14px;
-  padding-top: 16px;
-  border-top: 1px solid var(--rule);
 }
 
 .form h3 {
@@ -179,28 +158,32 @@
 }
 
 .field {
-  display: grid;
-  gap: 8px;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
 }
 
 .field label {
-  font-weight: var(--fw-semi);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-form);
 }
 
 .help {
-  color: var(--muted);
-  font-size: var(--fs-small);
+  color: var(--text-2);
+  font-size: var(--fs-tiny);
+  font-weight: var(--fw-note);
 }
 
 .input,
 .select {
   width: 100%;
   min-height: 44px;
-  padding: 10px 12px;
+  padding: 10px 11px;
   border: 1px solid var(--edge);
   border-radius: var(--r-ctl);
   background: var(--surface);
-  font-size: var(--fs-body);
+  font-size: var(--fs-input);
+  font-weight: var(--fw-form);
   line-height: 1.5;
   transition: border-color var(--dur-press) ease;
 }
@@ -208,7 +191,6 @@
 .select {
   width: auto;
   max-width: 100%;
-  padding: 9px 12px;
 }
 
 .short {
@@ -260,8 +242,9 @@
   align-items: center;
   gap: 8px 12px;
   padding: 8px 12px;
-  border-radius: var(--r-well);
-  background: var(--sunk);
+  border-radius: 10px;
+  background: var(--n-50);
+  color: var(--n-800);
   font-size: var(--fs-small);
 }
 
@@ -273,9 +256,11 @@
   display: grid;
   grid-template-columns: 34px minmax(0, 1fr) auto;
   align-items: center;
-  gap: 6px 14px;
-  padding: 12px 0;
-  border-top: 1px solid var(--rule);
+  gap: 6px 13px;
+  padding: 15px 8px;
+  border-top: 1px solid var(--line);
+  font-weight: var(--fw-text);
+  line-height: 1.46;
 }
 
 .person:first-child {
@@ -287,30 +272,38 @@
   width: 34px;
   height: 34px;
   place-items: center;
-  border-radius: 50%;
+  border-radius: 100%;
   font-size: var(--fs-small);
-  font-weight: var(--fw-bold);
+  font-weight: var(--fw-label);
 }
 
 .who {
   display: grid;
-  gap: 2px;
+  gap: 3px;
   min-width: 0;
+  line-height: 1.35;
 }
 
 .who b {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
   overflow-wrap: anywhere;
+}
+
+.who .small {
+  font-size: var(--fs-fine);
 }
 
 .tag {
   display: inline-block;
   margin-left: 6px;
-  padding: 1px 8px;
-  border-radius: 4px;
-  background: var(--sunk);
-  color: var(--muted);
-  font-size: var(--fs-tiny);
-  font-weight: var(--fw-semi);
+  padding: 4px 10px;
+  border-radius: var(--r-pill);
+  background: var(--off-bg);
+  color: var(--off-text);
+  font-size: var(--fs-pill);
+  font-weight: var(--fw-pill);
+  line-height: 1.4;
   vertical-align: 1px;
 }
 
@@ -334,7 +327,8 @@
   align-items: center;
   gap: 10px;
   min-height: 44px;
-  font-weight: var(--fw-semi);
+  font-size: var(--fs-check);
+  font-weight: var(--fw-regular);
   cursor: pointer;
 }
 
@@ -356,13 +350,15 @@
   gap: 4px;
   min-width: 0;
   margin: 0;
-  padding: 0;
-  border: 0;
+  padding: 10px 14px 12px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
 }
 
 .fieldset legend {
-  padding: 0;
-  font-weight: var(--fw-semi);
+  padding: 0 6px;
+  font-size: var(--fs-small);
+  font-weight: var(--fw-form);
 }
 
 .rowNote {
@@ -381,13 +377,6 @@
 
 .rules li {
   font-size: var(--fs-small);
-}
-
-.fold > summary {
-  min-height: 44px;
-  padding: 10px 0;
-  font-weight: var(--fw-bold);
-  cursor: pointer;
 }
 
 .timeline {
@@ -441,107 +430,181 @@
   }
 }
 
-/* Systems cards, as the sketch draws them: two cards across, one soft shadow each, nothing boxed inside a card. */
-.connections {
+/* One tab's blocks, 24 px apart (Direction B's .stack.loose), each block's parts 16 px apart (.stack). */
+.section {
   display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-  align-items: stretch;
-  gap: var(--space-4);
+  gap: var(--space-5);
+  min-width: 0;
 }
 
-@media (max-width: 1100px) {
-  .connections {
-    grid-template-columns: minmax(0, 1fr);
-  }
-}
-
-.connection {
+.block {
   display: flex;
   flex-direction: column;
   gap: var(--space-4);
   min-width: 0;
-  padding: var(--space-5);
-  border-radius: var(--r-lg);
-  background: var(--surface);
-  box-shadow: var(--shadow-2);
 }
 
-.connectionTop {
+.block > * {
+  min-width: 0;
+}
+
+/* Direction B's .sectionline: the section's name, with its button at the right. */
+.sectionLine {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: var(--space-3) var(--space-4);
+  justify-content: space-between;
+  gap: 10px;
+  margin-bottom: 10px;
 }
 
-.sys {
-  display: grid;
-  flex: none;
-  place-items: center;
-  width: 44px;
-  height: 44px;
-  border-radius: var(--r-md);
-  background: var(--sunk);
-  color: var(--ink);
-}
-
-.connectionName h3 {
-  font-size: var(--fs-head);
-  font-weight: var(--fw-semi);
-  line-height: 1.3;
-}
-
-.when {
+.sectionLine h2,
+.sectionTitle {
   margin: 0;
-  color: var(--muted);
+  font-size: var(--fs-head);
+  font-weight: var(--fw-bold);
+  letter-spacing: var(--ls-h2);
+  line-height: var(--lh-head);
+}
+
+.sectionTitle {
+  margin-bottom: 10px;
+}
+
+.sectionLine h2 {
+  margin-bottom: 0;
+}
+
+/* Advanced's three blocks are cards, as Direction B draws the AI model. */
+.cardPanel {
+  composes: card from '../../ui/Card.module.css';
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.cardPanel > * {
+  min-width: 0;
+}
+
+.sub {
+  margin: 0;
+  color: var(--text-2);
   font-size: var(--fs-small);
 }
 
-.tags {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: var(--space-2);
-  margin-inline-start: auto;
+.saidNote {
+  min-width: 0;
 }
 
-.connection p {
-  margin: 0;
+.saidNote:focus {
+  outline: none;
 }
 
-.callout {
+.saidNote:focus-visible {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
+/* Systems, one card each in one column (Direction B's .se-sys). */
+.connections {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.sysCard {
+  composes: card from '../../ui/Card.module.css';
+}
+
+.sysTop {
   display: flex;
   align-items: flex-start;
-  gap: var(--space-3);
-  padding: var(--space-3) var(--space-4);
-  border-radius: var(--r-md);
-  background: var(--amber-soft);
-  color: var(--amber-ink);
-  font-weight: var(--fw-semi);
+  gap: 10px;
 }
 
-.callout svg {
+.sysTop > * {
+  min-width: 0;
+}
+
+/* The state pill keeps its word whole, and the name and address beside it wrap instead (390 px). */
+.sysTop > :last-child:not(.copy) {
   flex: none;
-  margin-top: 3px;
+  align-self: center;
 }
 
-.facts {
-  display: grid;
-  gap: var(--space-4);
-  margin: 0;
+.copy {
+  display: flex;
+  flex: 1 1 auto;
+  flex-direction: column;
+  gap: 3px;
+  line-height: 1.35;
 }
 
-.facts dt {
-  color: var(--muted);
-  font-size: var(--fs-small);
-  font-weight: var(--fw-semi);
-}
-
-.facts dd {
-  margin: var(--space-1) 0 0;
+.copy h3 {
+  font-size: var(--fs-body);
+  font-weight: var(--fw-bold);
+  letter-spacing: normal;
+  line-height: 1.35;
   overflow-wrap: anywhere;
 }
 
-.facts ul {
+.copy .sub {
+  overflow-wrap: anywhere;
+}
+
+/* A disclosure, as Direction B draws it: a blue line of words, and what it holds a little below. A card's takes a thin line above. */
+.fold > summary {
+  max-width: 100%;
+  color: var(--action);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-button);
+  cursor: pointer;
+}
+
+.fold[open] > summary {
+  margin-bottom: var(--space-3);
+}
+
+.sysCard > .fold {
+  padding-top: 10px;
+  border-top: 1px solid var(--line);
+}
+
+.kv {
+  margin: 0;
+}
+
+.detailRow {
+  display: grid;
+  grid-template-columns: 112px minmax(0, 1fr) auto;
+  gap: 10px;
+  align-items: start;
+  padding: 14px 0;
+  line-height: 1.5;
+}
+
+.detailRow + .detailRow {
+  border-top: 1px solid var(--line);
+}
+
+.kv .detailRow:first-child {
+  padding-top: 0;
+}
+
+.detailRow dt {
+  color: var(--text-2);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-term);
+}
+
+.detailRow dd {
+  margin: 0;
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.lines {
   display: grid;
   gap: var(--space-1);
   margin: 0;
@@ -549,47 +612,29 @@
   list-style: none;
 }
 
-.facts li {
-  display: flex;
-  align-items: baseline;
-  gap: var(--space-2);
+@media (max-width: 960px) {
+  .detailRow {
+    grid-template-columns: 95px minmax(0, 1fr) auto;
+  }
 }
 
-.facts li::before {
-  content: '';
-  flex: none;
-  width: 6px;
-  height: 6px;
-  border-radius: 50%;
-  background: var(--line-strong);
-  translate: 0 -2px;
+@media (max-width: 640px) {
+  .detailRow {
+    grid-template-columns: 1fr auto;
+    gap: 4px;
+    padding-block: 12px;
+  }
+
+  .detailRow dd {
+    grid-row: 2;
+  }
 }
 
-.tags .tag {
-  margin-left: 0;
-  padding: var(--space-1) var(--space-2);
-  border: 1px solid var(--line-strong);
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: var(--fs-small);
-}
-
-.connectionsPanel {
-  gap: var(--space-5);
-}
-
-/* The buttons sit at the card's foot, so a row of cards lines up. */
-.connection > .buttons {
-  margin-top: auto;
-}
-
-.sectionTitle {
-  margin: 0;
-  font-size: var(--fs-head);
-}
-
-.section {
-  display: grid;
-  gap: var(--space-5);
+/* A form inside a card is not a second card: a thin line above it is enough. */
+.cardPanel .form {
+  padding: 16px 0 0;
+  border: 0;
+  border-top: 1px solid var(--line);
+  border-radius: 0;
+  box-shadow: none;
 }
