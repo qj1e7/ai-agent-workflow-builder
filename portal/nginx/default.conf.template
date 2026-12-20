@@ -54,6 +54,18 @@ server {
     return 200 'ok';
   }
 
+  location = /robots.txt {
+    access_log off;
+    log_not_found off;
+    try_files $uri =404;
+  }
+
+  location = /sitemap.xml {
+    access_log off;
+    log_not_found off;
+    try_files $uri =404;
+  }
+
   location /assets/ {
     expires max;
     try_files $uri =404;
