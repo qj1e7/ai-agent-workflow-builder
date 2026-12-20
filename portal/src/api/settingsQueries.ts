@@ -183,6 +183,16 @@ export function useApprovalControlReady({ enabled = true }: { enabled?: boolean 
   return approvalControlReady(useCapabilities({ enabled }).data?.capabilities)
 }
 
+/**
+ * The same answer, with not known yet as its own state: null while the registry is being read or its read failed, so a page waits or
+ * offers Try again instead of acting as if the control were missing (review F02).
+ */
+export function useApprovalControlKnown(): { readonly ready: boolean | null; readonly failed: boolean; readonly error: unknown; readonly retry: () => void } {
+  const read = useCapabilities()
+  const ready = read.data === undefined ? null : approvalControlReady(read.data.capabilities)
+  return { ready, failed: read.data === undefined && read.isError, error: read.error, retry: () => void read.refetch() }
+}
+
 export function useApprovalControl() {
   const client = useApiClient()
   const user = useCacheScope()

@@ -8,7 +8,7 @@ import { homeKey } from '../../api/homeQueries'
 import { createDevSession } from '../../api/session'
 import type { DraftedItemView, HomeOut, Me } from '../../api/types'
 import { askedSection, DRAFTS_NOT_READ } from './approvals'
-import { ApprovalsPage, NOTHING_ASKED } from './ApprovalsPage'
+import { APPROVALS_NOT_READ, ApprovalsPage, NOTHING_ASKED, NOTHING_WAITING } from './ApprovalsPage'
 
 const scope = createDevSession(null).cacheScope()
 const NOW = new Date('2026-12-20T03:00:00Z')
@@ -75,6 +75,30 @@ describe('You asked on Approvals', () => {
 
   it('says nothing is waiting only once the drafts are read and none waits', () => {
     expect(youAsked({ read: [] }).words).toContain(NOTHING_ASKED)
+  })
+})
+
+describe('Approvals when Home’s read failed (review F15)', () => {
+  it('says the approvals could not be loaded, with Try again, and never that nothing is waiting', () => {
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
+    queryClient.setQueryData(['me', scope], ALICE)
+    queryClient.setQueryData(DRAFTS_KEY, [])
+    queryClient.getQueryCache().build(queryClient, { queryKey: homeKey(scope) }).setState({ status: 'error', error: new Error('503'), fetchStatus: 'idle' })
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <ApprovalsPage heading="Approvals" lead="What waits for you, and what you asked." now={NOW} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    const words = html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ')
+    expect(words).toContain(APPROVALS_NOT_READ)
+    expect(words).toContain('Try again')
+    expect(html).toContain('role="alert"')
+    expect(words).not.toContain(NOTHING_WAITING)
+    expect(words).not.toContain(NOTHING_ASKED)
   })
 })
 

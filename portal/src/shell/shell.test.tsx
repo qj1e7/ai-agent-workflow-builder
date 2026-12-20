@@ -492,14 +492,14 @@ describe('the approval-off banner', () => {
     expect(html.indexOf('Approval is off.')).toBeGreaterThan(html.indexOf('aria-label="Browse"'))
   })
 
-  it('is not drawn while the switch is planned or approval is on', () => {
-    expect(render({ me: OFF })).not.toContain('Approval is off.')
+  it('is drawn whenever approval is off, whatever the registry says, and not while it is on (review F02)', () => {
+    expect(render({ me: OFF })).toContain('Approval is off.')
     expect(render({ approvalReady: true })).not.toContain('Approval is off.')
   })
 
   it('leaves the page laid out as before while it is hidden, with a column that draws no box', () => {
-    expect(render({ me: OFF })).toMatch(/<div class="[^"]*bare[^"]*"><main /)
-    expect(render({ me: OFF, approvalReady: true })).toMatch(/<div class="[^"]*column[^"]*"><p /)
+    expect(render({ approvalReady: true })).toMatch(/<div class="[^"]*bare[^"]*"><main /)
+    expect(render({ me: OFF })).toMatch(/<div class="[^"]*column[^"]*"><p /)
   })
 })
 

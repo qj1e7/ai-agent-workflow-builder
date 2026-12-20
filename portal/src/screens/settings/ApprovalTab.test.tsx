@@ -89,6 +89,9 @@ describe('the Approval tab while the capability is planned', () => {
     expect(settingsTabsFor(false).map((tab) => tab.id)).toEqual(['connections', 'people', 'advanced'])
     expect(tabFrom('approval', true)).toBe('approval')
     expect(tabFrom('approval', false)).toBe('people')
+    // Not known yet, or the registry's read failed: the address keeps the Approval tab and never shows People (review F02).
+    expect(tabFrom('approval', null)).toBe('approval')
+    expect(settingsTabsFor(null).map((tab) => tab.id)).toContain('approval')
     expect(sectionFrom('approval')).toBe('approval')
     expect(approvalControlReady(registry('planned').capabilities)).toBe(false)
     expect(approvalControlReady(registry('ready').capabilities)).toBe(true)

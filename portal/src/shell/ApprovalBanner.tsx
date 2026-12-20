@@ -3,7 +3,6 @@ import { useActAs } from '../api/context'
 import { rolesLabel } from '../api/labels'
 import { canChangeSettings } from '../api/me'
 import { ME_REFRESH_MS, useMe } from '../api/queries'
-import { useApprovalControlReady } from '../api/settingsQueries'
 import type { ApprovalChange } from '../api/types'
 import { runWhen } from '../screens/workflows/times'
 import { IconAlert, IconInfo } from '../ui/icons'
@@ -11,11 +10,12 @@ import { Link } from '../ui/Link'
 import { useNavigate } from 'react-router'
 import styles from './ApprovalBanner.module.css'
 
-/** Who asked to turn approval off, who confirmed it and when, while it is off and the control is built. The registry is asked only while approval is off. */
+/**
+ * Who asked to turn approval off, who confirmed it and when, while it is off. It comes from `me` alone, so the line stays while the
+ * registry can't be read (review F02): the platform says approval is off only once it is.
+ */
 function useApprovalOff(): ApprovalChange | null {
-  const off = useMe(true, ME_REFRESH_MS).data?.approval_off ?? null
-  const ready = useApprovalControlReady({ enabled: off !== null })
-  return ready ? off : null
+  return useMe(true, ME_REFRESH_MS).data?.approval_off ?? null
 }
 
 /** Who turned approval off: the Admin who asked and the second Admin who confirmed (ADR 0069, section 4). */
@@ -25,8 +25,8 @@ export function turnedOffWords(off: Pick<ApprovalChange, 'by_name' | 'confirmed_
 }
 
 /**
- * A quiet line across the top while approval is off. Ask by risk has none, as whatever could change something still waits (ADR 0070). It reads `me`, which says who turned it off and when, and asks the registry
- * only while it would show, so a page makes no extra request while approval is on.
+ * A quiet line across the top while approval is off. Ask by risk has none, as whatever could change something still waits (ADR 0070). It reads `me`, which says who turned it off and when, and never
+ * the registry, so a page makes no extra request and the line never hangs on another read.
  */
 export function ApprovalBanner({ now }: { now: Date }) {
   const me = useMe(true, ME_REFRESH_MS).data

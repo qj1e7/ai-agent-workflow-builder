@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState, type RefObject } from 'react'
 import { Link, useParams } from 'react-router'
 import { ApiError } from '../../api/client'
-import { useSession } from '../../api/context'
+import { useErrorWords, useSession } from '../../api/context'
 import { awaitsFirstAnswer, useApproval, useRun, useUseCase } from '../../api/queries'
 import { useNow } from '../../api/ticking'
 import type { RunView, UseCaseView } from '../../api/types'
@@ -46,6 +46,9 @@ import { useRunStory } from './useRunStory'
 import { testAgainOf } from './testAgain'
 import { announcementOf, BACK_TO_WORKFLOW, declinedNext, declinedNowWords, feedTroubleOf, logRowsOf, messageRowsOf, RUN_MISSING, RUN_PROBLEM, stageWords } from './words'
 import styles from './RunPage.module.css'
+
+/** The status box on an earlier request's page: the run has moved on to a newer request, so this one asks nothing of anyone. */
+const EARLIER_REQUEST_STATUS = { heading: 'An earlier request on this run', line: 'This request takes no decision now.', tone: 'quiet' } as const
 
 function notFound(error: unknown): boolean {
   return error instanceof ApiError && error.status === 404
@@ -104,7 +107,7 @@ function FeedNotReady({ connection, onRetry }: { connection: LiveRun['connection
 
 export function RunRoute() {
   const { runId = '' } = useParams()
-  return <RunPage key={runId} runId={runId} fromApproval={false} />
+  return <RunPage key={runId} runId={runId} pinnedApprovalId={null} />
 }
 
 export function ApprovalRoute() {
@@ -112,17 +115,47 @@ export function ApprovalRoute() {
   const approval = useApproval(approvalId)
   if (approval.isPending) return <Loading />
   if (approval.isError) return notFound(approval.error) ? <Missing what="approval" /> : <Problem onRetry={() => void approval.refetch()} />
-  return <RunPage key={approval.data.run_id} runId={approval.data.run_id} fromApproval />
+  // Keyed by the request, so moving between two requests on one run starts each page clean (review F01).
+  return <RunPage key={approvalId} runId={approval.data.run_id} pinnedApprovalId={approvalId} />
 }
 
-function RunPage({ runId, fromApproval }: { runId: string; fromApproval: boolean }) {
+/** The approval link's own request, or null on a run's page. A page opened from an approval link shows that request and no other. */
+function RunPage({ runId, pinnedApprovalId }: { runId: string; pinnedApprovalId: string | null }) {
   const run = useRun(runId)
   if (run.isError) return notFound(run.error) ? <Missing what="run" /> : <Problem onRetry={() => void run.refetch()} />
   if (!run.data) return <Loading />
-  return <LiveRunPage run={run.data} fromApproval={fromApproval} />
+  return <LiveRunPage run={run.data} pinnedApprovalId={pinnedApprovalId} />
 }
 
-function LiveRunPage({ run, fromApproval }: { run: RunView; fromApproval: boolean }) {
+/** Where the request's card goes while it can't be drawn: loading, or a failed read with Try again, never loading for ever (review F19). */
+export function ApprovalNotRead({ failed, words, onRetry }: { failed: boolean; words: string; onRetry: () => void }) {
+  if (!failed)
+    return (
+      <p className="muted" role="status">
+        Loading the approval
+      </p>
+    )
+  return (
+    <div role="alert">
+      <p>Could not load the approval. {words}</p>
+      <Button onClick={onRetry}>Try again</Button>
+    </div>
+  )
+}
+
+/** On an earlier request's page, the line that points to the run's newer request, which alone takes a decision now. */
+export function NewerRequest({ approvalId }: { approvalId: string }) {
+  return (
+    <p data-newer-request>
+      {NEWER_REQUEST_WORDS} <Link to={`/approvals/${approvalId}`}>Open the newer request</Link>
+    </p>
+  )
+}
+
+export const NEWER_REQUEST_WORDS = 'This run asked again after this request. Only the newer request takes a decision now.'
+
+function LiveRunPage({ run, pinnedApprovalId }: { run: RunView; pinnedApprovalId: string | null }) {
+  const fromApproval = pinnedApprovalId !== null
   const { live, restart, tryAgain } = useLiveRun(run.run_id)
   const failed = live.head.phase.state === 'failed'
   const latest = useRun(run.run_id, { poll: failed ? POLL_FAILED_MS : false }).data ?? run
@@ -133,7 +166,7 @@ function LiveRunPage({ run, fromApproval }: { run: RunView; fromApproval: boolea
   const ready = live.loaded || live.connection.is === 'live' || live.connection.is === 'settled'
   if (!ready) return <FeedNotReady connection={live.connection} onRetry={tryAgain} />
   if (awaitsFirstAnswer(useCase)) return <Loading />
-  return <RunView run={latest} useCase={useCase.data} live={live} fromApproval={fromApproval} detail={{ choice: detail, choose: setDetail }} />
+  return <RunView run={latest} useCase={useCase.data} live={live} fromApproval={fromApproval} pinnedApprovalId={pinnedApprovalId} detail={{ choice: detail, choose: setDetail }} />
 }
 
 function useFollowUntilScrolled(newest: number, loadedUpTo: number, list: RefObject<HTMLOListElement | null>): void {
@@ -165,13 +198,15 @@ interface RunViewProps {
   readonly useCase: UseCaseView | undefined
   readonly live: LiveRun
   readonly fromApproval: boolean
+  readonly pinnedApprovalId: string | null
   /** Whether a long Step by step is open, once the person chose. Null follows the run. */
   readonly detail: { readonly choice: boolean | null; readonly choose: (open: boolean) => void }
 }
 
-function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
+function RunView({ run, useCase, live, fromApproval, pinnedApprovalId, detail }: RunViewProps) {
   const { shown, loadedUpTo } = live
-  const story = useRunStory(run, live)
+  const story = useRunStory(run, live, pinnedApprovalId)
+  const errorWords = useErrorWords()
   const { me, nameOf, approval, facts, stations } = story
   const fromChat = useFromChat()
   const [lands] = useState(() => landingOf(shown.phase.state, fromApproval))
@@ -244,7 +279,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   const failure = shown.phase.state === 'failed' ? shown.phase : null
   const safeId = `${run.run_id}-safe`
   const troubleFace = troubleFaceOf(facts.state, shown.fix, now)
-  const requested = story.approvalId !== null && holdsARequest(shown.phase.state)
+  const requested = story.approvalId !== null && (holdsARequest(shown.phase.state) || story.newerApprovalId !== null)
   const checked = failure?.reason === 'LiveCheck' ? shown.liveCheck : null
   /** A test run compares with nothing: only live runs say whether the workflow works. */
   const sinceItWorked = run.test ? null : <WhatChanged runId={run.run_id} attempt={shown.chat.filter((item) => item.kind === 'retried').length} />
@@ -257,7 +292,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
   // A run the live check stopped is headed as Direction B heads it, and the card under it says why (ADR 0081).
   const liveStopWords = checked !== null ? { ...base, heading: STOPPED_BEFORE.replace(/\.$/, ''), line: '' } : base
   const stopWords = failure !== null && checked === null ? stoppedWords(base, advice?.answers.what_happened, failure.message) : liveStopWords
-  const words = fromApproval ? approvalStatusWords(base, mayDecide, (approval?.steps.length ?? 1) > 1) : stopWords
+  const words = !fromApproval ? stopWords : story.newerApprovalId !== null ? EARLIER_REQUEST_STATUS : approvalStatusWords(base, mayDecide, (approval?.steps.length ?? 1) > 1)
   const box = (
     <StatusBox {...words}>
       <RunMore runId={run.run_id} useCaseId={run.use_case_id} retry={retryInMore} n8n={n8nAccess && !(checked !== null && opensN8nFor(checked, useCase?.live_check ?? null, mayOpenN8n))} />
@@ -272,7 +307,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
         </LiveCheckStop>
       </RunPlaceContext.Provider>
     </DecisionArea>
-  ) : failure ? (
+  ) : failure && story.newerApprovalId === null ? (
     <DecisionArea label="Why it stopped" head={head}>
       <TroubleCard face={troubleFace}>
         <StopAnswers failure={failure} {...story.stopped} safeId={safeId} named happenedInBox={advice !== undefined} />
@@ -287,6 +322,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
     </DecisionArea>
   ) : requested ? (
     <DecisionArea label="Approval" head={head}>
+      {story.newerApprovalId !== null ? <NewerRequest approvalId={story.newerApprovalId} /> : null}
       {approval ? (
         <RunDecision
           approval={approval}
@@ -301,9 +337,7 @@ function RunView({ run, useCase, live, fromApproval, detail }: RunViewProps) {
           now={new Date()}
         />
       ) : (
-        <p className="muted" role="status">
-          Loading the approval
-        </p>
+        <ApprovalNotRead failed={story.approvalRead.failed} words={errorWords(story.approvalRead.error)} onRetry={story.approvalRead.retry} />
       )}
       {shown.phase.state === 'rejected' ? <Outcome declinedNext={next} testAgain={testAgainOf({ ...run, state: shown.phase.state }, me, story.stopped.modelOff ?? false)} /> : null}
     </DecisionArea>

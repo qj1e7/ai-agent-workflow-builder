@@ -96,6 +96,11 @@ export function canDecideNow(approval: ApprovalView, decision: Pick<Decision, 'r
   return approval.you_can_decide && standingOf(decision.steps ?? approval.steps).is === 'open' && decision.recorded === null
 }
 
+/** Whether a decision sent from this page belongs to this person and this request, so another request never shows it (review F01). */
+export function sentHere<T extends { readonly by: string; readonly approvalId: string }>(sent: T | null, user: string, approvalId: string | undefined): sent is T {
+  return sent !== null && sent.by === user && sent.approvalId === approvalId
+}
+
 export interface Decision {
   readonly pending: Verdict | null
   /** The verdict the platform recorded for this person on this page. */
@@ -110,21 +115,21 @@ export interface Decision {
 
 /**
  * It posts only when the platform said this person may decide. A second press before the first answer is dropped.
- * A dev user switch starts clean, because it remembers who sent it.
+ * A dev user switch starts clean, because it remembers who sent it, and so does another request, because it remembers which one.
  */
 export function useDecision(approval: ApprovalView | undefined, party: Party | null, onRecorded?: (decision: DecisionView) => void, answeredIn?: AnsweredIn): Decision {
   const mutation = useDecide(approval?.approval_id ?? '')
   const latch = useLatch()
   const user = useCacheScope()
   const errorWords = useErrorWords()
-  const [sent, setSent] = useState<{ by: string; verdict: Verdict } | null>(null)
-  const mine = sent !== null && sent.by === user
+  const [sent, setSent] = useState<{ by: string; approvalId: string; verdict: Verdict } | null>(null)
+  const mine = sentHere(sent, user, approval?.approval_id)
 
   function decide(choice: Choice): void {
     const body = decisionFor(approval, choice, answeredIn)
     if (!body || !approval) return
     latch.run((settled) => {
-      setSent({ by: user, verdict: choice.verdict })
+      setSent({ by: user, approvalId: approval.approval_id, verdict: choice.verdict })
       mutation.mutate(body, {
         onSuccess: (answer) => onRecorded?.(answer.decision),
         onSettled: settled,

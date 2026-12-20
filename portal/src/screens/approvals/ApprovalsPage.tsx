@@ -22,6 +22,7 @@ const OPENED_FROM_APPROVALS = fromPage('approvals')
 export const WAITING_FOR_YOU = 'Waiting for you'
 export const YOU_ASKED = 'You asked'
 export const NOTHING_WAITING = 'Nothing is waiting for your decision.'
+export const APPROVALS_NOT_READ = 'Could not load your approvals.'
 export const NOTHING_ASKED = 'Nothing you asked is waiting for another Approver.'
 
 function Section({ title, children }: { title: string; children: React.ReactNode }) {
@@ -65,7 +66,7 @@ export function ApprovalsPage({ heading, lead, now }: { heading: string; lead: s
   } else if (home.isError || needs === null) {
     body = (
       <p className={styles['empty']} role="alert">
-        Could not load your approvals. {words(home.error)}
+        {APPROVALS_NOT_READ} {words(home.error)} <Button onClick={() => void home.refetch()}>Try again</Button>
       </p>
     )
   } else {
