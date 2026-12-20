@@ -67,6 +67,8 @@ function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = nul
   if (home) queryClient.setQueryData(['home', session.cacheScope()], home)
   if (useCases) queryClient.setQueryData(['use-cases', session.cacheScope()], useCases)
   if (runs) queryClient.setQueryData(keys.runs(session.cacheScope()), runs)
+  // Activity reads the newest page of 50 from the platform, with a cursor when older runs are left.
+  if (runs) queryClient.setQueryData(keys.runsPage(session.cacheScope(), 50), { runs: runs.slice(0, 50), next: runs.length > 50 ? 'older' : null })
   if (drafted) queryClient.setQueryData(['drafted', session.cacheScope(), 'list', null], drafted)
   if (watchlist) queryClient.setQueryData(['watchlist', session.cacheScope()], watchlist)
   return renderToStaticMarkup(

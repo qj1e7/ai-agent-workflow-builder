@@ -19122,6 +19122,18 @@
       "RunList": {
         "additionalProperties": false,
         "properties": {
+          "next_cursor": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With `limit`, where the next page starts: give it as `before`. Null when there are no more runs.",
+            "title": "Next Cursor"
+          },
           "runs": {
             "items": {
               "$ref": "#/components/schemas/RunView"
@@ -32602,6 +32614,46 @@
               ],
               "description": "Only runs in these states. Give it once for each state.",
               "title": "State"
+            }
+          },
+          {
+            "description": "At most this many runs, newest first.",
+            "in": "query",
+            "name": "limit",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maximum": 200,
+                  "minimum": 1,
+                  "type": "integer"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "At most this many runs, newest first.",
+              "title": "Limit"
+            }
+          },
+          {
+            "description": "Only runs older than this place in the list: a `next_cursor`.",
+            "in": "query",
+            "name": "before",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 300,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only runs older than this place in the list: a `next_cursor`.",
+              "title": "Before"
             }
           }
         ],

@@ -4,6 +4,7 @@ import type {
   IHttpRequestOptions,
   ILoadOptionsFunctions,
   INode,
+  INodeParameters,
   INodeExecutionData,
   IWebhookFunctions,
 } from 'n8n-workflow';
@@ -77,8 +78,8 @@ export class FakeApi {
   };
 }
 
-function node(name: string, type: string): INode {
-  return { id: 'node-1', name, type, typeVersion: 1, position: [0, 0], parameters: {} };
+function node(name: string, type: string, parameters: INodeParameters = {}): INode {
+  return { id: 'node-1', name, type, typeVersion: 1, position: [0, 0], parameters };
 }
 
 export interface ExecuteRun {
@@ -104,11 +105,13 @@ export function executeContext(options: {
   nodeName?: string;
   nodeType?: string;
   mode?: string;
+  /** The node's settings as saved, before n8n fills in any expression. */
+  saved?: INodeParameters;
 }): ExecuteRun {
   const waits: Date[] = [];
   const params = options.params ?? {};
   const ctx = {
-    getNode: () => node(options.nodeName ?? 'Block', options.nodeType ?? 'CUSTOM.block'),
+    getNode: () => node(options.nodeName ?? 'Block', options.nodeType ?? 'CUSTOM.block', options.saved),
     getNodeParameter: (name: string, _itemIndex: number, fallback?: unknown) => params[name] ?? fallback,
     getInputData: () => options.input ?? [{ json: { from: 'upstream' } }],
     getExecutionId: () => '41',

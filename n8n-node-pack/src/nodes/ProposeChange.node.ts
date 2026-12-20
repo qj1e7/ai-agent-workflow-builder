@@ -1,3 +1,4 @@
+import { NodeOperationError } from 'n8n-workflow';
 import type {
   IExecuteFunctions,
   ILoadOptionsFunctions,
@@ -7,6 +8,23 @@ import type {
   INodeTypeDescription,
 } from 'n8n-workflow';
 import { callApi, loadOptions } from '../api';
+
+const TEXT_FIELDS = { title: 'Title', body: 'Details', subject: 'About' } as const;
+const BRACES = /\{\{[\s\S]*?\}\}/;
+
+/**
+ * n8n fills in {{ }} only in a setting that starts with =. Without it, the braces stay as plain
+ * text, and the Approver would read, and Jira would get, "release {{ $json.name }}". So the step
+ * stops before anything joins the proposal, and says which setting to fix.
+ */
+function unfilled(this: IExecuteFunctions): string | undefined {
+  const saved = this.getNode().parameters;
+  for (const [name, label] of Object.entries(TEXT_FIELDS)) {
+    const value = saved[name];
+    if (typeof value === 'string' && !value.startsWith('=') && BRACES.test(value)) return label;
+  }
+  return undefined;
+}
 
 export class ProposeChange implements INodeType {
   description: INodeTypeDescription = {
@@ -62,6 +80,13 @@ export class ProposeChange implements INodeType {
   };
 
   async execute(this: IExecuteFunctions): Promise<INodeExecutionData[][]> {
+    const label = unfilled.call(this);
+    if (label !== undefined) {
+      throw new NodeOperationError(
+        this.getNode(),
+        `${label} still holds {{ }} that n8n did not fill in, so the change would show and write them as plain text. Start it with = to make it an expression.`,
+      );
+    }
     const field = (name: string) => this.getNodeParameter(name, 0) as string;
     await callApi(this, 'calls/propose', {
       action: field('action'),

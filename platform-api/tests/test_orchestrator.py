@@ -674,6 +674,17 @@ async def test_listing_runs_costs_the_same_queries_however_many_runs(
     assert len(statements) == one_run
 
 
+async def test_the_run_list_comes_a_page_at_a_time_newest_first(h: Harness):
+    """Activity reads the newest page and asks for older ones by the last run it has (F25)."""
+    await mixed_history(h)
+    every = [d.record.run_id for d in await h.orchestrator.list_runs()]
+    first = await h.orchestrator.list_runs(limit=4)
+    assert [d.record.run_id for d in first] == every[:4]
+    last = first[-1].record
+    rest = await h.orchestrator.list_runs(limit=4, before=(last.started_at, last.run_id))
+    assert [d.record.run_id for d in rest] == every[4:]
+
+
 @dataclass
 class SavedModel:
     model: ModelAccess | None

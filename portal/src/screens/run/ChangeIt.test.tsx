@@ -16,14 +16,14 @@ import { ChangeIt } from './ChangeIt'
  */
 const scope = createDevSession(null).cacheScope()
 
-function draw(offer: WorkflowChangeOut | null, primary = true): string {
+function draw(offer: WorkflowChangeOut | null, primary = true, orElse?: React.ReactNode): string {
   const queryClient = new QueryClient()
   if (offer) queryClient.setQueryData(keys.useCaseChange(scope, 'uc_1'), offer)
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
         <MemoryRouter>
-          <ChangeIt useCaseId="uc_1" primary={primary} />
+          <ChangeIt useCaseId="uc_1" primary={primary} orElse={orElse} />
         </MemoryRouter>
       </ApiProvider>
     </QueryClientProvider>,
@@ -53,5 +53,16 @@ describe('Change it on a run that stopped', () => {
     expect(html).toContain('href="/workflows/uc_1"')
     expect(text(html)).toContain('Open the workflow')
     expect(html).not.toContain('<button')
+  })
+
+  it('offers the hand-off to support beside it where no sandbox copy can be made, since the workflow page changes only the schedule', () => {
+    const html = draw(unavailable as WorkflowChangeOut, true, <button type="button">Report to support</button>)
+    expect(text(html)).toContain('Open the workflow')
+    expect(text(html)).toContain('Report to support')
+  })
+
+  it('keeps the hand-off out while the sandbox copy can change the step', () => {
+    const html = draw(offered as WorkflowChangeOut, true, <button type="button">Report to support</button>)
+    expect(text(html)).not.toContain('Report to support')
   })
 })

@@ -1,4 +1,4 @@
-import type { IDataObject, INodeType } from 'n8n-workflow';
+import type { IDataObject, INodeParameters, INodeType } from 'n8n-workflow';
 import { NodeOperationError } from 'n8n-workflow';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { Agent } from '../src/nodes/Agent.node';
@@ -218,5 +218,28 @@ describe('the address', () => {
       expect(names.filter((n) => /url|address|host|key|token|credential/.test(n))).toEqual([]);
       expect(c.node.description.credentials ?? []).toEqual([]);
     }
+  });
+});
+
+describe('Propose a change with braces n8n never filled in', () => {
+  const params = { action: 'jira.create_ticket', place: 'MOCK', title: 'x', body: '', subject: '' };
+
+  it.each(['title', 'body', 'subject'])('stops before the proposal when its %s is not an expression', async (field) => {
+    const api = new FakeApi().answers(200, { items: [] });
+    const saved: INodeParameters = { ...params, [field]: 'New langgraph release {{ $json.name ?? $json.id }}' };
+    const { ctx } = executeContext({ api, params: saved, saved });
+    await expect(new ProposeChange().execute.call(ctx)).rejects.toThrow(
+      /still holds \{\{ \}\}.*Start it with =/,
+    );
+    expect(api.sent).toEqual([]);
+  });
+
+  it('goes on when the braces are in an expression n8n fills in', async () => {
+    const api = new FakeApi().answers(200, { items: [] });
+    const saved: INodeParameters = { ...params, title: '=New langgraph release {{ $json.name ?? $json.id }}' };
+    const filled = { ...params, title: 'New langgraph release 1.2.0' };
+    const { ctx } = executeContext({ api, params: filled, saved });
+    await new ProposeChange().execute.call(ctx);
+    expect(api.sent).toHaveLength(1);
   });
 });

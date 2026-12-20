@@ -351,6 +351,32 @@ run_view_adapter: TypeAdapter[RunView] = TypeAdapter(RunView)
 
 class RunList(WireModel):
     runs: list[RunView]
+    next_cursor: str | None = Field(
+        default=None,
+        description="With `limit`, where the next page starts: give it as `before`. Null when "
+        "there are no more runs.",
+    )
+
+
+RUNS_PAGE_LIMIT = 200
+"""The most runs one page of the run list may ask for."""
+
+
+def run_cursor(started_at: datetime, run_id: str) -> str:
+    """Where the next page of the run list starts: after this run, by its start and id."""
+    return f"{started_at.isoformat()}~{run_id}"
+
+
+def runs_before(cursor: str) -> tuple[datetime, str] | None:
+    """The run a cursor names, or None when it is not one of ours."""
+    at, sep, run_id = cursor.partition("~")
+    if not sep or not run_id:
+        return None
+    try:
+        started_at = datetime.fromisoformat(at)
+    except ValueError:
+        return None
+    return (started_at, run_id) if started_at.tzinfo is not None else None
 
 
 class RetryAccepted(WireModel):
@@ -756,12 +782,34 @@ async def list_runs(
         list[RunStateName] | None,
         Query(description="Only runs in these states. Give it once for each state."),
     ] = None,
+    limit: Annotated[
+        int | None,
+        Query(ge=1, le=RUNS_PAGE_LIMIT, description="At most this many runs, newest first."),
+    ] = None,
+    before: Annotated[
+        str | None,
+        Query(
+            min_length=1,
+            max_length=300,
+            description="Only runs older than this place in the list: a `next_cursor`.",
+        ),
+    ] = None,
 ) -> RunList:
+    after = None if before is None else runs_before(before)
+    if before is not None and after is None:
+        raise HTTPException(422, "That is not a place in the run list.")
     details = await orchestrator.list_runs(
         use_case_id=None if use_case_id is None else UseCaseId(use_case_id),
         states=state or (),
+        limit=None if limit is None else limit + 1,
+        before=after,
     )
-    return RunList(runs=[run_view(d, principal) for d in details])
+    more = limit is not None and len(details) > limit
+    if more:
+        details = details[:limit]
+    last = details[-1].record if more else None
+    cursor = None if last is None else run_cursor(last.started_at, last.run_id)
+    return RunList(runs=[run_view(d, principal) for d in details], next_cursor=cursor)
 
 
 async def with_fix_offer(view: RunView, fixes: FixOffers | None, run_id: RunId) -> RunView:

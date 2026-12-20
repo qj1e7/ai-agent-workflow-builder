@@ -18,7 +18,7 @@ const line = (page: Page) => page.getByRole('main').locator('div[data-tone]:not(
 async function open(page: Page, summary: 'History'): Promise<void> {
   await openFold(page, summary)
 }
-const changeLink = (page: Page) => page.getByRole('link', { name: 'Change', exact: true })
+const changeLink = (page: Page) => page.getByRole('link', { name: 'Change schedule', exact: true })
 const versionsList = (page: Page) => page.getByRole('list', { name: 'Versions, newest first' })
 
 /** Versions sit beside Recent runs, in view, from the second version on. */
@@ -105,7 +105,7 @@ test('alice presses Change on a workflow’s page, and its edit card opens in th
   const page = await context.newPage()
   await page.goto(`/workflows/${workflow.id}`)
   await expect(heading(page)).toHaveText(workflow.name)
-  await pickFromMenu(page, 'Change')
+  await pickFromMenu(page, 'Change schedule')
   await expect(page).toHaveURL(/\/\?change=/)
   await expect(page.getByRole('main')).toContainText(`Change ${workflow.name}`)
   await expect(page.getByRole('main')).toContainText('Which day should it run?')
@@ -246,7 +246,7 @@ test('scenario H: alice opens Change, pauses and deletes through the page, every
 
   const order = await page.evaluate(() => {
     const at = (needle: string) => document.body.innerText.indexOf(needle)
-    return ['Change', 'Runs only when you press Run now.', 'Overview', 'Steps', 'Versions and runs'].map(at)
+    return ['Change schedule', 'Runs only when you press Run now.', 'Overview', 'Steps', 'Versions and runs'].map(at)
   })
   expect(order.every((place) => place >= 0), 'every part is on the page').toBe(true)
   expect(order, 'the title with Change and Run now beside it, then the state and its schedule, then the tabs, as the prototype orders them').toEqual([...order].sort((a, b) => a - b))
@@ -260,7 +260,7 @@ test('scenario H: alice opens Change, pauses and deletes through the page, every
   await page.keyboard.press('Enter')
   await expect(moreActions(page)).toHaveAttribute('aria-expanded', 'true')
   await expect(menuItem(page, 'Pause'), 'Pause leads the menu').toBeFocused()
-  await expect(menuItem(page, 'Change'), 'Change is on the page, so it is not in the menu too').toHaveCount(0)
+  await expect(menuItem(page, 'Change schedule'), 'Change is on the page, so it is not in the menu too').toHaveCount(0)
   await expect(menuItem(page, 'Run now'), 'Run now is on the page, so it is not in the menu too').toHaveCount(0)
   await page.keyboard.press('ArrowDown')
   await expect(menuItem(page, 'Delete'), 'Delete is last').toBeFocused()
@@ -451,10 +451,10 @@ test('Escape on the delete dialog closes it at once, and the next Enter keeps fo
     await page.keyboard.press('Escape')
     await page.keyboard.press('Enter')
     // A draft's More lists Change first (ADR 0066), so a menu that opens puts focus on Change.
-    await expect(menuItem(page, 'Change'), `round ${round}: the menu opened and has focus`).toBeFocused()
+    await expect(menuItem(page, 'Change schedule'), `round ${round}: the menu opened and has focus`).toBeFocused()
     await page.waitForTimeout(250)
     await expect(dialog, `round ${round}: the dialog stayed closed`).toHaveCount(0)
-    await expect(menuItem(page, 'Change'), `round ${round}: nothing took focus out of the menu`).toBeFocused()
+    await expect(menuItem(page, 'Change schedule'), `round ${round}: nothing took focus out of the menu`).toBeFocused()
     await page.keyboard.press('Escape')
     await expect(moreActions(page)).toBeFocused()
   }

@@ -19,6 +19,18 @@ export function activityPoll(runs: readonly RunView[] | undefined): number {
   return runs.some((run) => MOVING.has(run.state)) ? POLL_MS : RESTING_MS
 }
 
+/** The newest page, which the poll keeps fresh, then the older pages Show more read, each run once. A run in both keeps the newest page's copy. */
+export function olderJoined(newest: readonly RunView[], older: readonly RunView[]): readonly RunView[] {
+  const seen = new Set(newest.map((run) => run.run_id))
+  return [...newest, ...older.filter((run) => !seen.has(run.run_id))]
+}
+
+/** While older runs aren't loaded, what the list covers: the newest runs, and with a filter how many of them are in its state. */
+export function loadedWords(shown: number, loaded: number, filter: string | null): string {
+  if (filter === null) return `Showing the newest ${String(loaded)} runs.`
+  return `${String(shown)} of the newest ${String(loaded)} runs ${shown === 1 ? 'is' : 'are'} ${filter.toLowerCase()}. Show more to look further back.`
+}
+
 export const ALL_STATES = 'all'
 
 export interface ActivityRow {

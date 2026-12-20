@@ -156,8 +156,9 @@ export function StopNext({ runId, useCaseId, failure, advice, loading = false, m
     return <TestAgainStep useCaseId={useCaseId} operator={me?.operator === true} primary={!quiet} describedBy={safeId} />
   }
   if (useCaseId && next === 'change') {
+    const support = <ReportToSupport runId={runId} found={found} me={me?.id} meName={me?.name ?? 'A teammate'} reports={reports} nameOf={nameOf} quiet={quiet} />
     return me?.operator ? (
-      <ChangeIt useCaseId={useCaseId} primary={!quiet} />
+      <ChangeIt useCaseId={useCaseId} primary={!quiet} orElse={support} />
     ) : (
       <p className={styles['note']}>{OPERATORS_CHANGE}</p>
     )

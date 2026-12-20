@@ -1648,10 +1648,17 @@ class Orchestrator:
         return checked
 
     async def list_runs(
-        self, *, use_case_id: UseCaseId | None = None, states: Collection[RunStateName] = ()
+        self,
+        *,
+        use_case_id: UseCaseId | None = None,
+        states: Collection[RunStateName] = (),
+        limit: int | None = None,
+        before: tuple[datetime, str] | None = None,
     ) -> list[RunDetail]:
         async with self._db.transaction("orchestration") as uow:
-            records = await self._store.list_runs(uow, use_case_id=use_case_id, states=states)
+            records = await self._store.list_runs(
+                uow, use_case_id=use_case_id, states=states, limit=limit, before=before
+            )
             details = await self._details(uow, records)
         return await self._checked(details)
 

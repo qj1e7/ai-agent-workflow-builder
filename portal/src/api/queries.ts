@@ -29,6 +29,7 @@ export const keys = {
   me: (user: string) => ['me', user] as const,
   /** Every run is under ['runs', user], so invalidating that reads each filtered list again too. */
   runs: (user: string, useCaseId?: string, states?: readonly string[]) => ['runs', user, useCaseId ?? null, states ?? null] as const,
+  runsPage: (user: string, limit: number) => ['runs', user, 'page', limit] as const,
   run: (user: string, runId: string) => ['run', user, runId] as const,
   useCases: (user: string) => ['use-cases', user] as const,
   /** A run's events read as steps, for the board, the slim list and the workflow page. Under the run's own key, and per version (a state or the run's last event), so a run that moves on is read again. */
@@ -114,6 +115,30 @@ export function useRuns(options?: RunsOptions) {
     queryFn: () => fetchRuns(client, useCaseId, states),
     refetchInterval: typeof poll === 'function' ? (query) => poll(query.state.data) : pollEvery(poll === undefined ? undefined : { poll }),
     enabled: options?.enabled ?? true,
+  })
+}
+
+export interface RunsPage {
+  readonly runs: RunView[]
+  /** Where the next, older page starts. Null when there is none. */
+  readonly next: string | null
+}
+
+/** One page of GET /api/v1/runs, newest first: the first page, or the one after `before`. */
+export async function fetchRunsPage(client: ApiClient, limit: number, before?: string): Promise<RunsPage> {
+  const query = { limit, ...(before === undefined ? {} : { before }) }
+  const page = unwrap(await client.GET('/api/v1/runs', { params: { query } }))
+  return { runs: page.runs, next: page.next_cursor ?? null }
+}
+
+/** The newest page of every run. Its poll reads only that page, so an open Activity costs the same however long the history is. */
+export function useNewestRuns(limit: number, poll: (runs: readonly RunView[] | undefined) => number | false) {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery({
+    queryKey: keys.runsPage(user, limit),
+    queryFn: () => fetchRunsPage(client, limit),
+    refetchInterval: (query) => poll(query.state.data?.runs),
   })
 }
 
