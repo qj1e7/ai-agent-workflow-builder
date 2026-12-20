@@ -615,7 +615,8 @@ test('the ring comes back when opening a menu has scrolled the page away from it
   // The ring goes along with the page, or, where the open menu now lies over Needs you, it is not drawn across the menu (the test
   // above). Which one depends on how tall the menu drawer is in this window. A ring that is gone while its thing is clear fails.
   const along = async (): Promise<boolean> => {
-    const drawn = await ring(page).boundingBox()
+    // A ring that steps aside is taken off the page, so it is measured without waiting for it to come back.
+    const drawn = await ring(page).boundingBox({ timeout: 250 }).catch(() => null)
     if (drawn) return drawn.y > brought
     const [thing, menu] = await Promise.all([needsYou(page).boundingBox(), page.getByRole('menu').boundingBox()])
     if (!thing || !menu) return false
