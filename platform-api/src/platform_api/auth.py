@@ -515,7 +515,7 @@ class Me(WireModel):
     practice_jira: bool = Field(
         default=False,
         json_schema_extra=_without_default,
-        description="Whether the platform serves its practice Jira here: practice systems are on "
+        description="Whether the platform serves its practice Jira here: PRACTICE_SYSTEMS is on "
         "and no real Jira is set (ADR 0035). The Portal shows its practice Jira page only then.",
     )
 

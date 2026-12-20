@@ -12,5 +12,6 @@
     "id": "alice",
     "display": "Alice"
   },
-  "can_act_as": true
+  "can_act_as": true,
+  "practice_jira": false
 }
