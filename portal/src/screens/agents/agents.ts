@@ -13,12 +13,12 @@ export interface PlatformAgent {
 export const PLATFORM_AGENTS: readonly PlatformAgent[] = [
   {
     id: 'planner',
-    what: 'Answers questions about your watchlist and sets up software to watch.',
+    what: 'Turns what you describe into a workflow, for Jira, Confluence, Teams and more, and answers questions about your workflows, runs and approvals.',
     reach: 'It only plans.',
     steps: [
       'Read the task and say what it understood',
       'Pick saved agents that fit, or draft a new agent card',
-      'Send release checks to the Software watchlist',
+      'Draft a workflow from the request, or send a release check to the Software watchlist',
     ],
     rules: ['Never chooses who approves', 'Can only give an agent tools from the tool list'],
   },

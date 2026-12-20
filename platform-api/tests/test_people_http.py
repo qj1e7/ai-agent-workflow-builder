@@ -307,6 +307,7 @@ async def test_an_admin_adds_people_and_the_list_grows(client: httpx.AsyncClient
         "approval_off": None,
         "real_person": None,
         "can_act_as": False,
+        "practice_jira": True,
     }
     users = (await client.get("/api/v1/dev/users")).json()["users"]
     assert [u["display"] for u in users] == ["Alice", "Bob", "Carol", "Dave"]

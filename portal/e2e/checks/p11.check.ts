@@ -179,8 +179,8 @@ test('@lane3 bob approves from Home and the item leaves his Home without a reloa
     const viaTeams = await backend.waitingRun('alice')
     await expect(approvalItem(page, viaTeams.approvalId)).toBeVisible({ timeout: 20_000 })
     // Like real Teams, the card has no Approve button: its link opens the approval page, and Bob decides there.
-    await page.getByRole('button', { name: /^Teams, practice copy/ }).click()
-    const message = page.getByRole('dialog', { name: 'Teams, practice copy' }).locator(`li[data-approval-id="${viaTeams.approvalId}"]`)
+    await page.getByRole('button', { name: /^Practice Teams/ }).click()
+    const message = page.getByRole('dialog', { name: 'Practice Teams' }).locator(`li[data-approval-id="${viaTeams.approvalId}"]`)
     await message.scrollIntoViewIfNeeded()
     await expect(message.getByRole('button', { name: /^(Approve|Decline)/ })).toHaveCount(0)
     await message.getByRole('link', { name: 'Open in AI Workflow Builder' }).click()
@@ -190,7 +190,7 @@ test('@lane3 bob approves from Home and the item leaves his Home without a reloa
     await mainMenu(page).getByRole('link', { name: 'Chat' }).click()
     await expect(approvalItem(page, viaTeams.approvalId)).toHaveCount(0, { timeout: 5_000 })
     const leftAfterMs = Date.now() - decidedAt
-    await page.getByRole('button', { name: /^Teams, practice copy/ }).click()
+    await page.getByRole('button', { name: /^Practice Teams/ }).click()
     await expect(message).toContainText('Approved by Bob', { timeout: 30_000 })
     await page.keyboard.press('Escape')
     const sameAfterTeams = await stillTheSamePage(page)

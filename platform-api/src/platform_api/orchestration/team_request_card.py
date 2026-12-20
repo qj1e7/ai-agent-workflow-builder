@@ -33,6 +33,7 @@ class RequestNotice:
     kind: RequestKind
     asked_by_name: str
     open_url: str
+    practice: bool = False
 
 
 def request_card(notice: RequestNotice) -> AdaptiveCard:
@@ -40,6 +41,8 @@ def request_card(notice: RequestNotice) -> AdaptiveCard:
         title, what = "Platform problem reported", " reported a problem with the platform."
     else:
         title, what = "New request for the team", " asked the team for something."
+    if notice.practice:
+        title = "Practice request"
     return AdaptiveCard(
         fallbackText=FALLBACK,
         body=[

@@ -1,10 +1,22 @@
 import { createRef } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
+import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
 import { BOX_LIMIT, overLimit, PlannerBox } from './PlannerBox'
 
 const draw = (text: string) =>
-  renderToStaticMarkup(<PlannerBox text={text} busy={false} empty={false} problem={null} boxRef={createRef<HTMLTextAreaElement>()} onChange={() => undefined} onSend={() => undefined} />)
+  renderToStaticMarkup(
+    <MemoryRouter>
+      <PlannerBox text={text} busy={false} empty={false} problem={null} boxRef={createRef<HTMLTextAreaElement>()} onChange={() => undefined} onSend={() => undefined} />
+    </MemoryRouter>,
+  )
+
+const drawFoot = (canDoPath: string | null) =>
+  renderToStaticMarkup(
+    <MemoryRouter>
+      <PlannerBox text="" busy={false} empty problem={null} boxRef={createRef()} onChange={() => undefined} onSend={() => undefined} onExamples={() => undefined} canDoPath={canDoPath} />
+    </MemoryRouter>,
+  )
 
 describe('a long paste in the Planner’s box (review F22)', () => {
   const pasted = `${'a'.repeat(BOX_LIMIT)} DO NOT POST`
@@ -25,5 +37,15 @@ describe('a long paste in the Planner’s box (review F22)', () => {
     expect(overLimit(pasted)).toBe(12)
     expect(overLimit(`  ${'a'.repeat(BOX_LIMIT)}  `)).toBe(0)
     expect(draw('a'.repeat(BOX_LIMIT))).not.toContain('too long')
+  })
+})
+
+describe('the Planner box foot', () => {
+  it('links What it can do beside Examples, for someone who may open it', () => {
+    expect(drawFoot('/what-it-can-do')).toMatch(/Examples<\/button><a[^>]*href="\/what-it-can-do"[^>]*>What it can do<\/a>/)
+  })
+
+  it('leaves the link out for someone the page would send back Home', () => {
+    expect(drawFoot(null)).not.toContain('What it can do')
   })
 })

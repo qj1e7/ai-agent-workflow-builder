@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router'
+import { ApiError } from '../../api/client'
 import { useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
 import { useMarkDone, useMe, useMockJiraTickets } from '../../api/queries'
@@ -11,7 +12,7 @@ import { Pill } from '../../ui/Pill'
 import { Tile } from '../../ui/Tile'
 import { ToolMark } from '../settings/marks'
 import { useFocusWhenReady } from '../../ui/focus'
-import { createdOn, createdWords, detailsId, EMPTY_WORDS, LOAD_WORDS, groupTickets, missingWords, pressMarkDone, showMarkDone } from './tickets'
+import { createdOn, createdWords, detailsId, EMPTY_WORDS, LOAD_WORDS, groupTickets, missingWords, PRACTICE_OFF_WORDS, pressMarkDone, showMarkDone } from './tickets'
 import styles from './Jira.module.css'
 
 const STATUS_ID = 'jira-status'
@@ -179,7 +180,17 @@ function Loaded({ tickets, operator, openKey }: LoadedProps) {
 export function JiraRoute() {
   const { key } = useParams()
   const me = useMe()
-  const tickets = useMockJiraTickets({ poll: 10_000 })
+  const off = me.data?.practice_jira === false
+  const tickets = useMockJiraTickets({ poll: 10_000, enabled: !off })
+  // An old link, or a bookmark, after the platform moved to a real Jira: Try again can't bring the practice Jira back.
+  if (off || (tickets.error instanceof ApiError && tickets.error.status === 404)) {
+    return (
+      <>
+        <p>{PRACTICE_OFF_WORDS}</p>
+        <Link to="/workflows">Go to Workflows</Link>
+      </>
+    )
+  }
   if ((tickets.isError && !tickets.data) || me.isError) {
     return (
       <>

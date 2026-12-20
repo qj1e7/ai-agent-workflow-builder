@@ -30,7 +30,7 @@ import { STATE_LABEL } from './stateWords'
 import { RequestView } from './RequestView'
 import { useNewWorkflow } from '../home/ChatProvider'
 import { REQUEST_PARAM } from './requests'
-import { FollowingSection } from './Sections'
+import { FollowingSection, TeamRequestsSection } from './Sections'
 import { changeProblem, changeWords, FILTER_PARAM, FILTERS, filterFrom, isOff, lastRunParts, meansOutOfDate, missedRunsShort, NO_RUNS, pressChange, QUERY_PARAM, REFRESH_MS, rowsOf, viewerOf, workflowPath, type Filter, type Row } from './workflow'
 import styles from './Workflows.module.css'
 import pageList from '../../shell/PageList.module.css'
@@ -370,6 +370,7 @@ function Loaded({ handedOver, now, me, useCases, stale = false, onRetry }: Loade
         ) : null}
       </section>
       <FollowingSection now={now} meId={me.id} />
+      <TeamRequestsSection now={now} meId={me.id} />
       <Toast message={message} onDismiss={() => setNote(null)} focusAfter={() => document.getElementById('find-workflows') ?? document.querySelector<HTMLElement>('main h1')} />
     </>
   )

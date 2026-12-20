@@ -512,6 +512,12 @@ class Me(WireModel):
         "on this platform and they hold the Admin role now. It stays true while they act as "
         "someone who isn't an Admin.",
     )
+    practice_jira: bool = Field(
+        default=False,
+        json_schema_extra=_without_default,
+        description="Whether the platform serves its practice Jira here: PRACTICE_SYSTEMS is on "
+        "and no real Jira is set (ADR 0035). The Portal shows its practice Jira page only then.",
+    )
 
 
 me_router = APIRouter(tags=["sign-in"])
@@ -528,7 +534,9 @@ me_router = APIRouter(tags=["sign-in"])
     ),
 )
 async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
-    zone: str = request.app.state.settings.team_time_zone.key
+    settings = request.app.state.settings
+    zone: str = settings.team_time_zone.key
+    practice_jira = bool(settings.practice_systems and settings.jira.practice)
     if signed_in.person is None:
         identity = signed_in.identity
         assert isinstance(identity, ExternalIdentity)
@@ -538,6 +546,7 @@ async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
             roles=[],
             on_list=False,
             time_zone=zone,
+            practice_jira=practice_jira,
         )
     principal = signed_in.person
     # Set once the platform's services are wired. Before that, nobody edits in n8n here, and the
@@ -564,6 +573,7 @@ async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
         ),
         real_person=None if real is None else RealPerson(id=real.user_id, display=real.display),
         can_act_as=act_as_on(request) and may_act_as((real or principal).roles),
+        practice_jira=practice_jira,
     )
 
 

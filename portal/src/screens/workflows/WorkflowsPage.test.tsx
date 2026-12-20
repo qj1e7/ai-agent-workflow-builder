@@ -50,6 +50,8 @@ interface Setup {
   /** The address's query, such as `?q=bug`. */
   readonly search?: string
   readonly request?: { readonly id: string; readonly data?: TeamRequestView | Error }
+  /** Every request for the team, as GET /api/v1/team-requests lists them. */
+  readonly teamRequests?: TeamRequestView[]
   /** The page to open. Home reads the same Needs you, so a test can compare the two. */
   readonly path?: string
   /** The watchlist's workflow id, when there is a watchlist. */
@@ -64,7 +66,7 @@ const asSeenBy = (me: Me, useCase: UseCaseView): UseCaseView =>
       ? { ...useCase, needs_you: me.id === 'alice' ? 'stopped' : null, last_run: { ...useCase.last_run, you_can_open: me.id === 'alice' } } // Only Alice started the stopped run.
       : useCase
 
-function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGGRAPH], state, home, drafts, drafted, request, path = '/workflows', watchlistId, stale = false, search }: Setup = {}): string {
+function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGGRAPH], state, home, drafts, drafted, request, teamRequests, path = '/workflows', watchlistId, stale = false, search }: Setup = {}): string {
   const session = createDevSession(null)
   const scope = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
@@ -76,6 +78,7 @@ function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGG
   if (drafts) queryClient.setQueryData(['drafts', scope], drafts)
   if (drafted instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['drafted', scope, 'list', null] }).setState({ status: 'error', error: drafted, fetchStatus: 'idle' })
   else if (drafted) queryClient.setQueryData(['drafted', scope, 'list', null], drafted)
+  if (teamRequests) queryClient.setQueryData(['team-requests', scope], teamRequests)
   if (request?.data instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['team-request', scope, request.id] }).setState({ status: 'error', error: request.data, fetchStatus: 'idle' })
   else if (request?.data) queryClient.setQueryData(['team-request', scope, request.id], request.data)
   if (useCases instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['use-cases', scope] }).setState({ status: 'error', error: useCases, fetchStatus: 'idle' })
@@ -570,6 +573,31 @@ describe('the rest of the page under Needs you', () => {
   })
 })
 
+describe('Team requests, for whoever may answer them', () => {
+  const DONE: TeamRequestView = { ...REQUEST, request_id: 'trq_done', status: 'done', note: 'Closed one.' }
+  const CAROLS: TeamRequestView = { ...REQUEST, request_id: 'trq_carol', asked_by: 'carol', asked_by_name: 'Carol', note: 'Carol asks.', status: 'open', replies: [] }
+
+  it('lists other people’s requests that are not done, each a link to the request', () => {
+    const section = sectionOf(mainOf(render({ me: BOB, home: aliceHome as HomeOut, teamRequests: [REQUEST, DONE, CAROLS] })), 'team-requests')
+    expect(section).toMatch(/<h2[^>]*>Team requests<span[^>]*>2<\/span><\/h2>/)
+    expect(section).toContain('href="/workflows?request=trq_01JD5RP"')
+    expect(section).toContain('href="/workflows?request=trq_carol"')
+    expect(section).not.toContain('trq_done')
+    expect(text(section)).toContain('Carol asks.')
+    expect(text(section)).toContain('Carol ·')
+  })
+
+  it('leaves out the person’s own requests, which Following up already shows', () => {
+    const section = sectionOf(mainOf(render({ me: ALICE, home: aliceHome as HomeOut, teamRequests: [REQUEST, CAROLS] })), 'team-requests')
+    expect(section).not.toContain('trq_01JD5RP')
+    expect(section).toContain('trq_carol')
+  })
+
+  it('draws nothing when no request waits on the team', () => {
+    expect(mainOf(render({ me: BOB, home: aliceHome as HomeOut, teamRequests: [DONE] }))).not.toContain('data-section="team-requests"')
+  })
+})
+
 describe('a request opened by its link', () => {
   const open = (setup: Setup) => mainOf(render({ home: aliceHome as HomeOut, ...setup, request: { id: 'trq_01JD5RP', ...setup.request } }))
 
@@ -601,6 +629,14 @@ describe('a request opened by its link', () => {
     expect(html).toMatch(/<button[^>]*>Mark done<\/button>/)
     expect(html).not.toContain('type="radio"')
     expect(html).not.toContain('Send reply')
+  })
+
+  it('offers the asker no second Mark done once the request is done, and says a note keeps it done', () => {
+    const closed: TeamRequestView = { ...REQUEST, status: 'done' }
+    const html = open({ me: ALICE, request: { id: 'trq_01JD5RP', data: closed } })
+    expect(html).toMatch(/<button[^>]*>Add<\/button>/)
+    expect(html).not.toContain('Mark done')
+    expect(text(html)).toContain('This request is done. A note adds to it and keeps it done.')
   })
 
   it('shows an Approver no note about changing workflows on a request, which is not the list', () => {

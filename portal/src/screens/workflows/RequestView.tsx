@@ -7,7 +7,7 @@ import { useMarkRequestSeen, useReplyToRequest, useTeamRequest } from '../../api
 import type { TeamRequestView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { lineWhen } from './times'
-import { MAX_REPLY, newestReplyToAsker, replyWords, requestKindWords, requestProblem, requestStatusWords } from './requests'
+import { MAX_REPLY, newestReplyToAsker, replyWords, requestKindWords, requestProblem, requestStatusWords, sentWords } from './requests'
 import styles from './Workflows.module.css'
 import { Pill } from '../../ui/Pill'
 
@@ -65,6 +65,7 @@ function Request({ request, now }: { request: TeamRequestView; now: Date }) {
         <Pill tone={request.status === 'open' ? 'wait' : 'ok'} data-status={request.status}>
           {requestStatusWords(request.status)}
         </Pill>
+        {request.practice ? <Pill tone="quiet">Practice</Pill> : null}
         {requestKindWords(request.kind)} · {lineWhen(request.asked_at, now)}
       </p>
       <p className={styles['requestNote']}>{request.note}</p>
@@ -75,7 +76,7 @@ function Request({ request, now }: { request: TeamRequestView; now: Date }) {
       ) : null}
       {request.not_posted_because ? <p className="muted">{NOT_POSTED[request.not_posted_because]}</p> : null}
       <Replies request={request} now={now} />
-      <ReplyForm requestId={request.request_id} mine={mine} />
+      <ReplyForm requestId={request.request_id} mine={mine} closed={request.status === 'done'} />
     </article>
   )
 }
@@ -97,13 +98,13 @@ function Replies({ request, now }: { request: TeamRequestView; now: Date }) {
   )
 }
 
-function ReplyForm({ requestId, mine }: { requestId: string; mine: boolean }) {
+function ReplyForm({ requestId, mine, closed }: { requestId: string; mine: boolean; closed: boolean }) {
   const reply = useReplyToRequest(requestId)
   const latch = useLatch()
   const words = useErrorWords()
   const [text, setText] = useState('')
   const [status, setStatus] = useState<'answered' | 'done'>('answered')
-  const [sent, setSent] = useState(false)
+  const [sent, setSent] = useState<'answered' | 'done' | null>(null)
   const [needText, setNeedText] = useState(false)
   const box = useRef<HTMLTextAreaElement>(null)
   const boxId = useId()
@@ -117,7 +118,7 @@ function ReplyForm({ requestId, mine }: { requestId: string; mine: boolean }) {
       return
     }
     setNeedText(false)
-    setSent(false)
+    setSent(null)
     latch.run((settled) =>
       reply.mutate(
         { text: text.trim(), status: sets },
@@ -125,7 +126,7 @@ function ReplyForm({ requestId, mine }: { requestId: string; mine: boolean }) {
           onSuccess: () => {
             setText('')
             setStatus('answered')
-            setSent(true)
+            setSent(sets)
           },
           onSettled: settled,
         },
@@ -148,7 +149,7 @@ function ReplyForm({ requestId, mine }: { requestId: string; mine: boolean }) {
           setNeedText(false)
         }} aria-describedby={hintId} />
       <p id={hintId} className="muted">
-        Everyone on the team can read this. Don’t paste passwords or keys. {mine ? 'Adding a note keeps the request as it is. Mark done when nothing more is needed.' : 'A reply changes no workflow and approves nothing.'}
+        Everyone on the team can read this. Don’t paste passwords or keys. {mine ? (closed ? 'This request is done. A note adds to it and keeps it done.' : 'Adding a note keeps the request as it is. Mark done when nothing more is needed.') : 'A reply changes no workflow and approves nothing.'}
       </p>
       {mine ? null : (
         <fieldset className={styles['replyStatus']}>
@@ -173,12 +174,12 @@ function ReplyForm({ requestId, mine }: { requestId: string; mine: boolean }) {
           Could not {mine ? 'add the note' : 'send the reply'}. {words(reply.error)}
         </p>
       ) : null}
-      {sent ? <p role="status">{mine ? 'Added.' : 'Reply sent.'}</p> : null}
+      {sent ? <p role="status">{sentWords(mine, sent)}</p> : null}
       <div className={styles['btns']}>
         <Button variant="primary" type="submit" loading={reply.isPending}>
           {mine ? 'Add' : 'Send reply'}
         </Button>
-        {mine ? (
+        {mine && !closed ? (
           <Button type="button" disabled={reply.isPending} onClick={() => send('done')}>
             Mark done
           </Button>

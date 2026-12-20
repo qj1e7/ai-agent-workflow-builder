@@ -615,6 +615,9 @@ services:
     environment:
       PORTAL_MODE: live
       API_UPSTREAM: http://platform-api:8000
+      # The same Jira address platform-api has, so ticket keys open the real Jira. Empty keeps the
+      # practice Jira page.
+      JIRA_BROWSE_URL: ${JIRA_BROWSE_URL:-}
       # With this key set, the Portal also answers its metrics on port 9464, for Prometheus alone
       # (ADR 0073). Empty, that port stays shut. It is never published to the host.
       WAB_METRICS_KEY: ${WAB_METRICS_KEY:-}

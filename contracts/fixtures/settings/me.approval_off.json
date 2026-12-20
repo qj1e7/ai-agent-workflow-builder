@@ -17,5 +17,6 @@
     "confirmed_by_name": "Alice"
   },
   "real_person": null,
-  "can_act_as": false
+  "can_act_as": false,
+  "practice_jira": false
 }

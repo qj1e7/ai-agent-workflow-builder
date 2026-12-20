@@ -1,6 +1,7 @@
 import { useEffect, useRef, type KeyboardEvent, type ReactNode, type RefObject } from 'react'
 import { tourMark } from '../../tour/mark'
 import { cx } from '../../ui/cx'
+import { Link } from '../../ui/Link'
 import { CHANGE_PLACEHOLDER, changingWords } from '../drafted/drafted'
 import { EXAMPLES_LINK } from './ExamplesDialog'
 import { ProtoIcon } from './ProtoIcon'
@@ -21,6 +22,8 @@ interface PlannerBoxProps {
   readonly changing?: { readonly name: string; readonly revision: number; readonly onCancel: () => void } | null
   /** Opens Direction B's Examples list, from a link at the box's foot, left of Send. */
   readonly onExamples?: (() => void) | null
+  /** What it can do, linked beside Examples for someone who may open it. */
+  readonly canDoPath?: string | null
 }
 
 /** The sketch's words, the same for everyone and before and after the first message. */
@@ -37,7 +40,7 @@ export const tooLongWords = (over: number): string =>
   `This is ${over.toLocaleString('en-GB')} ${over === 1 ? 'character' : 'characters'} too long to send. The limit is ${BOX_LIMIT.toLocaleString('en-GB')}.`
 
 /** The Planner's box. Enter sends, Shift+Enter starts a new line, and the box grows with the text. */
-export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSend, bot = null, changing = null, onExamples = null }: PlannerBoxProps) {
+export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSend, bot = null, changing = null, onExamples = null, canDoPath = null }: PlannerBoxProps) {
   const grown = useRef(0)
   useEffect(() => {
     const box = boxRef.current
@@ -96,6 +99,7 @@ export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSen
             {EXAMPLES_LINK}
           </button>
         ) : null}
+        {canDoPath ? <Link to={canDoPath} className={styles['examples']}>What it can do</Link> : null}
         <button type="submit" className={styles['send']} aria-label="Send" aria-disabled={busy || undefined}>
           <ProtoIcon name="up" size={22} />
         </button>

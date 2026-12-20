@@ -117,6 +117,7 @@ def test_a_valid_token_signs_in_as_the_person_it_names(client: TestClient, key: 
         "approval_off": None,
         "real_person": None,
         "can_act_as": False,
+        "practice_jira": True,
     }
 
 
@@ -556,6 +557,7 @@ def test_a_person_not_on_the_list_is_told_to_ask_an_admin(issuer: FakeIssuer, cl
         "approval_off": None,
         "real_person": None,
         "can_act_as": False,
+        "practice_jira": True,
     }
     declared_status(app, "GET", ME, me)
     decision = {"verdict": "confirm", "digest": "sha256:0"}

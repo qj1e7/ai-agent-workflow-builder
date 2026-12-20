@@ -6,6 +6,7 @@ import { dateAndClock, inTeamZone } from '../workflows/times'
 export const JIRA_PATH = '/jira'
 export const EMPTY_WORDS = 'No tickets yet. When a run creates one, it shows here.'
 export const LOAD_WORDS = 'The tickets could not be loaded.'
+export const PRACTICE_OFF_WORDS = 'The practice Jira is not on here. This platform uses a real Jira, so ticket links open there.'
 
 export const ticketPath = (key: string) => `${JIRA_PATH}/${encodeURIComponent(key)}`
 export const detailsId = (key: string) => `ticket-details-${key}`

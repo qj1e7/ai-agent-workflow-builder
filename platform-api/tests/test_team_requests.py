@@ -2,7 +2,7 @@ import asyncio
 import json
 from collections.abc import AsyncIterator
 from dataclasses import dataclass, field
-from datetime import timedelta
+from datetime import UTC, datetime, timedelta
 from typing import Any
 
 import httpx
@@ -106,6 +106,7 @@ async def test_an_operator_asks_the_team_and_the_request_is_kept_and_listed(lab:
         "asked_by_name": "Alice",
         "asked_at": "t",
         "status": "open",
+        "practice": False,
         "replies": [],
         "posted_to_teams": True,
         "not_posted_because": None,
@@ -243,6 +244,19 @@ async def test_the_card_names_the_person_and_holds_no_note(lab: Lab):
     assert "hunter2" not in json.dumps(request_card(notice).as_json())
 
 
+async def test_a_practice_request_is_kept_marked_and_its_card_says_practice_request(lab: Lab):
+    made = (await lab.send({**ASK, "practice": True})).json()
+    plain = (await lab.send(ASK, key="k2")).json()
+
+    assert (made["practice"], plain["practice"]) == (True, False)
+    assert made["about"] == {"capability": "email.send"}
+    read = await lab.client.get(f"/api/v1/team-requests/{made['request_id']}", headers=ALICE)
+    assert read.json()["practice"] is True
+    practice, real = lab.channel.sent
+    titles = [request_card(n).body[1].model_dump()["text"] for n in (practice, real)]
+    assert titles == ["Practice request", "New request for the team"]
+
+
 @pytest.mark.parametrize("post", ["no_channel", "failed"])
 async def test_when_nothing_is_posted_the_request_is_still_kept_and_the_answer_says_so(
     lab: Lab, post: TeamsPost
@@ -350,6 +364,36 @@ async def test_the_asker_adding_a_note_keeps_the_status_unless_she_picks_done(la
     ]
     listed = (await lab.client.get("/api/v1/team-requests", headers=BOB)).json()["requests"]
     assert [r["request_id"] for r in listed] == [made["request_id"]]
+
+
+async def test_marking_a_closed_request_done_again_is_a_note_and_keeps_the_first_closing(
+    lab: Lab,
+):
+    made = (await lab.send(ASK)).json()
+    request_id = made["request_id"]
+    url = f"/api/v1/team-requests/{request_id}/replies"
+    await lab.client.post(url, json={"text": "Not needed.", "status": "done"}, headers=ALICE)
+    closed_on = datetime(2026, 12, 1, tzinfo=UTC)
+    async with lab.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.team_requests SET done_at = %s WHERE request_id = %s",
+            (closed_on, request_id),
+        )
+
+    again = (
+        await lab.client.post(url, json={"text": "Done again.", "status": "done"}, headers=ALICE)
+    ).json()
+
+    assert again["status"] == "done"
+    assert [r["status"] for r in again["replies"]] == ["done", "added"]
+    async with lab.db.transaction("builder") as uow:
+        kept = await (
+            await uow.conn.execute(
+                "SELECT done_at FROM builder.team_requests WHERE request_id = %s", (request_id,)
+            )
+        ).fetchone()
+    assert kept is not None
+    assert kept["done_at"] == closed_on
 
 
 async def test_someone_else_may_still_answer_or_close_the_askers_request(lab: Lab):

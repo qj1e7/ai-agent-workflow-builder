@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../api/client'
 import type { FollowingUpItem, ReplyView, TeamRequestView } from '../../api/types'
-import { followingWords, newestReplyToAsker, oneLine, replyWords, requestPath, requestProblem } from './requests'
+import { followingWords, newestReplyToAsker, oneLine, replyWords, requestPath, requestProblem, sentWords } from './requests'
 
 const NOW = new Date('2026-11-05T15:00:00+08:00')
 const reply = (by: string, at: string, text = 'ok'): ReplyView => ({ replied_by: by, replied_by_name: by, replied_at: at, text, status: 'answered' })
@@ -72,5 +72,14 @@ describe('what a reply did', () => {
     expect(replyWords({ ...reply('alice', '2026-11-04T04:00:00Z'), status: 'added' })).toBe('Added to the request')
     expect(replyWords(reply('bob', '2026-11-04T04:00:00Z'))).toBe('Answered')
     expect(replyWords({ ...reply('alice', '2026-11-04T04:00:00Z'), status: 'done' })).toBe('Marked Done')
+  })
+})
+
+describe('what a sent reply says', () => {
+  it('confirms Marked done when the asker closes the request, and Added for a note', () => {
+    expect(sentWords(true, 'done')).toBe('Marked done.')
+    expect(sentWords(true, 'answered')).toBe('Added.')
+    expect(sentWords(false, 'done')).toBe('Reply sent. The request is done.')
+    expect(sentWords(false, 'answered')).toBe('Reply sent.')
   })
 })

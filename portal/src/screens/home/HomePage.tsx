@@ -19,6 +19,7 @@ import { Toast } from '../../ui/Toast'
 import { PlannerBot, type BotState } from '../../ui/PlannerBot'
 import { HeroArt } from './HeroArt'
 import { RecentSection } from './RecentSection'
+import { whatItCanDoPath } from '../agents/agents'
 import { ExamplesDialog } from './ExamplesDialog'
 import { restoreDraft } from './card'
 import { changeReply } from './edit'
@@ -365,6 +366,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
       bot={bot}
       changing={chat.changing ? { name: chat.changing.name, revision: chat.changing.revision, onCancel: () => { chat.cancelChange(); boxRef.current?.focus() } } : null}
       onExamples={chat.changing || examples.length === 0 ? null : () => setShowExamples(true)}
+      canDoPath={operator ? whatItCanDoPath({ show: 'can' }) : null}
     />
   )
   /** An example from the box's list: sent to the Planner at once, or answered from the watchlist. */

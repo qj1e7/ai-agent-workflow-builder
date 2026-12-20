@@ -93,8 +93,10 @@ function HelpAndTour({ onOpen }: { readonly onOpen: () => void }) {
 export function Rail({ person, mode, open, pointedAt = false, focusBack, onClose }: RailProps) {
   const onList = person !== null && !notOnTheList(person)
   const home = useHome({ enabled: onList })
-  // With a real Jira configured, ticket keys link there and the practice page has nothing to add.
-  const practiceJira = useJiraBrowseUrl() === null
+  // Only while the platform serves its practice Jira (it says so on /me). With a real Jira, ticket keys link there and the
+  // practice page has nothing to add.
+  const browseUrl = useJiraBrowseUrl()
+  const practiceJira = person?.practice_jira === true && browseUrl === null
   const { pathname } = useLocation()
   const current = railCurrent(pathname, useOpenedFrom())
   const useCases = useUseCases({ enabled: onList })

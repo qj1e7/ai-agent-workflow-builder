@@ -40,9 +40,9 @@ git rm -r --cached --quiet .
 git reset --hard
 ```
 
-New to the Portal? Press the flag at the top right. A guided tour walks you through every part of the app, one step at a time, and each step ticks itself off when you really do it.
+New to the Portal? Press Help and tour, the flag at the foot of the left rail. A guided tour walks you through every part of the app, one step at a time, and each step ticks itself off when you really do it.
 
-There is no sign-in yet. In the Portal, pick the user from the menu at the top right. For plain API calls, send the header `X-Dev-User` with one of the dev users: `alice` (Operator and Approver), `bob` (Approver) or `carol` (Operator). An Approver can never approve a run they started, so start runs as `alice` and approve them as `bob`.
+There is no sign-in yet. In the Portal, press the person at the foot of the left rail and pick a dev user. The dev users are examples for trying the app, not real people. For plain API calls, send the header `X-Dev-User` with one of them: `alice` (Operator and Approver), `bob` (Approver) or `carol` (Operator). Dev mode also makes `alice` and `bob` Admins, so both can change Settings and, while Act as is on, act as someone else. An Approver can never approve a run they started, so start runs as `alice` and approve them as `bob`.
 
 The Planner's software search reads the real public GitHub API with no token. Workflows read GitHub through platform-api with GitHub's key on Settings, Systems.
 
