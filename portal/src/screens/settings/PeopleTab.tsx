@@ -31,6 +31,10 @@ import {
   rolesWords,
   saidAfterListChange,
   saidAfterRefusal,
+  undoLabel,
+  emailLooksRight,
+  BAD_EMAIL_WORDS,
+  EMAIL_EXAMPLE_WORDS,
   undoneWords,
   type PendingRole,
   type PeopleNotice,
@@ -59,7 +63,7 @@ interface Asking {
   readonly removal: Removal
 }
 
-const BOX_OF_REMOVAL: Record<Removal, (personId: string) => string> = { approver: approverBoxId, admin: adminBoxId, n8n: n8nBoxId }
+const BOX_OF_REMOVAL: Record<Removal, (personId: string) => string> = { operator: operatorBoxId, approver: approverBoxId, admin: adminBoxId, n8n: n8nBoxId }
 const boxOfRemoval = ({ personId, removal }: Asking) => BOX_OF_REMOVAL[removal](personId)
 const stillHeld = (person: PersonOut, removal: Removal) => (removal === 'n8n' ? person.n8n_access : person[removal])
 
@@ -173,13 +177,18 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
   function onOperator(person: PersonOut, to: boolean) {
     // A change to your own Operator role waits for a second Admin, so it has no Undo (ADR 0069, section 3).
     const own = me?.id === person.id
-    change(person, 'operator', to, (done) => setOperator.mutate({ personId: person.id, operator: to }, done), () => {
+    const n8nEnded = !to && person.n8n_access
+    const send = (done: Settled) => {
+      if (!to) closeQuestion({ personId: person.id, removal: 'operator' })
+      setOperator.mutate({ personId: person.id, operator: to }, done)
+    }
+    change(person, 'operator', to, send, () => {
       if (own) {
         tell({ personId: person.id, words: askedRoleWords(person.display, 'operator', to, true), undo: null })
         focus(NOTICE_ID)
         return
       }
-      tell({ personId: person.id, words: operatorChangeWords(person.display, to), undo: { name: person.display, operator: !to } })
+      tell({ personId: person.id, words: operatorChangeWords(person.display, to, n8nEnded), undo: { name: person.display, operator: !to, n8nEnded } })
     })
   }
 
@@ -193,7 +202,7 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
 
   function onUndo(person: PersonOut, undo: NonNullable<PeopleNotice['undo']>) {
     change(person, 'undo', undefined, (done) => setOperator.mutate({ personId: person.id, operator: undo.operator }, done), () => {
-      tell({ personId: person.id, words: undoneWords(undo.name, undo.operator), undo: null })
+      tell({ personId: person.id, words: undoneWords(undo.name, undo.operator, undo.n8nEnded), undo: null })
       focus(operatorBoxId(person.id))
     })
   }
@@ -240,7 +249,7 @@ export function PeoplePanel({ people, confirmations, me }: PanelProps) {
         <span>{notice.words}</span>
         {undo && person && admin ? (
           <Button loading={busy?.act === 'undo'} onClick={() => onUndo(person, undo)}>
-            Undo
+            {undoLabel(undo)}
           </Button>
         ) : null}
       </div>
@@ -373,7 +382,7 @@ export function PersonRow({ person, me, admin, confirmations, names, busy, chang
               checked={tickedNow(busy, 'operator', person.operator, waiting.operator)}
               disabled={waiting.operator !== null}
               aria-describedby={describedBy}
-              onChange={(event) => onOperator(event.target.checked)}
+              onChange={(event) => (event.target.checked || own || !person.n8n_access ? onOperator(event.target.checked) : onAsk('operator'))}
             />
             Operator<span className="visually-hidden"> for {person.display}</span>
           </label>
@@ -413,7 +422,7 @@ export function PersonRow({ person, me, admin, confirmations, names, busy, chang
             keep="Keep it"
             busy={changeInFlight}
             onKeep={() => onKeep(asking)}
-            onYes={() => (asking === 'n8n' ? onN8nAccess(false) : onRole(asking, false))}
+            onYes={() => (asking === 'n8n' ? onN8nAccess(false) : asking === 'operator' ? onOperator(false) : onRole(asking, false))}
           />
         </div>
       ) : null}
@@ -521,6 +530,7 @@ function AddPerson({ onAdded }: { onAdded: (person: PersonOut, asked: readonly R
     event.preventDefault()
     const problems: Partial<Record<AddField, string>> = {}
     if (!email.trim()) problems.email = 'Type the person’s work email.'
+    else if (!emailLooksRight(email.trim())) problems.email = BAD_EMAIL_WORDS
     if (!display.trim()) problems.display = 'Type the person’s name.'
     if (!operator && !approver && !adminRole) problems.roles = 'Choose at least one role.'
     if (Object.keys(problems).length > 0) {
@@ -572,8 +582,11 @@ function AddPerson({ onAdded }: { onAdded: (person: PersonOut, asked: readonly R
             value={email}
             onChange={(event) => setEmail(event.target.value)}
             aria-invalid={errors.email ? true : undefined}
-            aria-describedby={describe('email')}
+            aria-describedby={['add-email-help', describe('email')].filter(Boolean).join(' ')}
           />
+          <span className={styles['help']} id="add-email-help">
+            {EMAIL_EXAMPLE_WORDS}
+          </span>
           <FieldError id={addErrorId('email')} words={errors.email} />
         </div>
         <div className={styles['field']}>

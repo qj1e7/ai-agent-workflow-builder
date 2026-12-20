@@ -338,6 +338,9 @@ class Put:
     tested: Tested
     asks: Moves | None = None
     """It passed, and nothing was saved, as nobody has said yes to this move."""
+    kept: bool = True
+    """False when nothing could test the key and nobody said to keep it untested, so nothing
+    changed."""
 
 
 @dataclass(frozen=True)
@@ -576,9 +579,12 @@ class PlatformKeys:
         await self._refresh_sign_ins()
         return removed
 
-    async def put(self, putting: Putting, may_move: MayMove | None = None) -> Put:
+    async def put(
+        self, putting: Putting, may_move: MayMove | None = None, keep_untested: bool = True
+    ) -> Put:
         """An Operator's key for a system, tried first under a key of its own, which is deleted
-        after. Only a key that passes, or one nothing can test, takes the system's place: the old
+        after. Only a key that passes, or one nothing can test when `keep_untested` says so,
+        takes the system's place: the old
         key is deleted and the new one made with the system's fixed id, so every workflow that
         names it keeps working. One that fails changes nothing, and so does one that moves the
         system to another place or account when `may_move` says no."""
@@ -586,12 +592,17 @@ class PlatformKeys:
             return Put(TryLater(CANT_TEST_NOW))
         try:
             async with self._holding() as held:
-                return await self._put(held, self._vault, putting, may_move)
+                return await self._put(held, self._vault, putting, may_move, keep_untested)
         except LockLost:
             return Put(TryLater(NOTHING_CHANGED))
 
     async def _put(
-        self, held: _Held, vault: Vault, putting: Putting, may_move: MayMove | None
+        self,
+        held: _Held,
+        vault: Vault,
+        putting: Putting,
+        may_move: MayMove | None,
+        keep_untested: bool = True,
     ) -> Put:
         home = await self._home()
         if home is None:
@@ -599,6 +610,8 @@ class PlatformKeys:
         tried = await self._try(held, putting, home)
         if isinstance(tried, NotPassed | TryLater):
             return Put(tried)
+        if isinstance(tried, NoTest) and not keep_untested:
+            return Put(tried, kept=False)
         if isinstance(tried, Passed) and (whose := tried.account) is not None:
             putting = replace(putting, account=whose.id, account_name=whose.name)
         async with self._db.connection("orchestration") as conn:

@@ -21695,6 +21695,12 @@
             "title": "Fields",
             "type": "object"
           },
+          "keep_untested": {
+            "default": false,
+            "description": "Keep the key as Not tested when nothing can test it. Without it, such a key is not saved and the call answers 409, so the Admin is asked first.",
+            "title": "Keep Untested",
+            "type": "boolean"
+          },
           "yes": {
             "anyOf": [
               {
@@ -35067,7 +35073,7 @@
     },
     "/api/v1/settings/systems/{system}": {
       "put": {
-        "description": "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for a system n8n can't test well enough, by the platform with calls that only read. Nothing changes unless the test passes, or nothing can test it. An address of the platform's own is refused before anything is asked. When live workflows would pause, it names them first and saves nothing until the same call comes with that yes. Any Operator may, with no approval.",
+        "description": "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for a system n8n can't test well enough, by the platform with calls that only read. Nothing changes unless the test passes, or nothing can test it and the call says keep_untested. An address of the platform's own is refused before anything is asked. When live workflows would pause, it names them first and saves nothing until the same call comes with that yes. Any Operator may, with no approval.",
         "operationId": "put_system_api_v1_settings_systems__system__put",
         "parameters": [
           {
@@ -35130,6 +35136,16 @@
               }
             },
             "description": "No such system"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "This system can\u2019t be tested, so the key is not saved yet. Save the key anyway? It shows as Not tested."
           },
           "422": {
             "content": {

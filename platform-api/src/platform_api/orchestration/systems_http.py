@@ -30,6 +30,7 @@ from platform_api.orchestration.system_catalogue import (
     ways_of,
 )
 from platform_api.orchestration.system_keys import (
+    UNTESTED,
     ApprovedChanges,
     AsksAboutRemoving,
     CantKeep,
@@ -39,6 +40,7 @@ from platform_api.orchestration.system_keys import (
     Saved,
     SystemKeys,
     SystemRow,
+    Untested,
 )
 from platform_api.request_cause import not_set_up
 from platform_api.shared import UserId, may_change_settings
@@ -230,6 +232,11 @@ class SystemIn(WireIn):
         max_length=100,
         description="What the last save gave back with its question, sent when the Admin agrees. "
         "It answers no other question.",
+    )
+    keep_untested: bool = Field(
+        default=False,
+        description="Keep the key as Not tested when nothing can test it. Without it, such a key "
+        "is not saved and the call answers 409, so the Admin is asked first.",
     )
 
 
@@ -498,14 +505,15 @@ async def get_system_form(
     description=(
         "Adds or renews a system's key. It is tested first, by n8n under a key of its own or, for "
         "a system n8n can't test well enough, by the platform with calls that only read. Nothing "
-        "changes unless the test passes, or nothing can test it. An address of the platform's own "
-        "is refused before anything is asked. When live workflows would pause, it names them first "
-        "and saves nothing until the same call comes with that yes. Any Operator may, with no "
-        "approval."
+        "changes unless the test passes, or nothing can test it and the call says keep_untested. "
+        "An address of the platform's own is refused before anything is asked. When live "
+        "workflows would pause, it names them first and saves nothing until the same call comes "
+        "with that yes. Any Operator may, with no approval."
     ),
     responses={
         **SETTINGS_EDITORS_ONLY,
         404: error_response(NO_SUCH_SYSTEM),
+        409: error_response(UNTESTED),
         422: error_response("What was filled in, or the test, says the key won't work"),
         503: error_response(
             "It couldn't be tested now, the answer didn't say if the key works, or the key can't "
@@ -516,11 +524,13 @@ async def get_system_form(
 async def put_system(
     system: str, body: SystemIn, principal: SettingsEditor, keys: CurrentSystemKeys
 ) -> SavedOut:
-    match await keys.save(system, body.fields, principal, body.yes):
+    match await keys.save(system, body.fields, principal, body.yes, body.keep_untested):
         case None:
             raise HTTPException(status_code=404, detail=NO_SUCH_SYSTEM)
         case NotAnAdmin(words):
             raise HTTPException(status_code=403, detail=words)
+        case Untested(words):
+            raise HTTPException(status_code=409, detail=words)
         case Refused(words) | NotPassed(words):
             raise HTTPException(status_code=422, detail=words)
         case TryLater(words) | CantRead(words) | CantKeep(words):

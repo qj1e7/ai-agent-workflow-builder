@@ -184,7 +184,16 @@ export function rolesWords(person: Pick<PersonOut, 'operator' | 'approver' | 'ad
 }
 
 /** A role that ends only after a question: an Approver's or an Admin's, and n8n access. Ending someone's Operator role has Undo instead. */
-export type Removal = 'approver' | 'admin' | 'n8n'
+export const EMAIL_EXAMPLE_WORDS = 'For example, dave@company.com.'
+export const BAD_EMAIL_WORDS = 'That doesn’t look like an email address. Type it as name@company.com.'
+
+/** The platform's own rule for a work email, checked before it is sent, so a typo is named even when the platform is down (F27). */
+export function emailLooksRight(email: string): boolean {
+  const [local = '', domain = '', ...more] = email.split('@')
+  return more.length === 0 && local !== '' && domain.includes('.') && !domain.startsWith('.') && !domain.endsWith('.') && !email.includes(' ') && email.length <= 254
+}
+
+export type Removal = 'operator' | 'approver' | 'admin' | 'n8n'
 
 /**
  * The question before a role or n8n access ends. Ending someone else's role happens at once, and ending your own waits for
@@ -195,6 +204,15 @@ export function removalQuestion(person: Pick<PersonOut, 'display' | 'n8n_account
   if (removal === 'n8n') {
     const account = person.n8n_account === 'none' ? '' : ' Their n8n account ends too.'
     return { groupName: `End ${name}’s n8n access`, question: `End ${name}’s n8n access?${account}`, yes: 'Yes, end n8n access' }
+  }
+  if (removal === 'operator' && !own) {
+    // Ending the Operator role also ends n8n access, as only Operators may have it. Undo gives back the role only (F14).
+    const account = person.n8n_account === 'none' ? '' : ' Their n8n account ends too.'
+    return {
+      groupName: `Remove ${name} as an Operator`,
+      question: `Remove ${name} as an Operator? Their n8n access ends too.${account} Undo gives back the Operator role only, not n8n access.`,
+      yes: 'Yes, remove Operator and n8n access',
+    }
   }
   const role = ROLE_NAMES[removal]
   if (own) {
@@ -316,7 +334,7 @@ export function modelNeedsYou(view: ModelSettingsView | undefined, me: Me | unde
 export interface PeopleNotice {
   readonly personId: string
   readonly words: string
-  readonly undo: { readonly name: string; readonly operator: boolean } | null
+  readonly undo: { readonly name: string; readonly operator: boolean; readonly n8nEnded?: boolean } | null
 }
 
 export interface PeopleProblem {
@@ -411,16 +429,23 @@ export function fieldOfProblem(reason: ProblemReason, step: 'key' | 'pick', othe
   return 'form'
 }
 
-export function operatorChangeWords(name: string, operator: boolean): string {
-  return operator ? `${name} is now an Operator.` : `${name} is no longer an Operator.`
+export function operatorChangeWords(name: string, operator: boolean, n8nEnded = false): string {
+  if (operator) return `${name} is now an Operator.`
+  return n8nEnded ? `${name} is no longer an Operator. Their n8n access ended too.` : `${name} is no longer an Operator.`
+}
+
+/** The undo after an Operator role ends. It gives back the role only, so when n8n access ended too it says so (F14). */
+export function undoLabel(undo: NonNullable<PeopleNotice['undo']>): string {
+  return undo.operator && undo.n8nEnded ? 'Restore Operator role only' : 'Undo'
 }
 
 export function n8nAccessWords(name: string, on: boolean): string {
   return on ? `${name} has n8n access.` : `${name}’s n8n access ended.`
 }
 
-export function undoneWords(name: string, operator: boolean): string {
-  return operator ? `Undone. ${name} is an Operator again.` : `Undone. ${name} is no longer an Operator.`
+export function undoneWords(name: string, operator: boolean, n8nEnded = false): string {
+  if (!operator) return `Undone. ${name} is no longer an Operator.`
+  return n8nEnded ? `${name} is an Operator again. Their n8n access is still off. Tick n8n access to give it back.` : `Undone. ${name} is an Operator again.`
 }
 
 /** What the page says once a role change is asked for and waits for a second Admin. `own` when it is the viewer's own role. */

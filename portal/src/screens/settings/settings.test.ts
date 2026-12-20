@@ -40,6 +40,10 @@ import {
   pendingRoleWords,
   personStatusWords,
   removalQuestion,
+  operatorChangeWords,
+  undoLabel,
+  undoneWords,
+  emailLooksRight,
   rolesWords,
   saidAfterListChange,
   saidAfterRefusal,
@@ -207,6 +211,30 @@ describe('a waiting role change', () => {
   it('asks before a role ends, and says when it waits for a second Admin', () => {
     expect(removalQuestion(DAVE, 'admin').question).toBe('Remove Dave as an Admin? It ends now. Making them an Admin again needs a second Admin.')
     expect(removalQuestion(DAVE, 'approver', true).question).toBe('Ask to give up your Approver role? A second Admin has to confirm it.')
+  })
+})
+
+describe('ending an Operator role that holds n8n access (F14)', () => {
+  it('names both effects before the yes, and that undo gives back the role only', () => {
+    const asked = removalQuestion({ display: 'Dave', n8n_account: 'ready' }, 'operator')
+    expect(asked.question).toBe('Remove Dave as an Operator? Their n8n access ends too. Their n8n account ends too. Undo gives back the Operator role only, not n8n access.')
+    expect(asked.yes).toBe('Yes, remove Operator and n8n access')
+    expect(removalQuestion({ display: 'Dave', n8n_account: 'none' }, 'operator').question).not.toContain('account ends')
+  })
+
+  it('says n8n access ended, labels the reversal for the role only, and says how to give access back', () => {
+    expect(operatorChangeWords('Dave', false, true)).toBe('Dave is no longer an Operator. Their n8n access ended too.')
+    expect(undoLabel({ name: 'Dave', operator: true, n8nEnded: true })).toBe('Restore Operator role only')
+    expect(undoLabel({ name: 'Dave', operator: true, n8nEnded: false })).toBe('Undo')
+    expect(undoneWords('Dave', true, true)).toBe('Dave is an Operator again. Their n8n access is still off. Tick n8n access to give it back.')
+    expect(undoneWords('Dave', true)).toBe('Undone. Dave is an Operator again.')
+  })
+})
+
+describe('a work email checked before it is sent (F27)', () => {
+  it('names a malformed address the way the platform would refuse it', () => {
+    for (const bad of ['invalid-format', 'dave@', '@company.com', 'dave@company', 'dave@.company.com', 'dave@company.com.', 'da ve@company.com', 'a@b@c.com']) expect(emailLooksRight(bad), bad).toBe(false)
+    expect(emailLooksRight('dave@company.com')).toBe(true)
   })
 })
 

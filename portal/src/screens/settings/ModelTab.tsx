@@ -25,7 +25,7 @@ import {
 import { FieldError, History, useFocusOnNextRender, useSettingsWords } from './SettingsParts'
 import { connectionWords, type ConnectionWords } from './systems'
 import styles from './Settings.module.css'
-import { Pill } from '../../ui/Pill'
+import { Pill, type PillTone } from '../../ui/Pill'
 
 const MODEL_IDS = {
   now: 'model-now',
@@ -79,6 +79,44 @@ export function modelTrouble(connection: ConnectionOut | undefined, now: Date): 
   return connectionWords(connection, now)
 }
 
+export const MODEL_CHECKING_WORDS = 'Checking whether it works now.'
+export const MODEL_UNCHECKED_WORDS = 'Can’t check whether it works right now. The saved model stays as it is.'
+
+export interface ModelHealth {
+  readonly label: string
+  readonly tone: PillTone
+  /** What is known about it now, or null when nothing more is known than that it is saved. */
+  readonly text: string | null
+  /** When the platform last checked it, in words. */
+  readonly checked: string | null
+  /** True when the model's real calls fail, so the test it passed when saved is no claim that it works now. */
+  readonly failing: boolean
+  readonly retry: boolean
+}
+
+const TONE: Readonly<Record<ConnectionWords['health'], PillTone>> = { ok: 'ok', warn: 'wait', off: 'off' }
+
+/**
+ * Saved is not the same as working. Only the platform's health check says the saved model works, and when it last looked.
+ * While that check is unknown, the label says Saved and the screen says why it can't say more (F21).
+ */
+export function modelHealth(connection: ConnectionOut | undefined, status: 'pending' | 'error' | 'success', now: Date): ModelHealth {
+  if (connection) {
+    const words = connectionWords(connection, now)
+    const failing = modelTrouble(connection, now) !== null
+    return { label: words.label, tone: TONE[words.health], text: connection.state === 'working' ? null : words.text, checked: words.checked, failing, retry: false }
+  }
+  if (status === 'error') return { label: 'Saved', tone: 'off', text: MODEL_UNCHECKED_WORDS, checked: null, failing: false, retry: true }
+  return { label: 'Saved', tone: 'off', text: status === 'pending' ? MODEL_CHECKING_WORDS : null, checked: null, failing: false, retry: false }
+}
+
+/** A typed key belongs to one destination: a known provider, or the address typed. When it changes, the key is cleared (F12). */
+export function keyDestination(provider: ProviderChoice, address: string): string {
+  return provider === OTHER_ADDRESS ? `address:${address.trim()}` : `provider:${provider}`
+}
+
+export const KEY_CLEARED_WORDS = 'You changed where the key goes, so the key you typed was cleared. Paste the key for this one.'
+
 export function ModelTab({ now = new Date() }: { now?: Date }) {
   const settings = useModelSettings()
   const words = useSettingsWords()
@@ -107,7 +145,12 @@ export function ModelTab({ now = new Date() }: { now?: Date }) {
 type Verdict = 'confirm' | 'decline'
 
 function ModelPanel({ view, now }: { view: ModelSettingsView; now: Date }) {
-  const trouble = modelTrouble(useConnections().data?.connections.find((connection) => connection.id === 'model'), now)
+  const connections = useConnections()
+  const health = modelHealth(
+    connections.data?.connections.find((connection) => connection.id === 'model'),
+    connections.isError ? 'error' : connections.isPending ? 'pending' : 'success',
+    now,
+  )
   const [said, setSaid] = useState<string | null>(null)
   const [announced, setAnnounced] = useState('')
   const [pressed, setPressed] = useState<Verdict | null>(null)
@@ -156,7 +199,7 @@ function ModelPanel({ view, now }: { view: ModelSettingsView; now: Date }) {
       <p className="visually-hidden" role="status">
         {announced}
       </p>
-      <CurrentModel active={view.active} trouble={trouble} said={said} />
+      <CurrentModel active={view.active} health={health} said={said} onRetry={() => void connections.refetch()} />
       {view.pending ? (
         <WaitingAddress
           pending={view.pending}
@@ -172,18 +215,26 @@ function ModelPanel({ view, now }: { view: ModelSettingsView; now: Date }) {
   )
 }
 
-function CurrentModel({ active, trouble, said }: { active: ModelOut | null; trouble: ConnectionWords | null; said: string | null }) {
+function CurrentModel({ active, health, said, onRetry }: { active: ModelOut | null; health: ModelHealth; said: string | null; onRetry: () => void }) {
   return (
     <div id={MODEL_IDS.now} tabIndex={-1} className={styles['now']}>
       {active ? (
         <>
-          <Pill tone={trouble ? 'wait' : 'ok'}>{trouble ? trouble.label : 'Connected'}</Pill>
+          <Pill tone={health.tone}>{health.label}</Pill>
           <div>
             <b>
               {active.provider} · {active.model}
             </b>
-            {trouble ? <span>{trouble.text}</span> : null}
-            <span className={styles['small']}>{activeModelWords(active, trouble !== null)}</span>
+            {health.text ? <span>{health.text}</span> : null}
+            <span className={styles['small']}>
+              {activeModelWords(active, health.failing)}
+              {health.checked ? ` ${health.checked}.` : ''}
+            </span>
+            {health.retry ? (
+              <span className={styles['buttons']}>
+                <Button onClick={onRetry}>Try again</Button>
+              </span>
+            ) : null}
           </div>
         </>
       ) : (
@@ -253,14 +304,28 @@ function ModelForm({ view, onSaved, announce }: FormProps) {
   const [found, setFound] = useState<Connected | null>(null)
   const [model, setModel] = useState('')
   const [errors, setErrors] = useState<Errors>({})
+  const [keyCleared, setKeyCleared] = useState(false)
   const keyInput = useRef<HTMLInputElement>(null)
   const keyToSave = useRef('')
+  const destination = useRef(keyDestination(provider, address))
 
   const known = view.providers.find((entry) => entry.id === provider)
   const url = known ? known.base_url : address.trim()
   const keepsKey = savedKeyFits(view.active, url)
   const providerName = known?.name ?? hostOf(address) ?? 'the address'
   const heading = view.active ? 'Change the model or key' : 'Connect a model'
+
+  /** A key typed for one provider or address is never sent to another, so moving clears it, hides it again and says so. */
+  function moveKeyTo(nextProvider: ProviderChoice, nextAddress: string) {
+    destination.current = keyDestination(nextProvider, nextAddress)
+    const typed = (keyInput.current?.value ?? '') !== ''
+    if (keyInput.current) keyInput.current.value = ''
+    setShowKey(false)
+    if (typed) setKeyCleared(true)
+    setErrors({})
+    setProvider(nextProvider)
+    setAddress(nextAddress)
+  }
 
   function fail(next: Errors) {
     setErrors(next)
@@ -283,10 +348,12 @@ function ModelForm({ view, onSaved, announce }: FormProps) {
     }
     const where = known ? { provider_id: known.id } : { base_url: address.trim() }
     const body: ConnectIn = key ? { ...where, api_key: key, use_saved_key: false } : { ...where, use_saved_key: true }
+    const sentTo = destination.current
     latch.run((settled) => {
       setErrors({})
       connect.mutate(body, {
         onSuccess: (result) => {
+          if (destination.current !== sentTo) return
           if (result.status === 'problem') {
             fail({ [fieldOfProblem(result.reason, 'key', !known)]: result.message })
             return
@@ -398,9 +465,10 @@ function ModelForm({ view, onSaved, announce }: FormProps) {
             id={MODEL_IDS.provider}
             className={styles['select']}
             value={provider}
+            disabled={connect.isPending}
             onChange={(event) => {
-              setProvider(event.target.value as ProviderChoice)
-              setErrors({})
+              const next = event.target.value as ProviderChoice
+              moveKeyTo(next, address)
             }}
           >
             {view.providers.map((entry) => (
@@ -424,7 +492,11 @@ function ModelForm({ view, onSaved, announce }: FormProps) {
               maxLength={2048}
               placeholder="https://"
               value={address}
-              onChange={(event) => setAddress(event.target.value)}
+              disabled={connect.isPending}
+              onChange={(event) => {
+                const next = event.target.value
+                moveKeyTo(provider, next)
+              }}
               aria-invalid={errors.address ? true : undefined}
               aria-describedby={describedBy('model-address-help', errors.address && ERROR_IDS.address)}
             />
@@ -450,6 +522,7 @@ function ModelForm({ view, onSaved, announce }: FormProps) {
               placeholder={view.active ? `Paste a new key to replace the one ending ${keyHint(view.active.key_hint)}` : 'Paste the key from your provider'}
               aria-invalid={errors.key ? true : undefined}
               aria-describedby={describedBy('model-key-help', errors.key && ERROR_IDS.key)}
+              onChange={() => setKeyCleared(false)}
             />
             <Button aria-controls={MODEL_IDS.key} onClick={() => setShowKey((shown) => !shown)}>
               {showKey ? 'Hide' : 'Show'}
@@ -460,6 +533,11 @@ function ModelForm({ view, onSaved, announce }: FormProps) {
             Kept encrypted. After saving, nobody can read it back, and only its last 2 characters show.
             {keepsKey && view.active ? ` Leave it empty to keep the key ending ${keyHint(view.active.key_hint)}.` : ''}
           </span>
+          {keyCleared ? (
+            <span className={styles['help']} role="status">
+              {KEY_CLEARED_WORDS}
+            </span>
+          ) : null}
           <FieldError id={ERROR_IDS.key} words={errors.key} />
         </div>
       </div>

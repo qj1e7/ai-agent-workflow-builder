@@ -4,5 +4,6 @@
     "email": "ops@codesparks.example",
     "apiToken": "\u2026"
   },
-  "yes": null
+  "yes": null,
+  "keep_untested": false
 }

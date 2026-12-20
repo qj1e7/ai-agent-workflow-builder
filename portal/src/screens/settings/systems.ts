@@ -167,7 +167,13 @@ export const CHECK_READS_WORDS =
 export const VAULT_WORDS =
   "It goes straight to the platform’s vault. Nobody sees it again, not even you.";
 export const STOP_ANYTIME_WORDS =
-  "You can stop at any step. Nothing changes until the test passes.";
+  "You can stop at any step. Nothing is saved until you press Test and save.";
+/** Testing a key also saves it, so the button and this line say so before the click (F13). */
+export const TEST_SAVES_WORDS =
+  "Test and save tests the key, then saves it. A key that fails its test is not saved. If n8n has no test for this system, you are asked before the key is saved.";
+/** Asked when nothing can test a key, before the platform keeps it (F13). */
+export const UNTESTED_ASK_WORDS =
+  "This system can’t be tested. Save the key anyway? It shows as Not tested.";
 export const PICK_WORDS =
   "Pick the one you want workflows to use. n8n tells us what it needs.";
 export const NOTHING_YET = "Nothing yet";

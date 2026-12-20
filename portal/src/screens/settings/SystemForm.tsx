@@ -3,7 +3,9 @@ import { useSaveSystem, useSystemForm } from '../../api/capabilityQueries'
 import { useErrorWords } from '../../api/context'
 import { useLatch } from '../../api/latch'
 import type { FieldOut, MoveOut, SystemFormOut, SystemId, SystemOut, SystemSavedOut } from '../../api/types'
+import { ApiError } from '../../api/client'
 import { Button } from '../../ui/Button'
+import { ConfirmLine } from '../../ui/ConfirmLine'
 import { AsksFirst, UsedBy } from './AsksFirst'
 import { AlertMark, CheckMark } from './marks'
 import { SigningIn } from './SigningIn'
@@ -20,6 +22,8 @@ import {
   shownFields,
   startOf,
   STOP_ANYTIME_WORDS,
+  TEST_SAVES_WORDS,
+  UNTESTED_ASK_WORDS,
   waysOf,
   whereWords,
   wherePointed,
@@ -29,7 +33,7 @@ import {
 import styles from './Settings.module.css'
 import own from './SystemForm.module.css'
 
-export type FormPhase = 'edit' | 'testing' | 'asks' | 'pass'
+export type FormPhase = 'edit' | 'testing' | 'asks' | 'untested' | 'pass'
 type Asked = Pick<SystemSavedOut, 'moves' | 'yes'>
 
 export interface SavedSystem {
@@ -113,6 +117,8 @@ export function SystemFormView({ form, values, phase, problem, checked, found = 
       <span className={own['running']}>{askingWords(name)}</span>
     ) : phase === 'asks' && moves ? (
       <AsksFirst systemName={name} moves={moves} busy={false} onKeep={() => onKeep?.()} onYes={() => onYes?.()} />
+    ) : phase === 'untested' ? (
+      <ConfirmLine groupName={`Save ${name}’s key untested?`} question={<b>{UNTESTED_ASK_WORDS}</b>} keep="Cancel" yes="Save anyway" onKeep={() => onKeep?.()} onYes={() => onYes?.()} />
     ) : phase === 'pass' ? (
       <>
         <span className={own['ok']}>
@@ -147,8 +153,9 @@ export function SystemFormView({ form, values, phase, problem, checked, found = 
         ) : (
           <div className={styles['buttons']}>
             <Button small variant="primary" onClick={onTest}>
-              Test connection
+              Test and save
             </Button>
+            <span className={styles['small']}>{TEST_SAVES_WORDS}</span>
           </div>
         )}
       </>
@@ -196,7 +203,7 @@ export function SystemFormView({ form, values, phase, problem, checked, found = 
             {back}
           </Step>
         )}
-        <Step n={hasWays ? 3 : 2} label={signingIn ? 'Sign in' : 'Test connection'} done={phase === 'pass'} live>
+        <Step n={hasWays ? 3 : 2} label={signingIn ? 'Sign in' : 'Test and save'} done={phase === 'pass'} live>
           {signingIn && phase !== 'pass' ? (
             <SigningIn key={String(values[form.fields[0]?.name ?? ''])} way={signingIn} systemName={name} address={String(values[form.fields[0]?.name ?? ''])} onSaved={(system) => onSignedIn?.(system)} />
           ) : (
@@ -206,7 +213,7 @@ export function SystemFormView({ form, values, phase, problem, checked, found = 
       </ol>
       <div className={own['foot']}>
         <span>{STOP_ANYTIME_WORDS}</span>
-        {phase === 'pass' ? null : (
+        {phase === 'pass' || phase === 'untested' ? null : (
           <Button small onClick={onCancel}>
             Cancel
           </Button>
@@ -238,12 +245,14 @@ function Loaded({ form, onDone, onCancel, onBack }: LoadedProps) {
     top.current?.querySelector<HTMLElement>('input, select')?.focus()
   }, [])
 
-  const test = (yes: string | null = null) => {
+  const lastYes = useRef<string | null>(null)
+  const test = (yes: string | null = null, keepUntested = false) => {
     const asked = askedFields(form, values)
+    lastYes.current = yes
     setProblem(null)
     setPhase('testing')
     latch.run((settled) =>
-      save.mutate({ fields: payloadOf(asked, values), yes }, {
+      save.mutate({ fields: payloadOf(asked, values), yes, keep_untested: keepUntested }, {
         onSuccess: ({ system, test, ...asksFirst }) => {
           if (system === null || test === null) {
             setAsks(asksFirst)
@@ -260,6 +269,11 @@ function Loaded({ form, onDone, onCancel, onBack }: LoadedProps) {
           setPhase('pass')
         },
         onError: (error) => {
+          // Nothing could test the key, and nothing was saved: ask before keeping it untested (F13).
+          if (error instanceof ApiError && error.status === 409 && !keepUntested) {
+            setPhase('untested')
+            return
+          }
           setProblem(saveFailWords(error, words))
           setPhase('edit')
         },
@@ -279,7 +293,7 @@ function Loaded({ form, onDone, onCancel, onBack }: LoadedProps) {
       onChange={(name, value) => setValues((held) => ({ ...held, [name]: value }))}
       moves={asks.moves}
       onKeep={() => setPhase('edit')}
-      onYes={() => test(asks.yes)}
+      onYes={() => (phase === 'untested' ? test(lastYes.current, true) : test(asks.yes))}
       onTest={() => test()}
       onDone={() => {
         if (saved) onDone(saved)

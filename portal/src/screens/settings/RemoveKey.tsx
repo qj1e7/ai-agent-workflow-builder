@@ -38,7 +38,7 @@ export function RemoveAsk({ systemName, asks, busy, onKeep, onYes }: AskProps) {
         </p>
       ))}
       <div className={styles['buttons']}>
-        <Button small onClick={onKeep}>
+        <Button small disabled={busy} onClick={onKeep}>
           Keep the key
         </Button>
         <Button small variant="danger-outline" loading={busy} onClick={onYes}>
