@@ -1,5 +1,5 @@
 ---
-status: accepted
+status: accepted, amended by the team lead on 20 Dec 2026
 ---
 
 # One decision card says the same lines in the app, the Teams channel and the practice drawer
@@ -9,6 +9,13 @@ status: accepted
 An Approver reads one card about a request, and it says the same lines wherever they read it. Platform-api writes those lines once. The app, the Teams channel and the app's practice Teams drawer draw them. Nobody gets a new place to decide, and no approval rule changes.
 
 This is step 5 of the approval lane (#515). It amends ADR 0036, which says what the Teams card holds. Reminders are in ADR 0076.
+
+> Amended by the team lead on 20 Dec 2026, who asked for a nicer Teams card and chose this design:
+>
+> - In Teams and the practice drawer, text we didn't write shows as plain words, with markdown's marks gone and each web address left out, as ADR 0036 now says. Only the app's own page shows the text as typed, with each address whole.
+> - A Teams card opens on a header: the app's name and the kind of card on the left, and where it stands on the right, in a small label in the colour of that state. The large title follows, then where it stands or until when.
+> - The card shows the rows that decide it, in their order, in one soft panel: who asked, what it reads and changes (ADR 0061, section 3), the risk, and what a run couldn't check. Its last line names the other rows ("Also on the request page: When, Systems, What changed, Records and Who decides."), which the request page shows. Nothing is said only on the card. `teams.on_the_card` decides which rows show, and a test checks the lines and their order.
+> - The stop card, the Tell notice and the team request card open on the same header, and the stop card and the Tell notice put their facts in the same panel.
 
 ## Context
 

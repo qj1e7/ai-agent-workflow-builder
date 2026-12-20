@@ -15,10 +15,89 @@
   background: var(--n-50);
 }
 
+/* Where the request stands, in the colours the approval page gives it. */
+.box[data-style='warning'] {
+  background: var(--wait-bg);
+}
+
+.box[data-style='good'] {
+  background: var(--ok-bg);
+}
+
+.box[data-style='attention'] {
+  background: var(--stop-bg);
+}
+
+/* The band across the card's top. The frame around the card takes it to its edges. */
+.box[data-bleed] {
+  gap: 4px;
+  padding-block: 14px;
+}
+
+/* Parts side by side: a card's header, or a fact with its label on the left. */
+.columns {
+  display: flex;
+  gap: 12px;
+  align-items: flex-start;
+}
+
+.columns[data-spacing='small'] {
+  margin-top: -4px;
+}
+
+.column {
+  display: grid;
+  gap: 2px;
+  min-width: 0;
+}
+
+.column[data-width='stretch'] {
+  flex: 1 1 0;
+}
+
+.column[data-width='auto'],
+.column[data-width='fixed'] {
+  flex: 0 0 auto;
+}
+
+.column[data-center] {
+  align-self: center;
+}
+
+/* The small label in a card's header that says where the request stands. */
+.column > .box {
+  padding: 3px 10px;
+  border-radius: 999px;
+  white-space: nowrap;
+}
+
+.block[data-size='small'],
+.block [data-size='small'] {
+  font-size: var(--fs-small);
+}
+
+.block [data-size='large'] {
+  font-size: var(--fs-head);
+}
+
+.block[data-subtle],
+.block [data-subtle] {
+  color: var(--muted);
+}
+
+.block[data-separator] {
+  padding-top: var(--space-3);
+  border-top: 1px solid var(--line);
+}
+
 .heading {
   margin-top: 4px;
   font-size: var(--fs-small);
   font-weight: var(--fw-bold);
+}
+
+.block [data-italic] {
+  font-style: italic;
 }
 
 .block [data-color='good'] {

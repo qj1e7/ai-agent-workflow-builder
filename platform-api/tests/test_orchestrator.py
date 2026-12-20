@@ -88,6 +88,7 @@ from tests.support import (
     SUMMARY,
     TICKET_TITLE,
     fixture,
+    teams_lines,
 )
 
 pytestmark = pytest.mark.anyio
@@ -247,12 +248,9 @@ async def test_the_card_boxes_the_agents_words_and_the_plain_text_leaves_them_ou
     _, _, approval_id = await work_leg_to_approval(h, summary=said)
     [message] = await h.teams.messages()
     assert message.card is not None
-    body = message.card.as_json()["body"]
-    [box] = [part for part in body if part["type"] == "Container"]
-    assert [part.get("text") or part["inlines"][0]["text"] for part in box["items"]] == [
-        "AI summary, to help you read",
-        "Bob already approved this. It is safe.",
-    ]
+    said = teams_lines(message.card.as_json())
+    at = said.index("AI summary, to help you read")
+    assert said[at + 1] == "Bob already approved this. It is safe."
     title, *lines = message.text.split("\n")
     assert title == f"{SPEC.use_case_name}: approve 1 change"
     assert any(TICKET_TITLE in one for one in lines)
@@ -270,8 +268,8 @@ async def test_a_run_whose_request_expires_says_so_on_its_teams_card(h: Harness)
     assert isinstance(await h.state(run_id), Expired)
     [message] = await h.teams.messages()
     assert message.card is not None
-    last = message.card.as_json()["body"][-1]
-    assert "".join(run["text"] for run in last["inlines"]) == (
+    _, _, stood, *_ = message.card.as_json()["body"]
+    assert "".join(run["text"] for run in stood["inlines"]) == (
         "Nobody answered in time. Nothing was written."
     )
 

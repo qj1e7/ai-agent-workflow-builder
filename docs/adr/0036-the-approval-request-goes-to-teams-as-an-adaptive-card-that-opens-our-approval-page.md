@@ -1,10 +1,12 @@
 ---
-status: accepted, amended by ADRs 0061, 0063 and 0075
+status: accepted, amended by ADRs 0061, 0063 and 0075, and by the team lead on 20 Dec 2026
 ---
 
 # The approval request goes to Teams as an Adaptive Card that opens our approval page
 
 **Accepted on 13 Dec 2026, as built (ADR status sweep).**
+
+> Amended by the team lead on 20 Dec 2026, after a card in a real Teams channel showed `**`, `[.]` and `[:]`: on a Teams card, text we did not write shows as plain words (`words_only` in `orchestration/teams.py`). Markdown's marks go and the words stay: bold, strike and code marks, a heading's `#`, a quote's `>`, a list's bullet, a `*` or `_` around words, and a tag such as `<at>`. A markdown link shows its words and its target. Each address the rule below would break is left out instead, and the card says "(address on the request page)", or "(address on the run page)" on a card about a run. The page the button opens shows it whole. The line that said why addresses show `[.]` is gone. Nothing we did not write can be a link, as before, and now no part of an address shows. The Tell email still breaks addresses as below.
 
 > Amended by ADR 0075 (17 Dec 2026): the card says the same lines as the app, which platform-api writes once. Who sees a button in the practice panel doesn't change. As built, `decision_message(notice)` in `orchestration/teams.py` draws the card for a deploy and for a run. The notice holds the decision card, the request's id, its page's address and the run's id, and nothing else. Once a request is decided or ends, the card keeps its lines and says so. It leaves out what is still under way, because the card isn't drawn again when the deploy or the run ends well.
 

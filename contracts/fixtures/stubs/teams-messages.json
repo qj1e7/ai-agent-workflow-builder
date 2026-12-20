@@ -14,17 +14,68 @@
         "fallbackText": "An approval request is waiting in AI Workflow Builder.",
         "body": [
           {
+            "type": "ColumnSet",
+            "columns": [
+              {
+                "type": "Column",
+                "width": "stretch",
+                "verticalContentAlignment": "center",
+                "items": [
+                  {
+                    "type": "TextBlock",
+                    "text": "AI Workflow Builder",
+                    "wrap": true,
+                    "weight": "bolder",
+                    "size": "small"
+                  },
+                  {
+                    "type": "TextBlock",
+                    "text": "Approval request",
+                    "wrap": true,
+                    "size": "small",
+                    "isSubtle": true,
+                    "spacing": "none"
+                  }
+                ]
+              },
+              {
+                "type": "Column",
+                "width": "auto",
+                "verticalContentAlignment": "center",
+                "items": [
+                  {
+                    "type": "Container",
+                    "style": "warning",
+                    "roundedCorners": true,
+                    "items": [
+                      {
+                        "type": "TextBlock",
+                        "text": "Waiting for approval",
+                        "wrap": true,
+                        "weight": "bolder",
+                        "size": "small"
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
             "type": "RichTextBlock",
+            "spacing": "medium",
             "inlines": [
               {
                 "type": "TextRun",
                 "text": "Software watchlist",
-                "weight": "bolder"
+                "weight": "bolder",
+                "size": "large"
               },
               {
                 "type": "TextRun",
                 "text": ": approve 1 change",
-                "weight": "bolder"
+                "weight": "bolder",
+                "size": "large"
               }
             ]
           },
@@ -34,152 +85,155 @@
             "inlines": [
               {
                 "type": "TextRun",
-                "text": "Waiting for approval",
-                "weight": "bolder"
-              }
-            ]
-          },
-          {
-            "type": "TextBlock",
-            "text": "Asked by",
-            "wrap": true,
-            "weight": "bolder"
-          },
-          {
-            "type": "RichTextBlock",
-            "spacing": "none",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "Alice"
-              },
-              {
-                "type": "TextRun",
-                "text": " started it on Tuesday 3 Nov at 10:14."
-              }
-            ]
-          },
-          {
-            "type": "RichTextBlock",
-            "spacing": "none",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "Alice"
-              },
-              {
-                "type": "TextRun",
-                "text": " set it up."
-              }
-            ]
-          },
-          {
-            "type": "RichTextBlock",
-            "spacing": "none",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "Alice"
-              },
-              {
-                "type": "TextRun",
-                "text": " can\u2019t decide, because it is their own work."
-              }
-            ]
-          },
-          {
-            "type": "TextBlock",
-            "text": "Changes",
-            "wrap": true,
-            "weight": "bolder"
-          },
-          {
-            "type": "RichTextBlock",
-            "spacing": "none",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "Create Jira ticket in MOCK on the practice Jira: Upgrade LangGraph from 1.2.14 to 1.2.16"
-              }
-            ]
-          },
-          {
-            "type": "TextBlock",
-            "text": "Records",
-            "wrap": true,
-            "weight": "bolder"
-          },
-          {
-            "type": "RichTextBlock",
-            "spacing": "none",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "1 record."
-              }
-            ]
-          },
-          {
-            "type": "TextBlock",
-            "text": "Who decides",
-            "wrap": true,
-            "weight": "bolder"
-          },
-          {
-            "type": "RichTextBlock",
-            "spacing": "none",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "Nothing is written until an Approver approves it."
-              }
-            ]
-          },
-          {
-            "type": "RichTextBlock",
-            "spacing": "none",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "Any Approver who is not part of this run."
-              }
-            ]
-          },
-          {
-            "type": "TextBlock",
-            "text": "Until",
-            "wrap": true,
-            "weight": "bolder"
-          },
-          {
-            "type": "RichTextBlock",
-            "spacing": "none",
-            "inlines": [
-              {
-                "type": "TextRun",
-                "text": "Thursday 5 Nov at 10:14. If nobody answers by then, nothing is written."
+                "text": "Until Thursday 5 Nov at 10:14. If nobody answers by then, nothing is written.",
+                "size": "small",
+                "isSubtle": true
               }
             ]
           },
           {
             "type": "Container",
             "style": "emphasis",
+            "roundedCorners": true,
+            "spacing": "medium",
             "items": [
               {
-                "type": "TextBlock",
-                "text": "AI summary, to help you read",
-                "wrap": true,
-                "weight": "bolder"
-              },
-              {
-                "type": "RichTextBlock",
-                "spacing": "none",
-                "inlines": [
+                "type": "ColumnSet",
+                "columns": [
                   {
-                    "type": "TextRun",
-                    "text": "LangGraph has a new release: 1.2.16."
+                    "type": "Column",
+                    "width": "96px",
+                    "items": [
+                      {
+                        "type": "RichTextBlock",
+                        "inlines": [
+                          {
+                            "type": "TextRun",
+                            "text": "Asked by",
+                            "size": "small",
+                            "isSubtle": true
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Column",
+                    "width": "stretch",
+                    "items": [
+                      {
+                        "type": "RichTextBlock",
+                        "inlines": [
+                          {
+                            "type": "TextRun",
+                            "text": "Alice"
+                          },
+                          {
+                            "type": "TextRun",
+                            "text": " started it on Tuesday 3 Nov at 10:14."
+                          }
+                        ]
+                      },
+                      {
+                        "type": "RichTextBlock",
+                        "spacing": "none",
+                        "inlines": [
+                          {
+                            "type": "TextRun",
+                            "text": "Alice"
+                          },
+                          {
+                            "type": "TextRun",
+                            "text": " set it up."
+                          }
+                        ]
+                      },
+                      {
+                        "type": "RichTextBlock",
+                        "spacing": "none",
+                        "inlines": [
+                          {
+                            "type": "TextRun",
+                            "text": "Alice"
+                          },
+                          {
+                            "type": "TextRun",
+                            "text": " can\u2019t decide, because it is their own work."
+                          }
+                        ]
+                      }
+                    ]
                   }
                 ]
+              },
+              {
+                "type": "ColumnSet",
+                "spacing": "small",
+                "columns": [
+                  {
+                    "type": "Column",
+                    "width": "96px",
+                    "items": [
+                      {
+                        "type": "RichTextBlock",
+                        "inlines": [
+                          {
+                            "type": "TextRun",
+                            "text": "Changes",
+                            "size": "small",
+                            "isSubtle": true
+                          }
+                        ]
+                      }
+                    ]
+                  },
+                  {
+                    "type": "Column",
+                    "width": "stretch",
+                    "items": [
+                      {
+                        "type": "RichTextBlock",
+                        "inlines": [
+                          {
+                            "type": "TextRun",
+                            "text": "Create Jira ticket in MOCK on the practice Jira: Upgrade LangGraph from 1.2.14 to 1.2.16"
+                          }
+                        ]
+                      }
+                    ]
+                  }
+                ]
+              }
+            ]
+          },
+          {
+            "type": "TextBlock",
+            "text": "AI summary, to help you read",
+            "wrap": true,
+            "size": "small",
+            "isSubtle": true,
+            "spacing": "medium"
+          },
+          {
+            "type": "RichTextBlock",
+            "spacing": "none",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "LangGraph has a new release: 1.2.16.",
+                "italic": true
+              }
+            ]
+          },
+          {
+            "type": "RichTextBlock",
+            "spacing": "medium",
+            "inlines": [
+              {
+                "type": "TextRun",
+                "text": "Also on the request page: Records and Who decides.",
+                "size": "small",
+                "isSubtle": true
               }
             ]
           }
@@ -188,7 +242,8 @@
           {
             "type": "Action.OpenUrl",
             "title": "Open in AI Workflow Builder",
-            "url": "http://localhost:8080/approvals/apr_01JB8"
+            "url": "http://localhost:8080/approvals/apr_01JB8",
+            "style": "positive"
           }
         ]
       }

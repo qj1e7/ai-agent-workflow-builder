@@ -7,8 +7,10 @@ import styles from './TeamsCard.module.css'
 
 /*
  * Draws the Adaptive Card the platform posts to Teams (ADR 0036), for the practice copy. It knows
- * only the parts the platform's card uses: TextBlock, RichTextBlock with TextRun, Container, and
- * Action.OpenUrl. Every text is drawn as text. The platform keeps its markdown-free headings in
+ * only the parts the platform's card uses: TextBlock, RichTextBlock with TextRun, Container,
+ * ColumnSet with its Columns, and Action.OpenUrl, with the sizes, quiet text and soft boxes Teams
+ * draws. A card the practice copy kept from before 20 Dec 2026 may still have a coloured top band
+ * or lines between rows, and is drawn as it was. Every text is drawn as text. The platform keeps its markdown-free headings in
  * TextBlocks and everything else in TextRuns, which Teams shows as written too.
  */
 
@@ -36,13 +38,29 @@ function tone(run: CardTextRun): string | undefined {
 }
 
 function Run({ run }: { run: CardTextRun }) {
-  return run.weight === 'bolder' ? <strong data-color={tone(run)}>{run.text}</strong> : <span data-color={tone(run)}>{run.text}</span>
+  const look = {
+    'data-color': tone(run),
+    'data-size': run.size ?? undefined,
+    'data-subtle': run.isSubtle ? '' : undefined,
+    'data-italic': run.italic ? '' : undefined,
+  }
+  return run.weight === 'bolder' ? <strong {...look}>{run.text}</strong> : <span {...look}>{run.text}</span>
 }
 
 function Element({ element }: { element: CardElement }) {
   switch (element.type) {
     case 'TextBlock':
-      return <p className={cx(styles['block'], element.weight === 'bolder' && styles['heading'])}>{element.text}</p>
+      return (
+        <p
+          className={cx(styles['block'], element.weight === 'bolder' && styles['heading'])}
+          data-size={element.size ?? undefined}
+          data-subtle={element.isSubtle ? '' : undefined}
+          data-spacing={element.spacing ?? undefined}
+          data-separator={element.separator ? '' : undefined}
+        >
+          {element.text}
+        </p>
+      )
     case 'RichTextBlock':
       return (
         <p className={styles['block']} data-spacing={element.spacing ?? undefined}>
@@ -53,9 +71,27 @@ function Element({ element }: { element: CardElement }) {
       )
     case 'Container':
       return (
-        <div className={styles['box']}>
+        <div className={styles['box']} data-style={element.style} data-bleed={element.bleed ? '' : undefined} data-spacing={element.spacing ?? undefined}>
           {element.items.map((item, index) => (
             <Element key={index} element={item} />
+          ))}
+        </div>
+      )
+    case 'ColumnSet':
+      return (
+        <div className={styles['columns']} data-spacing={element.spacing ?? undefined}>
+          {element.columns.map((column, index) => (
+            <div
+              key={index}
+              className={styles['column']}
+              data-width={column.width === 'auto' || column.width === 'stretch' ? column.width : 'fixed'}
+              data-center={column.verticalContentAlignment === 'center' ? '' : undefined}
+              style={column.width.endsWith('px') ? { flexBasis: column.width } : undefined}
+            >
+              {column.items.map((item, at) => (
+                <Element key={at} element={item} />
+              ))}
+            </div>
           ))}
         </div>
       )
@@ -74,7 +110,7 @@ function OpenUrl({ action, onOpen }: { action: CardOpenUrl; onOpen: () => void }
     void navigate(path)
   }
   return (
-    <a className={buttonClassName()} href={action.url} onClick={open}>
+    <a className={buttonClassName(action.style === 'positive' ? 'primary' : 'secondary')} href={action.url} onClick={open}>
       <svg viewBox="0 0 24 24" width={17} height={17} fill="none" stroke="currentColor" strokeWidth={1.8} strokeLinecap="round" strokeLinejoin="round" aria-hidden="true" focusable="false">
         <path d="M5 12h14M13 6l6 6-6 6" />
       </svg>

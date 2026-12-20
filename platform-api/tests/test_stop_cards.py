@@ -110,6 +110,15 @@ class Lab:
         return self.channel.posted
 
 
+def told(card: dict[str, Any]) -> str:
+    """What a stop card's facts say, one after the other."""
+    [facts] = [part for part in card["body"] if part["type"] == "Container"]
+    return " ".join(
+        "".join(run["text"] for line in fact["columns"][1]["items"] for run in line["inlines"])
+        for fact in facts["items"]
+    )
+
+
 def orchestrator_with(h: Harness, stop_cards: StopCards) -> Orchestrator:
     return Orchestrator(
         h.db,
@@ -357,8 +366,7 @@ async def test_an_approved_run_n8n_couldnt_carry_on_tells_the_team(lab: Lab):
     lost = Lost(detail.record.run_id, ProposalId("prp_1"), ApprovalId("apr_1"))
     await lab.stop_cards.post(detail.record, lost, None)
     [notice] = lab.channel.posted
-    said = stop_card(notice).as_json()["body"][1]
-    assert "".join(run["text"] for run in said["inlines"]) == (
+    assert told(stop_card(notice).as_json()) == (
         "It was approved, but the run stopped before it could make the change. "
         "Nothing was written. An Operator can run it again."
     )
@@ -426,8 +434,7 @@ async def test_a_stop_by_the_live_check_says_what_the_check_found(
     lab: Lab, found: LiveCheckStop, words: str, says: str
 ):
     notice = await stopped_by(lab, Failure(FailureReason.LIVE_CHECK, words, True, live_check=found))
-    said = stop_card(notice).as_json()["body"][1]
-    assert "".join(run["text"] for run in said["inlines"]) == says
+    assert told(stop_card(notice).as_json()) == says
 
 
 def test_an_error_s_own_words_never_hold_a_working_link():
@@ -441,6 +448,10 @@ def test_an_error_s_own_words_never_hold_a_working_link():
     shown = json.dumps(card["body"])
     assert "evil.example" not in shown
     assert "](" not in shown
+    _, title, _ = card["body"]
+    left_out = "(address on the run page)"
+    assert "".join(r["text"] for r in title["inlines"]) == f"Check here {left_out}"
+    assert told(card).startswith(f"“Read” failed in n8n: see {left_out} or {left_out}.")
 
 
 async def test_with_no_teams_connected_the_practice_copy_shows_the_card(p: Posts):
@@ -454,7 +465,7 @@ async def test_with_no_teams_connected_the_practice_copy_shows_the_card(p: Posts
 async def test_the_card_goes_to_the_channel_that_gets_approval_requests(p: Posts):
     await p.connect("approvals", flow(A))
     await p.approvals.post_stop(NOTICE)
-    assert cards_at(p.flow, flow(A)) == [f"{NOTICE.name} stopped"]
+    assert cards_at(p.flow, flow(A)) == [NOTICE.name]
     assert await p.stub.messages() == []
 
 
@@ -466,10 +477,15 @@ async def test_a_saved_address_that_cant_be_opened_posts_nowhere(db: Database):
     assert (after.flow.posts, await after.stub.messages()) == ([], [])
 
 
-def test_the_card_reads_as_one_short_paragraph():
-    title, said = stop_card(NOTICE).as_json()["body"]
-    assert "".join(run["text"] for run in title["inlines"]) == "FastAPI release check stopped"
-    assert "".join(run["text"] for run in said["inlines"]) == (
+def test_the_card_names_the_workflow_and_says_what_happened_fact_by_fact():
+    card = stop_card(NOTICE).as_json()
+    header, title, facts = card["body"]
+    [label] = header["columns"][1]["items"]
+    assert (label["style"], label["items"][0]["text"]) == ("attention", "Stopped")
+    assert "".join(run["text"] for run in title["inlines"]) == "FastAPI release check"
+    labels = [fact["columns"][0]["items"][0]["inlines"][0]["text"] for fact in facts["items"]]
+    assert labels == ["What happened", "Effect", "Next"]
+    assert told(card) == (
         "GitHub didn’t answer, so “Read release” stopped. Nothing was written. "
         "An Operator can retry it."
     )

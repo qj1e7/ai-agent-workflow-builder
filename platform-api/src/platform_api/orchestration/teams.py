@@ -6,9 +6,10 @@ show the same card. The card has one button, "Open in AI Workflow Builder", and 
 decides on our approval page under their own sign-in (ADR 0009).
 
 Text we did not write, such as the agents' summary, the workflow's name and people's names, goes
-only in a TextRun, which Teams shows as it is: a TextRun has no markdown. Its web addresses and
-markdown links are also broken, so none can become a link. Our own headings go in a TextBlock.
-The card holds only what the notice holds, so no token or key can reach a channel.
+only in a TextRun, which Teams shows as it is: a TextRun has no markdown. It also shows as plain
+words (`words_only`): no markdown marks, and each web address left out with a note of the page
+that shows it, so none can become a link. Our own headings go in a TextBlock. The card holds only
+what the notice holds, so no token or key can reach a channel.
 """
 
 import re
@@ -28,6 +29,7 @@ from platform_api.decision_card import (
     DecisionLine,
     DecisionRow,
     Request,
+    RowAbout,
     Waiting,
     decision_card,
     line,
@@ -49,14 +51,18 @@ from platform_api.wire import WireModel
 CARD_VERSION = "1.4"
 """Teams renders up to 1.6 for a bot, and the Workflows webhook is known to render 1.4. The card
 uses nothing newer than 1.2."""
-OPEN_IN = "Open in AI Workflow Builder"
+APP_NAME = "AI Workflow Builder"
+OPEN_IN = f"Open in {APP_NAME}"
+ASKS: Final = "Approval request"
+STOPPED_KIND: Final = "Workflow stopped"
+STOPPED: Final = "Stopped"
+ALSO: Final = "Also on the request page:"
+LABEL_WIDTH: Final = "96px"
+"""The width of a fact's label, so every value in a panel starts at the same place."""
 FALLBACK = "An approval request is waiting in AI Workflow Builder."
 REMINDER_FALLBACK = "An approval request still waits for an answer in AI Workflow Builder."
 SEE_ALL: Final = "Open the request to see them all."
 CUT_SHORT: Final = "Part of this is cut short. Open the request to read it whole."
-ADDRESSES_BROKEN: Final = (
-    "Addresses show [.] so they can’t be opened from Teams. Open the request to see them."
-)
 OUTCOME_FALLBACK = "An approval request was answered or ended. Open AI Workflow Builder to see it."
 STOP_FALLBACK = "A workflow stopped. Open AI Workflow Builder to see why."
 TEAMS_MESSAGE_LIMIT = 28 * 1024
@@ -70,7 +76,16 @@ The first cut that fits under Teams' limit is the one sent."""
 
 type Weight = Literal["default", "bolder"]
 type Color = Literal["default", "good", "attention"]
-type Spacing = Literal["none"]
+type Spacing = Literal["none", "small", "medium"]
+type Size = Literal["small", "large"]
+type BoxStyle = Literal["emphasis", "good", "attention", "warning"]
+type Page = Literal["request", "run"]
+ADDRESS_ON: Final[dict[Page, str]] = {
+    "request": "(address on the request page)",
+    "run": "(address on the run page)",
+}
+"""What a card shows where text we did not write had a web address. The page its button opens
+shows the address whole."""
 
 
 class CardPart(WireModel):
@@ -90,6 +105,9 @@ class TextRun(CardPart):
     text: str
     weight: Weight | None = None
     color: Color | None = None
+    size: Size | None = None
+    isSubtle: bool | None = None
+    italic: bool | None = None
 
 
 class RichTextBlock(CardPart):
@@ -109,23 +127,55 @@ class TextBlock(CardPart):
     text: str
     wrap: bool = True
     weight: Weight | None = None
+    size: Size | None = None
+    isSubtle: bool | None = None
+    spacing: Spacing | None = None
+    separator: bool | None = None
+
+
+type BoxItem = Annotated[RichTextBlock | TextBlock | ColumnSet, Field(discriminator="type")]
+type ColumnItem = Annotated[RichTextBlock | TextBlock | Container, Field(discriminator="type")]
 
 
 class Container(CardPart):
-    """A box of its own, for the AI summary."""
+    """A box with a soft background and rounded corners: a card's panel of facts, or the label
+    that says where it stands."""
 
     type: Literal["Container"] = "Container"
-    style: Literal["emphasis"] = "emphasis"
-    items: list[Annotated[RichTextBlock | TextBlock, Field(discriminator="type")]]
+    style: BoxStyle = "emphasis"
+    bleed: bool | None = None
+    """Only on a card the practice copy kept before 20 Dec 2026, whose band spanned the card."""
+    roundedCorners: bool | None = None
+    spacing: Spacing | None = None
+    items: list[BoxItem]
 
 
-type CardElement = Annotated[RichTextBlock | TextBlock | Container, Field(discriminator="type")]
+class Column(CardPart):
+    type: Literal["Column"] = "Column"
+    width: str
+    """ "auto", "stretch", or a width in pixels such as LABEL_WIDTH."""
+    verticalContentAlignment: Literal["center"] | None = None
+    items: list[ColumnItem]
+
+
+class ColumnSet(CardPart):
+    """Parts side by side: a card's header, or a fact with its label on the left."""
+
+    type: Literal["ColumnSet"] = "ColumnSet"
+    spacing: Spacing | None = None
+    columns: list[Column]
+
+
+type CardElement = Annotated[
+    RichTextBlock | TextBlock | Container | ColumnSet, Field(discriminator="type")
+]
 
 
 class OpenUrl(CardPart):
     type: Literal["Action.OpenUrl"] = "Action.OpenUrl"
     title: str
     url: str
+    style: Literal["positive"] | None = None
 
 
 class AdaptiveCard(CardPart):
@@ -143,6 +193,57 @@ class AdaptiveCard(CardPart):
 
 def _runs(*runs: TextRun) -> RichTextBlock:
     return RichTextBlock(inlines=list(runs))
+
+
+def header(kind: str, state: str, style: BoxStyle) -> ColumnSet:
+    """A card's top line: the app and the kind of card on the left, and where it stands on the
+    right, in a small label in the colour of that state."""
+    named = Column(
+        width="stretch",
+        verticalContentAlignment="center",
+        items=[
+            TextBlock(text=APP_NAME, size="small", weight="bolder"),
+            TextBlock(text=kind, size="small", isSubtle=True, spacing="none"),
+        ],
+    )
+    label = Container(
+        style=style,
+        roundedCorners=True,
+        items=[TextBlock(text=state, size="small", weight="bolder")],
+    )
+    return ColumnSet(
+        columns=[
+            named,
+            Column(width="auto", verticalContentAlignment="center", items=[label]),
+        ]
+    )
+
+
+def fact(label: str, said: list[RichTextBlock], *, first: bool = False) -> ColumnSet:
+    """One fact in a panel: its label in a narrow column on the left, its lines on the right. The
+    label is a TextRun, which shows no markdown, so it may be a name we did not write."""
+    named = RichTextBlock(inlines=[TextRun(text=label, size="small", isSubtle=True)])
+    return ColumnSet(
+        spacing=None if first else "small",
+        columns=[
+            Column(width=LABEL_WIDTH, items=[named]),
+            Column(width="stretch", items=list(said)),
+        ],
+    )
+
+
+def panel(*facts: ColumnSet) -> Container:
+    """A card's facts together, in a soft box with rounded corners."""
+    return Container(roundedCorners=True, spacing="medium", items=list(facts))
+
+
+def title(*runs: TextRun) -> RichTextBlock:
+    return RichTextBlock(spacing="medium", inlines=list(runs))
+
+
+def open_in(url: str) -> OpenUrl:
+    """A card's one button, filled, as the one thing to do."""
+    return OpenUrl(title=OPEN_IN, url=url, style="positive")
 
 
 _IGNORABLE_MARKS = frozenset("\u034f\u115f\u1160\u17b4\u17b5\u3164\uffa0")
@@ -185,49 +286,135 @@ def inert(text: str) -> str:
     return text.replace("](", "] (")
 
 
+_ESCAPED = re.compile(r"\\([!-/:-@\[-`{-~])")
+_LINK = re.compile(r"!?\[([^\[\]]*)\]\(([^()]*)\)")
+_AUTOLINK = re.compile(r"(?i)<((?:[a-z][a-z0-9+.-]*:|www\.)[^<>\s]*|[^<>\s@]+@[^<>\s]+)>")
+_TAG = re.compile(r"(?i)</?[a-z][a-z0-9-]*(?:\s[^<>]*)?/?>")
+_ADDRESS = re.compile(
+    r"(?i)[a-z0-9+.-]{0,20}://[^\s<>]*|(?<![/.])www\.(?=[^\W_])[^\s<>]*|mailto:[^\s<>]*"
+)
+_LINE_MARK = re.compile(r"(?m)^[ \t]*(?:#{1,6}(?=\s|$)|>+|[-*+](?=\s))")
+_HEADING_MARK = re.compile(r"(?<!\S)#{1,6}(?=\s|$)")
+_MARKS = re.compile(r"`+|\*{2,}|_{2,}|~{2,}")
+_EMPHASIS = re.compile(r"(?<![^\s(\[{\"'])[*_](?=\S)|(?<=\S)[*_](?![^\s.,:;!?)\]}\"'])")
+_AFTER_ADDRESS = ".,:;!?'\"*_~…"
+
+
+def _left_out(found: re.Match[str], page: Page) -> str:
+    """ADDRESS_ON in place of an address, with the marks after it that end a sentence or a
+    bracket put back, as a reader would see them."""
+    address = found[0]
+    kept = address
+    while kept:
+        last = kept[-1]
+        opened = {")": "(", "]": "["}.get(last)
+        if last in _AFTER_ADDRESS or (opened and kept.count(opened) < kept.count(last)):
+            kept = kept[:-1]
+        else:
+            break
+    return ADDRESS_ON[page] + address[len(kept) :]
+
+
+def words_only(text: str, page: Page) -> str:
+    """Text we did not write as plain words on one line, for a Teams card (ADR 0036, amended 20 Dec
+    2026). Characters shown as nothing go first, so none can split a marker. A markdown link
+    shows its words and its target, and a tag only what it holds. Each address, which "://", a
+    "www." that starts a host (as `inert` reads one) or "mailto:" starts, becomes ADDRESS_ON. Last,
+    markdown's marks go: bold, strike and code marks, a heading's "#", a quote's ">", a list's
+    bullet, and a "*" or "_" around words. One inside a word stays, as in snake_case."""
+    words = _ESCAPED.sub(r"\1", _visible(text))
+    words = _LINK.sub(lambda m: f"{m[1]} {m[2]}", words)
+    words = _TAG.sub("", _AUTOLINK.sub(r"\1", words))
+    words = _ADDRESS.sub(lambda m: _left_out(m, page), words)
+    words = _HEADING_MARK.sub("", _LINE_MARK.sub("", words))
+    said = " ".join(_EMPHASIS.sub("", _MARKS.sub("", words)).split())
+    # A space at either end joins it to the words we wrote beside it.
+    return f"{' ' * text[:1].isspace()}{said}{' ' * text[-1:].isspace()}" if said else ""
+
+
 def _plain(
-    text: str, limit: int = LINE_LIMIT, weight: Weight | None = None, color: Color | None = None
+    text: str,
+    limit: int = LINE_LIMIT,
+    weight: Weight | None = None,
+    size: Size | None = None,
+    *,
+    page: Page,
 ) -> TextRun:
-    """Text we did not write: on one line, cut to length, and with no working link."""
-    return TextRun(text=one_line(inert(text), limit), weight=weight, color=color)
+    """Text we did not write: plain words on one line, cut to length."""
+    return TextRun(text=one_line(words_only(text, page), limit), weight=weight, size=size)
 
 
-TONES: Final[dict[CardState, Color | None]] = {
-    "waiting": None,
+STATE_STYLES: Final[dict[CardState, BoxStyle]] = {
+    "waiting": "warning",
     "approved": "good",
     "declined": "attention",
-    "ended": None,
+    "ended": "emphasis",
     "invalid": "attention",
 }
 
 
 def _drawn(
-    said: DecisionLine, room: int, *, weight: Weight | None = None, spacing: Spacing | None = None
+    said: DecisionLine,
+    room: int,
+    *,
+    weight: Weight | None = None,
+    spacing: Spacing | None = None,
+    size: Size | None = None,
+    quiet: bool = False,
+    italic: bool = False,
 ) -> RichTextBlock:
-    """One line of the decision card, cut to `room` characters. A piece we did not write is cut
-    alone first, and so is each address in it, so a long one never hides the next."""
+    """One line of the decision card, cut to `room` characters. A piece we did not write shows as
+    plain words, and is cut alone first, so a long one never hides the next."""
+    style = TextRun(
+        text="",
+        weight=weight,
+        size="small" if quiet else size,
+        isSubtle=quiet or None,
+        italic=italic or None,
+    )
     runs: list[TextRun] = []
     for piece in said:
         if room < 1:
             if not runs[-1].text.endswith("…"):
-                runs.append(TextRun(text="…", weight=weight))
+                runs.append(style.model_copy(update={"text": "…"}))
             break
         if piece.ours:
             text = shortened(piece.text, room)
         else:
-            text = shortened_apart(inert(piece.text), LINE_LIMIT, room)
-        runs.append(TextRun(text=text, weight=weight))
+            text = shortened_apart(words_only(piece.text, "request"), LINE_LIMIT, room)
+        runs.append(style.model_copy(update={"text": text}))
         room -= len(text)
     return RichTextBlock(spacing=spacing, inlines=runs)
 
 
-def _row(row: DecisionRow, lines: int, room: int) -> list[CardElement]:
+SHOWN: Final[frozenset[RowAbout]] = frozenset(
+    {"asked_by", "happens", "read", "risk", "not_checked"}
+)
+NAMED_ONLY: Final = frozenset({"When", "Systems"})
+"""Of what happens, the rows a Teams card names instead of showing: when it runs, and each
+system with its address, which a card leaves out anyway."""
+
+
+def on_the_card(row: DecisionRow) -> bool:
+    """Whether Teams shows the row: who asked, what it reads, changes and risks (ADR 0061, section
+    3), and what a run couldn't check. The card names the others, which the request page shows
+    (ADR 0075, amended 20 Dec 2026)."""
+    return row.about in SHOWN and row.label not in NAMED_ONLY
+
+
+def _listed(names: list[str]) -> str:
+    return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
+def _row(row: DecisionRow, lines: int, room: int, *, first: bool) -> ColumnSet:
     more = len(row.lines) - lines
-    return [
-        TextBlock(text=row.label, weight="bolder"),
-        *(_drawn(one, room, spacing="none") for one in row.lines[:lines]),
-        *([_drawn(line(f"And {more} more. {SEE_ALL}"), room, spacing="none")] if more > 0 else []),
+    said = [
+        _drawn(one, room, spacing="none" if at else None)
+        for at, one in enumerate(row.lines[:lines])
     ]
+    if more > 0:
+        said.append(_drawn(line(f"And {more} more. {SEE_ALL}"), room, spacing="none"))
+    return fact(row.label, said, first=first)
 
 
 def _card(notice: CardNotice, lines: int, room: int) -> AdaptiveCard:
@@ -237,43 +424,49 @@ def _card(notice: CardNotice, lines: int, room: int) -> AdaptiveCard:
         _drawn(one, room, weight=None if at else "bolder", spacing="none" if at else None)
         for at, one in enumerate(notice.reminder or notice.first)
     ]
+    until = next((row for row in card.rows if row.about == "until"), None)
     head: list[CardElement] = [
         *again,
-        _drawn(card.title, room, weight="bolder"),
-        RichTextBlock(
-            spacing="none",
-            inlines=[TextRun(text=card.tag, weight="bolder", color=TONES[card.state])],
+        header(ASKS, card.tag, STATE_STYLES[card.state]),
+        _drawn(card.title, room, weight="bolder", size="large", spacing="medium"),
+        *([_drawn(card.stands, room, spacing="small")] if card.stands else []),
+        *(
+            [_drawn(line(f"{until.label} ", *until.lines[0]), room, spacing="none", quiet=True)]
+            if until is not None
+            else []
         ),
     ]
-    rows = [(row.about, _row(row, lines, room)) for row in card.rows]
-    tail: list[CardElement] = [*([_drawn(card.stands, room)] if card.stands else [])]
+    shown = [row for row in card.rows if on_the_card(row)]
+    facts = [(row.about, _row(row, lines, room, first=at == 0)) for at, row in enumerate(shown)]
+    tail: list[CardElement] = []
     if found is not None:
-        summary = _drawn([theirs(found.text)], room, spacing="none")
-        tail.insert(0, Container(items=[TextBlock(text=found.label, weight="bolder"), summary]))
+        tail += [
+            TextBlock(text=found.label, size="small", isSubtle=True, spacing="medium"),
+            _drawn([theirs(found.text)], room, spacing="none", italic=True),
+        ]
+    named = [row.label for row in card.rows if not on_the_card(row) and row is not until]
+    if named:
+        also = line(f"{ALSO} {_listed(named)}.")
+        tail.append(_drawn(also, room, quiet=True, spacing="medium"))
     # What the run read says on its own row that the page shows each item in full.
-    others = [part for about, drawn in rows if about != "read" for part in drawn]
+    others = [part for about, part in facts if about != "read"]
     if any(map(_is_cut, [*head, *others, *tail])):
-        tail.append(_drawn(line(CUT_SHORT), room))
-    if any(map(_has_broken_address, [card.title, *(o for r in card.rows for o in r.lines)])):
-        tail.append(_drawn(line(ADDRESSES_BROKEN), room))
+        tail.append(_drawn(line(CUT_SHORT), room, quiet=True))
     return AdaptiveCard(
         fallbackText=REMINDER_FALLBACK if notice.reminder else FALLBACK,
-        body=[*head, *(part for _, drawn in rows for part in drawn), *tail],
-        actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
+        body=[*head, *([panel(*(part for _, part in facts))] if facts else []), *tail],
+        actions=[open_in(notice.open_url)],
     )
 
 
-def _has_broken_address(said: DecisionLine) -> bool:
-    """Whether `inert` broke an address in it, which the approval page shows whole."""
-    return any(not p.ours and "[:]//" in inert(p.text) for p in said)
-
-
-def _is_cut(part: CardElement) -> bool:
+def _is_cut(part: CardElement | Column) -> bool:
     """Whether a line of it shows an ellipsis, which a cut text does. One typed with an ellipsis
     reads as cut too, which only sends the reader to the page."""
     match part:
-        case Container(items=items):
+        case Container(items=items) | Column(items=items):
             return any(_is_cut(item) for item in items)
+        case ColumnSet(columns=columns):
+            return any(_is_cut(column) for column in columns)
         case RichTextBlock(inlines=inlines):
             return any("…" in run.text for run in inlines)
         case TextBlock():
@@ -301,24 +494,37 @@ def outcome_card(notice: CardNotice) -> AdaptiveCard:
     return AdaptiveCard(
         fallbackText=OUTCOME_FALLBACK,
         body=[
-            _drawn(card.title, room, weight="bolder"),
-            _drawn(card.stands or line(f"{card.tag}."), room, spacing="none"),
+            header(ASKS, card.tag, STATE_STYLES[card.state]),
+            _drawn(card.title, room, weight="bolder", size="large", spacing="medium"),
+            _drawn(card.stands or line(f"{card.tag}."), room, spacing="small"),
         ],
-        actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
+        actions=[open_in(notice.open_url)],
     )
 
 
 def stop_card(notice: StopNotice) -> AdaptiveCard:
     """A live workflow stopped. It reports, and its one button opens the run in the app."""
-    lines = (notice.what_happened, notice.what_affected, notice.next_step)
-    said = [run for line in lines if line for run in (_plain(line), TextRun(text=" "))]
+    said = [
+        (label, text)
+        for label, text in (
+            ("What happened", notice.what_happened),
+            ("Effect", notice.what_affected),
+            ("Next", notice.next_step),
+        )
+        if text
+    ]
+    facts = [
+        fact(label, [_runs(_plain(text, page="run"))], first=at == 0)
+        for at, (label, text) in enumerate(said)
+    ]
     return AdaptiveCard(
         fallbackText=STOP_FALLBACK,
         body=[
-            _runs(_plain(notice.name, weight="bolder"), TextRun(text=" stopped", weight="bolder")),
-            _runs(*said[:-1]),
+            header(STOPPED_KIND, STOPPED, "attention"),
+            title(_plain(notice.name, weight="bolder", size="large", page="run")),
+            *([panel(*facts)] if facts else []),
         ],
-        actions=[OpenUrl(title=OPEN_IN, url=notice.open_url)],
+        actions=[open_in(notice.open_url)],
     )
 
 
@@ -354,7 +560,7 @@ CHECK_NOTICE = CardNotice(
                     for one in (
                         "Create Jira ticket in MOCK: **bold** [link](https://example.com) "
                         "www.example.com",
-                        # inert() leaves these as written. The check shows whether Teams links them.
+                        # words_only() leaves these. The check shows whether Teams links them.
                         "A bare name: example.com/approve, and a longer one: sub.example.com",
                         "A bare email: someone@example.com",
                         "A look-alike name: аррӏе.com, and with a scheme: https://аррӏе.com",
@@ -375,9 +581,9 @@ CHECK_NOTICE = CardNotice(
         "or mailto:someone@example.com. <at>Bob</at> _ok_ # Heading - item 1. item",
     ),
 )
-"""A card full of text that must show as typed, with no bold, no heading and no link but the
-button. It also holds what inert() leaves alone: a bare name, a longer name, a bare email and a
-look-alike name in Cyrillic letters. infra/README.md says to post it to a test channel once,
+"""A card full of markup that must show as plain words, with no bold, no heading and no link but
+the button. It also holds what words_only() leaves alone: a bare name, a longer name, a bare email
+and a look-alike name in Cyrillic letters. infra/README.md says to post it to a test channel once,
 before TEAMS_WEBHOOK_URL is set, and look at whether Teams links any of them."""
 
 

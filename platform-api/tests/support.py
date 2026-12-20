@@ -263,9 +263,29 @@ def said_first(card: Mapping[str, Any]) -> str:
     lines = [
         part.get("text") or "".join(run["text"] for run in part["inlines"])
         for part in card["body"]
-        if part["type"] != "Container"
+        if part["type"] not in ("Container", "ColumnSet")
     ]
     return "\n".join(lines if len(lines) == 2 and "approve" in lines[0] else lines[:1])
+
+
+def stood(card: Mapping[str, Any]) -> Mapping[str, Any]:
+    """The line under a Teams card's title that says where its request stands."""
+    body = card["body"]
+    at = next(n for n, part in enumerate(body) if part["type"] == "ColumnSet")
+    return body[at + 2]
+
+
+def teams_lines(card: Mapping[str, Any]) -> list[str]:
+    """Every line of a Teams card in reading order, inside its panels and headers too."""
+
+    def flat(part: Mapping[str, Any]) -> list[str]:
+        if part["type"] == "Container":
+            return [one for item in part["items"] for one in flat(item)]
+        if part["type"] == "ColumnSet":
+            return [one for c in part["columns"] for item in c["items"] for one in flat(item)]
+        return [part.get("text") or "".join(run["text"] for run in part["inlines"])]
+
+    return [one for part in card["body"] for one in flat(part)]
 
 
 def stands(notice: CardNotice) -> str:

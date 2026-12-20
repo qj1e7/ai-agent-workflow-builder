@@ -589,6 +589,7 @@ async def test_the_card_never_makes_a_link_of_a_name():
     card = request_card(RequestNotice("ask_the_team", "see https://evil.example now", "http://x/y"))
 
     assert "https://evil" not in json.dumps(card.as_json())
+    assert request_card(NOTICE).body[2].model_dump()["inlines"][0]["text"] == "Alice bold"
 
 
 def test_the_builder_context_only_reaches_the_table_it_owns(postgres: PostgresUrls):

@@ -148,9 +148,11 @@
 }
 
 .card {
+  --card-pad: var(--space-card);
+
   display: grid;
   gap: var(--space-3);
-  padding: var(--space-card);
+  padding: var(--card-pad);
   border: 1px solid var(--line);
   border-radius: var(--r-card);
   background: var(--surface);
@@ -160,12 +162,24 @@
 
 @media (max-width: 640px) {
   .card {
-    padding: var(--space-4);
+    --card-pad: var(--space-4);
   }
 }
 
 .card p {
   margin: 0;
+}
+
+/* A card's top band reaches the frame's edges, as Teams draws a container that bleeds. */
+.card > [data-bleed] {
+  margin-inline: calc(-1 * var(--card-pad));
+  padding-inline: var(--card-pad);
+  border-radius: 0;
+}
+
+.card > [data-bleed]:first-child {
+  margin-top: calc(-1 * var(--card-pad));
+  border-radius: var(--r-card) var(--r-card) 0 0;
 }
 
 .card + * {
