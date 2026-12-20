@@ -1,4 +1,4 @@
-import { useEffect, useId, useState, type CSSProperties } from 'react'
+import { useEffect, useId, useRef, useState, type CSSProperties } from 'react'
 import { NavigationType, useLocation, useNavigate, useNavigationType, useSearchParams } from 'react-router'
 import { Link } from '../../ui/Link'
 import { useErrorWords } from '../../api/context'
@@ -30,7 +30,7 @@ import { STATE_LABEL } from './stateWords'
 import { RequestView } from './RequestView'
 import { REQUEST_PARAM } from './requests'
 import { FollowingSection } from './Sections'
-import { changeProblem, changeWords, FILTERS, isOff, lastRunParts, meansOutOfDate, missedRunsShort, NO_RUNS, pressChange, REFRESH_MS, rowsOf, viewerOf, workflowPath, type Filter, type Row } from './workflow'
+import { changeProblem, changeWords, FILTER_PARAM, FILTERS, filterFrom, isOff, lastRunParts, meansOutOfDate, missedRunsShort, NO_RUNS, pressChange, QUERY_PARAM, REFRESH_MS, rowsOf, viewerOf, workflowPath, type Filter, type Row } from './workflow'
 import styles from './Workflows.module.css'
 import pageList from '../../shell/PageList.module.css'
 import { Pill } from '../../ui/Pill'
@@ -208,14 +208,42 @@ interface LoadedProps {
   readonly now: Date
   readonly me: Me
   readonly useCases: readonly UseCaseView[]
+  /** The last read failed, so the list is the one read before. */
+  readonly stale?: boolean
+  readonly onRetry?: () => void
 }
 
-function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
+/** Said over the list when part of it couldn't be read, so a missing row never looks like no row (desktop review F15). */
+export const LIST_STALE = 'Couldn’t refresh the workflows. This is the list as it was last read.'
+export const DRAFTS_UNREAD = 'Couldn’t load the drafted workflows, so they aren’t listed here.'
+
+/** The row the person last opened from the list, so Back puts focus on it again (desktop review F24). */
+let openedRow: string | null = null
+
+function Loaded({ handedOver, now, me, useCases, stale = false, onRetry }: LoadedProps) {
   const back = useNavigationType() === NavigationType.Pop
   const [note, setNote] = useState<Note | null>(() => (handedOver ? { kind: 'deleted', id: 0, row: handedOver } : null))
   const [problem, setProblem] = useState<string | null>(null)
-  const [query, setQuery] = useState('')
-  const [filter, setFilter] = useState<Filter>('all')
+  // Search and filter live in the address, so Back from a workflow finds the list as it was left (desktop review F24).
+  const [params, setParams] = useSearchParams()
+  const query = params.get(QUERY_PARAM) ?? ''
+  const filter = filterFrom(params.get(FILTER_PARAM))
+  const findBy = (next: { readonly query?: string; readonly filter?: Filter }) =>
+    setParams(
+      (before) => {
+        const after = new URLSearchParams(before)
+        const q = next.query ?? query
+        const show = next.filter ?? filter
+        if (q === '') after.delete(QUERY_PARAM)
+        else after.set(QUERY_PARAM, q)
+        if (show === 'all') after.delete(FILTER_PARAM)
+        else after.set(FILTER_PARAM, show)
+        return after
+      },
+      { replace: true },
+    )
+  const setQuery = (next: string) => findBy({ query: next })
+  const setFilter = (next: Filter) => findBy({ filter: next })
   const [restored, setRestored] = useState<string | null>(null)
   const nameOf = useDisplayName()
   const words = useErrorWords()
@@ -231,8 +259,28 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
 
   // An Approver's list holds the drafts waiting for their approval, so it is asked for too.
   const drafting = viewer.operator || viewer.approver
-  const unsent = useDraftedList({ enabled: drafting, poll: REFRESH_MS }).data
+  const draftedList = useDraftedList({ enabled: drafting, poll: REFRESH_MS })
+  const unsent = draftedList.data
   const drafted: readonly DraftedItemView[] = drafting ? (unsent ?? []) : []
+  const draftsUnread = drafting && unsent === undefined && draftedList.isError
+
+  // The row a click opens is remembered, and Back from a workflow puts focus on it again once the list draws it.
+  const list = useRef<HTMLUListElement>(null)
+  useEffect(() => {
+    const element = list.current
+    if (!element) return
+    const remember = (event: MouseEvent) => {
+      const row = event.target instanceof Element ? event.target.closest('[data-workflow-id], [data-drafted]') : null
+      openedRow = row?.getAttribute('data-workflow-id') ?? row?.getAttribute('data-drafted') ?? null
+    }
+    element.addEventListener('click', remember)
+    return () => element.removeEventListener('click', remember)
+  })
+  useEffect(() => {
+    if (!back || openedRow === null) return
+    const link = document.getElementById(rowLinkId(openedRow)) ?? document.querySelector<HTMLElement>(`[data-drafted="${CSS.escape(openedRow)}"] a`)
+    link?.focus({ preventScroll: true })
+  }, [back])
 
   useEffect(() => {
     if (handedOver) document.getElementById(UNDO_ID)?.focus()
@@ -274,6 +322,19 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
           {problem}
         </p>
       ) : null}
+      {stale || draftsUnread ? (
+        <div className={styles['unread']} role="alert">
+          <p>{[stale ? LIST_STALE : null, draftsUnread ? DRAFTS_UNREAD : null].filter(Boolean).join(' ')}</p>
+          <Button
+            onClick={() => {
+              if (stale) onRetry?.()
+              if (draftsUnread) void draftedList.refetch()
+            }}
+          >
+            Try again
+          </Button>
+        </div>
+      ) : null}
       <section className={styles['block']} aria-label="All workflows" {...tourMark('workflows')}>
         {searchable ? <FindBar query={query} filter={filter} onQuery={setQuery} onFilter={setFilter} /> : null}
         {listed === 0 ? <NothingYet operator={viewer.operator} /> : null}
@@ -296,7 +357,7 @@ function Loaded({ handedOver, now, me, useCases }: LoadedProps) {
         ) : null}
         {shown > 0 ? (
           <div className={styles['table']}>
-            <ul className={listClass(rows)} aria-label="Workflows">
+            <ul ref={list} className={listClass(rows)} aria-label="Workflows">
               {rows.map((row, index) => (
                 <WorkflowRow key={row.useCase.use_case_id} row={row} index={index} arrive={!back} now={now} nameOf={nameOf} />
               ))}
@@ -363,5 +424,5 @@ function WorkflowsBody({ handedOver, now }: { handedOver: Deleted | null; now: D
       </p>
     )
   }
-  return <Loaded handedOver={handedOver} now={now} me={me.data} useCases={useCases.data} />
+  return <Loaded handedOver={handedOver} now={now} me={me.data} useCases={useCases.data} stale={useCases.isError} onRetry={() => void useCases.refetch()} />
 }

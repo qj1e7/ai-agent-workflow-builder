@@ -21,13 +21,17 @@ interface NeedsBlockProps {
   readonly operator: boolean
 }
 
+/** The tab the rows are filtered by. With one row or none the tabs are gone, so a tab chosen before can't keep hiding that row. */
+export const activeTab = (chosen: NeedTab, rows: number): NeedTab => (rows > 1 ? chosen : 'All')
+
 /**
  * Home's Needs you (Direction B): its heading with the one count, filter tabs over the rows already loaded, then plain rows. "View all" goes
  * to Approvals, and only while the Approvals tab is shown, because that page lists exactly those rows.
  */
 export function NeedsBlock({ needs, total, more, now, operator }: NeedsBlockProps) {
   const headingId = useId()
-  const [tab, setTab] = useState<NeedTab>('All')
+  const [chosen, setTab] = useState<NeedTab>('All')
+  const tab = activeTab(chosen, needs.length)
   if (needs.length === 0) return operator ? <p className={`muted ${styles['nothing']}`}>{NOTHING_NEEDS_YOU}</p> : null
   const shown = needs.filter((need) => inTab(need, tab))
   return (

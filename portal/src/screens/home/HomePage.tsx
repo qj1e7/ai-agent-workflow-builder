@@ -35,6 +35,7 @@ import { foldSender, type Transition } from './fold'
 import { useChat } from './ChatProvider'
 import { PlannerBox } from './PlannerBox'
 import { draftedIn } from './threadState'
+import { DRAFT_GONE, DRAFT_UNREAD, draftIsGone, draftedStep } from './reopen'
 import homeStyles from './Home.module.css'
 import styles from './Planner.module.css'
 
@@ -84,7 +85,6 @@ export function HomeBody({ greeting, home, now }: { greeting: string; home: Home
 
 const PHONE = '(max-width: 600px)'
 
-const DRAFT_GONE = 'That draft is gone. Ask for it again below.'
 const CHANGE_UNREAD = 'I couldn’t open that workflow just now. Try Change again from its page.'
 /** Answers that are a card to work on. Focus goes to the card's heading; any other answer hands it back to the box. */
 const CARD_ANSWERS: ReadonlySet<PlannerReply['answer']> = new Set(['setup_card', 'part', 'watchlist', 'edit'])
@@ -211,22 +211,45 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   const { arriveRevision } = chat
   const newestDrafted = newest ? draftedIn(newest) : null
   useEffect(() => {
-    if (draftedId === null) {
-      reopenedDrafted.current = null
-      return
+    if (draftedId !== null && newestDrafted === draftedId) reopenedDrafted.current = draftedId
+    const step = draftedStep({
+      address: draftedId,
+      newest: newestDrafted,
+      shown: draftedId !== null && reopenedDrafted.current === draftedId,
+      loaded: reopening.data !== undefined,
+      error: reopening.error,
+      otherInAddress: wanted !== null || changeId !== null,
+    })
+    switch (step.do) {
+      case 'write':
+        setParams({ drafted: step.id }, { replace: true })
+        return
+      case 'clear':
+        reopenedDrafted.current = null
+        setParams({}, { replace: true })
+        return
+      case 'open':
+        reopenedDrafted.current = step.id
+        if (reopening.data) arriveRevision(step.id, reopening.data.card_revision)
+        return
+      case 'gone':
+        setParams({}, { replace: true })
+        setProblem(DRAFT_GONE)
+        return
+      case 'nothing':
+        return
     }
-    if (reopenedDrafted.current === draftedId) return
-    if (reopening.isError) {
-      reopenedDrafted.current = draftedId
-      setParams({}, { replace: true })
-      setProblem(DRAFT_GONE)
-      return
-    }
-    if (!reopening.data) return
-    reopenedDrafted.current = draftedId
-    setParams({}, { replace: true })
-    if (newestDrafted !== draftedId) arriveRevision(draftedId, reopening.data.card_revision)
-  }, [draftedId, reopening.data, reopening.isError, newestDrafted, setParams, setProblem, arriveRevision])
+  }, [draftedId, reopening.data, reopening.error, newestDrafted, wanted, changeId, setParams, setProblem, arriveRevision])
+  // A saved draft or a drafted workflow the platform didn't answer for is still saved: the address keeps it, and Try again reads it again.
+  const unread =
+    (draftedId !== null && newestDrafted !== draftedId && reopening.data === undefined && reopening.isError && !draftIsGone(reopening.error)) ||
+    (wanted !== null && drafts.data === undefined && drafts.isError)
+  const unreadNote = unread ? (
+    <div role="alert" className={styles['unread']}>
+      <p>{DRAFT_UNREAD}</p>
+      <Button onClick={() => void (draftedId !== null ? reopening.refetch() : drafts.refetch())}>Try again</Button>
+    </div>
+  ) : null
 
   const { arriveEdit } = chat
   useEffect(() => {
@@ -372,6 +395,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
           page={page}
           box={
             <>
+              {unreadNote}
               {box()}
               {examplesList}
             </>
@@ -379,7 +403,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
           toast={toast}
           onNewChat={() => {
             chat.newChat()
-            if (wanted !== null) setParams({}, { replace: true })
+            if (wanted !== null || draftedId !== null) setParams({}, { replace: true })
             setTimeout(() => boxRef.current?.focus(), 0)
           }}
         />
@@ -395,6 +419,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
         <h1 tabIndex={-1}>{operator ? OPERATOR_HEADING : approverHeading(home)}</h1>
         <div className={styles['dock']}>
           {toast}
+          {unreadNote}
           {box()}
           {examplesList}
         </div>

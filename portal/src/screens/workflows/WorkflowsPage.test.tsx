@@ -17,7 +17,8 @@ import capabilities from '../../../../contracts/fixtures/planner/capabilities.js
 import draftsFixture from '../../../../contracts/fixtures/builder/drafts.json'
 import peopleList from '../../../../contracts/fixtures/people/list.json'
 import type { DraftedItemView, DraftView, HomeOut, Me, PersonOut, ReplyView, TeamRequestView, UseCaseView } from '../../api/types'
-import type { LastRun } from './workflow'
+import { filterFrom, type LastRun } from './workflow'
+import { DRAFTS_UNREAD, LIST_STALE } from './WorkflowsPage'
 import { needsTotal, pinnedOf } from '../home/home'
 
 const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver'] }
@@ -43,7 +44,11 @@ interface Setup {
   readonly home?: HomeOut
   readonly drafts?: DraftView[]
   /** The drafted workflows not set up yet that the person described, as GET /api/v1/drafted-workflows lists them. */
-  readonly drafted?: DraftedItemView[]
+  readonly drafted?: DraftedItemView[] | Error
+  /** The use cases' last read failed after an earlier one worked. */
+  readonly stale?: boolean
+  /** The address's query, such as `?q=bug`. */
+  readonly search?: string
   readonly request?: { readonly id: string; readonly data?: TeamRequestView | Error }
   /** The page to open. Home reads the same Needs you, so a test can compare the two. */
   readonly path?: string
@@ -59,7 +64,7 @@ const asSeenBy = (me: Me, useCase: UseCaseView): UseCaseView =>
       ? { ...useCase, needs_you: me.id === 'alice' ? 'stopped' : null, last_run: { ...useCase.last_run, you_can_open: me.id === 'alice' } } // Only Alice started the stopped run.
       : useCase
 
-function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGGRAPH], state, home, drafts, drafted, request, path = '/workflows', watchlistId }: Setup = {}): string {
+function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGGRAPH], state, home, drafts, drafted, request, path = '/workflows', watchlistId, stale = false, search }: Setup = {}): string {
   const session = createDevSession(null)
   const scope = session.cacheScope()
   const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
@@ -69,15 +74,17 @@ function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGG
   queryClient.setQueryData(['watchlist', scope], { software: [], ...(watchlistId ? { use_case_id: watchlistId } : {}) })
   if (home) queryClient.setQueryData(['home', scope], home)
   if (drafts) queryClient.setQueryData(['drafts', scope], drafts)
-  if (drafted) queryClient.setQueryData(['drafted', scope, 'list', null], drafted)
+  if (drafted instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['drafted', scope, 'list', null] }).setState({ status: 'error', error: drafted, fetchStatus: 'idle' })
+  else if (drafted) queryClient.setQueryData(['drafted', scope, 'list', null], drafted)
   if (request?.data instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['team-request', scope, request.id] }).setState({ status: 'error', error: request.data, fetchStatus: 'idle' })
   else if (request?.data) queryClient.setQueryData(['team-request', scope, request.id], request.data)
   if (useCases instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['use-cases', scope] }).setState({ status: 'error', error: useCases, fetchStatus: 'idle' })
   else if (useCases !== 'loading') queryClient.setQueryData(['use-cases', scope], useCases.map((useCase) => asSeenBy(me, useCase)))
+  if (stale) queryClient.getQueryCache().find({ queryKey: ['use-cases', scope] })?.setState({ status: 'error', error: new ApiError(503, null), fetchStatus: 'idle' })
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
-        <MemoryRouter initialEntries={[{ pathname: path, search: request ? `?request=${request.id}` : '', state }]}>
+        <MemoryRouter initialEntries={[{ pathname: path, search: search ?? (request ? `?request=${request.id}` : ''), state }]}>
           <App now={() => NOW} />
         </MemoryRouter>
       </ApiProvider>
@@ -645,5 +652,43 @@ describe('the sandbox is not started from Workflows (ADR 0066, point 5)', () => 
       expect(html).not.toContain('data-section="build-in-sandbox"')
       expect(text(html)).not.toMatch(/Build it in the sandbox|sandbox/i)
     }
+  })
+})
+
+/** Desktop review F15: a list that couldn't be read never looks like an empty one. */
+describe('Workflows when part of the list can’t be read', () => {
+  it('says the drafted workflows are missing and offers Try again', () => {
+    const said = text(mainOf(render({ drafted: new ApiError(503, null) })))
+    expect(said).toContain(DRAFTS_UNREAD)
+    expect(said).toContain('Try again')
+    expect(said).toContain('Morning bug report check')
+  })
+
+  it('keeps the list it read last, says so and offers Try again', () => {
+    const said = text(mainOf(render({ stale: true, drafted: [] })))
+    expect(said).toContain(LIST_STALE)
+    expect(said).toContain('Morning bug report check')
+  })
+
+  it('says nothing more when every read worked', () => {
+    const said = text(mainOf(render({ drafted: [] })))
+    expect(said).not.toContain(DRAFTS_UNREAD)
+    expect(said).not.toContain(LIST_STALE)
+  })
+})
+
+/** Desktop review F24: search and filter are in the address, so Back from a workflow finds the list as it was left. */
+describe('Workflows’ search in the address', () => {
+  it('draws the search and filter the address names', () => {
+    const html = mainOf(render({ drafted: [], search: '?q=bug' }))
+    expect(html).toMatch(/<input[^>]*id="find-workflows"[^>]*value="bug"/)
+    expect(text(html)).toContain('Morning bug report check')
+    expect(text(html)).not.toContain(WATCHLIST.name)
+  })
+
+  it('reads an unknown filter as All', () => {
+    expect(filterFrom('nonsense')).toBe('all')
+    expect(filterFrom('paused')).toBe('paused')
+    expect(filterFrom(null)).toBe('all')
   })
 })
