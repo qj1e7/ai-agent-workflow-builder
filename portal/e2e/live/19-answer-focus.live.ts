@@ -202,7 +202,7 @@ test.describe('what arrives never takes focus from someone who has moved on', ()
       reply: { ...NO_PARTS, answer: 'cant', cant: [{ kind: 'do', text: 'email it to the team', note: 'I can’t send email yet.', needs: 'new_system', system: 'email', instead: null, unsupported: false }], alternative: null, draft_words: null },
       held: ['POST', '**/api/v1/team-requests', { request_id: 'req_focus', delivery: null }, 201] as const,
       opens: 'Ask the team',
-      button: (page: Page) => newestAnswer(page).getByRole('button', { name: 'Save the request' }),
+      button: (page: Page) => newestAnswer(page).getByRole('button', { name: /^Save (the request|and notify Teams)$/ }),
       done: (page: Page) => newestAnswer(page).getByText('Saved as a request for the team.'),
       target: (page: Page) => newestAnswer(page).getByRole('status').filter({ hasText: 'Saved as a request for the team.' }),
     },

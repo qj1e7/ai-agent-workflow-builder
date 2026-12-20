@@ -5,6 +5,18 @@ import type { ReplyIn, TeamRequestView } from './types'
 
 export const requestKey = (user: string, requestId: string) => ['team-request', user, requestId] as const
 
+export const teamRequestsKey = (user: string) => ['team-requests', user] as const
+
+/** Every request for the team, the newest first, as any Operator or Approver may read them. */
+export function useTeamRequests() {
+  const client = useApiClient()
+  const user = useCacheScope()
+  return useQuery({
+    queryKey: teamRequestsKey(user),
+    queryFn: async () => unwrap(await client.GET('/api/v1/team-requests')).requests,
+  })
+}
+
 export function useTeamRequest(requestId: string) {
   const client = useApiClient()
   const user = useCacheScope()
@@ -15,7 +27,7 @@ export function useTeamRequest(requestId: string) {
   })
 }
 
-/** A reply changes Following up and, for the asker, Needs you, so Home is read again with the request. */
+/** A reply changes Following up, Team requests and, for the asker, Needs you, so Home and the list are read again with the request. */
 export function useReplyToRequest(requestId: string) {
   const client = useApiClient()
   const queryClient = useQueryClient()
@@ -24,7 +36,7 @@ export function useReplyToRequest(requestId: string) {
     mutationFn: async (reply: ReplyIn) =>
       unwrap(await client.POST('/api/v1/team-requests/{request_id}/replies', { params: { path: { request_id: requestId } }, body: reply })),
     onSuccess: (view: TeamRequestView) => queryClient.setQueryData(requestKey(user, requestId), view),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['home'] }),
+    onSettled: () => Promise.all(['home', 'team-requests'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   })
 }
 
@@ -37,6 +49,6 @@ export function useMarkRequestSeen(requestId: string) {
     mutationFn: async (through: string) =>
       unwrap(await client.POST('/api/v1/team-requests/{request_id}/seen', { params: { path: { request_id: requestId } }, body: { through } })),
     onSuccess: (view: TeamRequestView) => queryClient.setQueryData(requestKey(user, requestId), view),
-    onSettled: () => queryClient.invalidateQueries({ queryKey: ['home'] }),
+    onSettled: () => Promise.all(['home', 'team-requests'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   })
 }

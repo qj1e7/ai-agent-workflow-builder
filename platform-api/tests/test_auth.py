@@ -172,6 +172,7 @@ def test_dev_mode_rejects_missing_or_unknown_user(headers: dict[str, str]):
                 "approval_off": None,
                 "real_person": None,
                 "can_act_as": False,
+                "practice_jira": True,
             },
         ),
         (
@@ -186,6 +187,7 @@ def test_dev_mode_rejects_missing_or_unknown_user(headers: dict[str, str]):
                 "approval_off": None,
                 "real_person": None,
                 "can_act_as": False,
+                "practice_jira": True,
             },
         ),
     ],
@@ -193,6 +195,13 @@ def test_dev_mode_rejects_missing_or_unknown_user(headers: dict[str, str]):
 def test_me_answers_who_the_platform_thinks_you_are(user: str, me: dict[str, object]):
     client = TestClient(create_app(LOCAL))
     assert client.get("/api/v1/me", headers={"X-Dev-User": user}).json() == me
+
+
+def test_me_says_the_practice_jira_is_off_with_a_real_jira():
+    real_jira = {"JIRA_BASE_URL": "https://jira.example.com", "JIRA_API_TOKEN": "pat"}
+    client = TestClient(create_app({**LOCAL, **real_jira}))
+    me = client.get("/api/v1/me", headers={"X-Dev-User": "alice"}).json()
+    assert me["practice_jira"] is False
 
 
 def test_me_needs_a_signed_in_user():

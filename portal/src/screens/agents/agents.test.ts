@@ -48,6 +48,12 @@ describe('platform agents', () => {
     ])
     expect(PLATFORM_AGENT_MARK).toBe('Platform agent')
   })
+
+  it('describes the Planner as making any workflow, not only release checks', () => {
+    const planner = PLATFORM_AGENTS.find((agent) => agent.id === 'planner')
+    expect(planner?.what).toBe('Turns what you describe into a workflow, for Jira, Confluence, Teams and more, and answers questions about your workflows, runs and approvals.')
+    expect(planner?.steps).toContain('Draft a workflow from the request, or send a release check to the Software watchlist')
+  })
 })
 
 describe('tools', () => {

@@ -5,10 +5,11 @@ import { useErrorWords } from '../../api/context'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { useLatch } from '../../api/latch'
 import { useAskTheTeam } from '../../api/supportQueries'
+import { useTeamsPosts } from '../../api/teamsQueries'
 import { Button } from '../../ui/Button'
 import { hasMovedOn } from '../../ui/focus'
 import { IconCheck } from '../../ui/icons'
-import { deliveryWords, FOLLOWING_UP_WORDS, NOTE_LIMIT } from '../run/support'
+import { deliveryWords, FOLLOWING_UP_WORDS, NOTE_LIMIT, teamRequestDestination } from '../run/support'
 import { requestPath } from '../workflows/requests'
 import { useMainButton } from './primary'
 import styles from './Planner.module.css'
@@ -36,6 +37,8 @@ export function AskTheTeam({ capability, starter, label = 'Ask the team', second
   const [note, setNote] = useState(starter)
   const [key] = useState(newIdempotencyKey)
   const ask = useAskTheTeam()
+  const teams = useTeamsPosts()
+  const destination = teamRequestDestination(teams.data?.rows)
   const field = useRef<HTMLTextAreaElement>(null)
   const opener = useRef<HTMLButtonElement>(null)
   const sentNote = useRef<HTMLDivElement>(null)
@@ -93,11 +96,11 @@ export function AskTheTeam({ capability, starter, label = 'Ask the team', second
       <label htmlFor={noteId}>What should the team know?</label>
       <textarea id={noteId} ref={field} value={note} maxLength={NOTE_LIMIT} aria-describedby={helpId} onChange={(event) => setNote(event.target.value)} />
       <span id={helpId} className={styles['note']}>
-        The team sees this and decides. Don’t paste passwords or keys.
+        The team sees this and decides. Don’t paste passwords or keys. {destination.note}
       </span>
       <div className={styles['buttons']}>
         <Button loading={ask.isPending} disabled={note.trim() === ''} onClick={press}>
-          Save the request
+          {destination.button}
         </Button>
         <Button
           onClick={() => {

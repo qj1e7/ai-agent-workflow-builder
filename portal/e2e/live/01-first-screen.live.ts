@@ -135,9 +135,9 @@ test('Settings at the rail’s foot opens Settings, and a path that does not exi
 
 test('Teams opens a dialog, Escape closes it, and focus goes back to the Teams button', async ({ page }, info) => {
   await page.goto('/')
-  const teams = page.getByRole('button', { name: /^Teams, practice copy/ })
+  const teams = page.getByRole('button', { name: /^Practice Teams/ })
   await teams.click()
-  const dialog = page.getByRole('dialog', { name: 'Teams, practice copy' })
+  const dialog = page.getByRole('dialog', { name: 'Practice Teams' })
   await expect(dialog).toContainText('Microsoft Teams')
   await expect(dialog).toContainText('Practice copy. Nothing reaches the real Teams.')
   await expect(dialog.getByRole('button', { name: 'Close Teams' })).toBeFocused()
@@ -149,8 +149,8 @@ test('Teams opens a dialog, Escape closes it, and focus goes back to the Teams b
 
 test('Teams closes with its Close button, or with a click outside it, and focus goes back to the Teams button', async ({ page }) => {
   await page.goto('/')
-  const teams = page.getByRole('button', { name: /^Teams, practice copy/ })
-  const dialog = page.getByRole('dialog', { name: 'Teams, practice copy' })
+  const teams = page.getByRole('button', { name: /^Practice Teams/ })
+  const dialog = page.getByRole('dialog', { name: 'Practice Teams' })
   await teams.click()
   await expect(dialog.getByRole('button', { name: 'Close Teams' })).toHaveText('Close')
   await dialog.getByRole('button', { name: 'Close Teams' }).click()
@@ -166,8 +166,8 @@ test('Teams closes with its Close button, or with a click outside it, and focus 
 
 test('Tab and Shift+Tab stay inside the open Teams drawer', async ({ page }) => {
   await page.goto('/')
-  await page.getByRole('button', { name: /^Teams, practice copy/ }).click()
-  const dialog = page.getByRole('dialog', { name: 'Teams, practice copy' })
+  await page.getByRole('button', { name: /^Practice Teams/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Practice Teams' })
   await expect(dialog.getByRole('button', { name: 'Close Teams' })).toBeFocused()
   for (const key of ['Tab', 'Shift+Tab']) {
     for (let press = 0; press < 12; press += 1) {
@@ -183,8 +183,8 @@ test('Teams pressed before the signed-in person is known still puts focus on Clo
     await route.continue()
   })
   await page.goto('/')
-  await page.getByRole('button', { name: /^Teams, practice copy/ }).click()
-  const dialog = page.getByRole('dialog', { name: 'Teams, practice copy' })
+  await page.getByRole('button', { name: /^Practice Teams/ }).click()
+  const dialog = page.getByRole('dialog', { name: 'Practice Teams' })
   await expect(dialog).toContainText('Microsoft Teams')
   await expect(dialog.getByRole('button', { name: 'Close Teams' })).toBeFocused()
 })
@@ -218,7 +218,7 @@ test('Tab reaches every rail control with a visible focus ring, and the skip lin
   const walk = await walkTabs(page)
   const labels = walk.stops.map((stop) => stop.label)
   expect(labels[0], `the skip link is the first stop; stops: ${labels.join(', ')}`).toBe('Skip to main content')
-  for (const name of ['Home', 'Workflows', 'Activity', 'Approvals', 'Teams, practice copy', 'Settings', 'Help and tour', 'Alice']) {
+  for (const name of ['Home', 'Workflows', 'Activity', 'Approvals', 'Practice Teams', 'Settings', 'Help and tour', 'Alice']) {
     expect(labels.filter((label) => label.includes(name)).length, `Tab reaches ${name}; stops: ${labels.join(', ')}`).toBeGreaterThan(0)
   }
   expect(walk.unreached, 'controls Tab never reached').toEqual([])
@@ -258,9 +258,9 @@ for (const [size, options] of [
     // The person menu covers the rail above the person in a narrow window, so it closes before Teams is pressed, as a person would close it.
     await page.keyboard.press('Escape')
     await expect(page.getByRole('menu', { name: 'You' })).toBeHidden()
-    await page.getByRole('button', { name: /^Teams, practice copy/ }).click()
+    await page.getByRole('button', { name: /^Practice Teams/ }).click()
     // In a narrow window the menu drawer is a dialog too, and Teams opens from inside it.
-    await expect(page.getByRole('dialog', { name: 'Teams, practice copy' })).toBeVisible()
+    await expect(page.getByRole('dialog', { name: 'Practice Teams' })).toBeVisible()
     await settled(page)
     await expectAccessible(page, path.join(OUT, 'axe'), `home-teams-${size}`)
     await shot(page, info, `p1-08-teams-${size}`)
@@ -291,7 +291,7 @@ test('at 390 px wide the page does not scroll sideways, and every rail item can 
     expect(widths.scroll, `${label}: no sideways scroll`).toBeLessThanOrEqual(widths.client)
   }
   await openMenu(page)
-  for (const control of [mainMenu(page).getByRole('button', { name: /^Teams, practice copy/ }), mainMenu(page).getByRole('link', { name: 'Settings', exact: true }), mainMenu(page).getByRole('button', { name: 'Help and tour' })]) {
+  for (const control of [mainMenu(page).getByRole('button', { name: /^Practice Teams/ }), mainMenu(page).getByRole('link', { name: 'Settings', exact: true }), mainMenu(page).getByRole('button', { name: 'Help and tour' })]) {
     const box = await control.boundingBox()
     expect((box?.x ?? -1) >= 0 && (box?.x ?? 0) + (box?.width ?? 0) <= 390, 'the rail’s foot fits within 390 px').toBe(true)
   }

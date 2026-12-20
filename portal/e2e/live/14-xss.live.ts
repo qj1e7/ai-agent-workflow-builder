@@ -64,7 +64,7 @@ test("untrusted card text stays text in the browser and the live page sends a st
   expect(csp).toContain("script-src 'self'");
   expect(csp).not.toMatch(/unsafe-inline|unsafe-eval/i);
 
-  await page.getByRole("button", { name: /^Teams, practice copy/ }).click();
+  await page.getByRole("button", { name: /^Practice Teams/ }).click();
   const rows = page.locator('ol[aria-label="Messages"] > li');
   await expect(rows).toHaveCount(messages.length);
 

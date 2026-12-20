@@ -29,7 +29,7 @@ const OLDER: MockJiraTicket = {
 }
 
 interface Setup {
-  readonly tickets?: readonly MockJiraTicket[] | 'error'
+  readonly tickets?: readonly MockJiraTicket[] | 'error' | 'missing'
   readonly me?: Me
   readonly path?: string
 }
@@ -41,13 +41,13 @@ function render({ tickets = [FIRST, OLDER], me = ALICE, path = '/jira' }: Setup 
   })
   queryClient.setQueryData(['me', session.cacheScope()], me)
   const key = ['jira-tickets', session.cacheScope()]
-  if (tickets === 'error')
+  if (tickets === 'error' || tickets === 'missing')
     queryClient
       .getQueryCache()
       .build(queryClient, { queryKey: key })
       .setState({
         status: 'error',
-        error: new ApiError(500, {}),
+        error: new ApiError(tickets === 'missing' ? 404 : 500, {}),
         fetchStatus: 'idle',
       })
   else queryClient.setQueryData(key, tickets)
@@ -154,6 +154,14 @@ describe('the practice Jira page', () => {
     const html = render({ tickets: 'error' })
     expect(text(html)).toContain('The tickets could not be loaded.')
     expect(buttons(html)).toContain('Try again')
+  })
+
+  it('says the practice Jira is off here, with a way back to Workflows and no Try again, when the platform serves none', () => {
+    for (const html of [render({ me: { ...ALICE, practice_jira: false } }), render({ tickets: 'missing' })]) {
+      expect(text(html)).toContain('The practice Jira is not on here. This platform uses a real Jira, so ticket links open there.')
+      expect(html).toMatch(/<a[^>]*href="\/workflows"[^>]*>Go to Workflows<\/a>/)
+      expect(buttons(html)).not.toContain('Try again')
+    }
   })
 
   it('keeps an empty status line on the page so a screen reader hears each message', () => {

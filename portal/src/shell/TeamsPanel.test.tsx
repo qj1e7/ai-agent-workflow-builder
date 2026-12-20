@@ -8,12 +8,12 @@ import { environmentManager, QueriesObserver, QueryClient, QueryClientProvider }
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { createApiClient } from '../api/client'
+import { ApiError, createApiClient } from '../api/client'
 import { ApiProvider } from '../api/context'
 import { approvalQuery } from '../api/queries'
 import { authorizedFetch, createDevSession } from '../api/session'
 import type { ApprovalView, Me, RunView, RunViewOf, TeamsStubMessage } from '../api/types'
-import { BADGE_MAX_ASKS, BADGE_POLL_MS, badgeAsks, badgeText, DrawerHead, Message, MessageBody, teamsLabel, SEE_EVERY_ITEM, TeamsDecide, TEAMS_TITLE, withDeploys } from './TeamsPanel'
+import { BADGE_MAX_ASKS, BADGE_POLL_MS, badgeAsks, badgeText, Drawer, DrawerHead, Message, MessageBody, teamsLabel, SEE_EVERY_ITEM, TeamsDecide, TEAMS_TITLE, teamsDrawerWords, withDeploys } from './TeamsPanel'
 import { wrapTabIn } from '../ui/sidePanel'
 
 const BOB = bob as ApprovalView
@@ -86,12 +86,52 @@ describe('a Tell notice in the practice copy', () => {
   })
 })
 
+describe('what the practice Teams drawer says', () => {
+  const approvals = (state: 'connected' | 'not_connected', channel: string | null) => [{ kind: 'approvals' as const, state, channel }]
+
+  it('says live notices go to the real channel, not here, while one is connected', () => {
+    expect(teamsDrawerWords(approvals('connected', 'Approvals'))).toEqual({
+      note: 'Practice copy. Live approval requests and stopped runs go to Approvals in Teams, not here. But Approve and Decline here are real.',
+      empty: 'No practice messages. Live ones go to Approvals in Teams.',
+      failed: 'Can’t load the practice messages.',
+    })
+  })
+
+  it('promises messages here only while no real channel is connected', () => {
+    const words = teamsDrawerWords(approvals('not_connected', null))
+    expect(words.note).toBe('Practice copy. Nothing reaches the real Teams. But Approve and Decline are real.')
+    expect(words.empty).toBe('No messages yet. When a run stops or needs an approval, its message shows here.')
+  })
+
+  it('shows a failed read with Try again, never as an empty list', () => {
+    const session = createDevSession(null)
+    const queryClient = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
+    queryClient.getQueryCache().build(queryClient, { queryKey: ['teams-messages', session.cacheScope()] }).setState({ status: 'error', error: new ApiError(503, null), fetchStatus: 'idle' })
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={queryClient}>
+        <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
+          <MemoryRouter>
+            <Drawer me={{ id: 'bob', display: 'Bob', roles: ['approver'] }} onClose={() => undefined} onOpen={() => undefined} />
+          </MemoryRouter>
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(text(html)).toContain('Can’t load the practice messages. Try again')
+    expect(text(html)).not.toContain('No messages yet')
+    expect(text(html)).not.toContain('No practice messages')
+  })
+
+  it('names no channel while where messages go is not known', () => {
+    expect(teamsDrawerWords(undefined).empty).toBe('No practice messages yet.')
+  })
+})
+
 describe('the Teams button', () => {
   it('says how many approvals wait for the signed-in person', () => {
     expect(teamsLabel({ count: 0, atLeast: false })).toBe(TEAMS_TITLE)
-    expect(teamsLabel({ count: 1, atLeast: false })).toBe('Teams, practice copy, 1 approval waiting for you')
-    expect(teamsLabel({ count: 3, atLeast: false })).toBe('Teams, practice copy, 3 approvals waiting for you')
-    expect(teamsLabel({ count: BADGE_MAX_ASKS, atLeast: true })).toBe(`Teams, practice copy, ${BADGE_MAX_ASKS} or more approvals waiting for you`)
+    expect(teamsLabel({ count: 1, atLeast: false })).toBe('Practice Teams, 1 approval waiting for you')
+    expect(teamsLabel({ count: 3, atLeast: false })).toBe('Practice Teams, 3 approvals waiting for you')
+    expect(teamsLabel({ count: BADGE_MAX_ASKS, atLeast: true })).toBe(`Practice Teams, ${BADGE_MAX_ASKS} or more approvals waiting for you`)
   })
 
   it('shows a count, or the most it counts with a plus', () => {
@@ -106,7 +146,7 @@ describe('the badge with set-up approvals', () => {
     expect(withDeploys({ count: 2, atLeast: false }, 1)).toEqual({ count: 3, atLeast: false })
     expect(withDeploys({ count: 0, atLeast: false }, 2)).toEqual({ count: 2, atLeast: false })
     expect(badgeText(withDeploys({ count: 0, atLeast: false }, 1))).toBe('1')
-    expect(teamsLabel(withDeploys({ count: 1, atLeast: false }, 1))).toBe('Teams, practice copy, 2 approvals waiting for you')
+    expect(teamsLabel(withDeploys({ count: 1, atLeast: false }, 1))).toBe('Practice Teams, 2 approvals waiting for you')
   })
 
   it('keeps counting “or more” when the runs were cut at the most it asks about', () => {

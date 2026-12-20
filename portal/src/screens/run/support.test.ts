@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import { deliveryWords, failureText, NOTE_LIMIT, NOTE_ROOM, reportNote } from './support'
+import type { TeamsPostOut } from '../../api/types'
+import { deliveryWords, failureText, NOTE_LIMIT, NOTE_ROOM, reportNote, teamRequestDestination } from './support'
 
 describe('the failure text', () => {
   it('drops the error type and keeps every sentence the platform wrote', () => {
@@ -41,5 +42,39 @@ describe('where the card went', () => {
     expect(deliveryWords({ posted_to_teams: false, not_posted_because: 'failed' })).toContain('Teams did not take it')
     expect(deliveryWords({ posted_to_teams: false, not_posted_because: 'posting' })).toContain('still going')
     expect(deliveryWords({ posted_to_teams: false, not_posted_because: 'no_channel' })).not.toMatch(/was (also )?posted/)
+  })
+})
+
+describe('where a team request goes, said before it is saved', () => {
+  const row = (kind: TeamsPostOut['kind'], state: TeamsPostOut['state'], channel: string | null, falls_back = false): TeamsPostOut =>
+    ({ kind, state, channel, falls_back, from_settings: true, flow: null, email_to: [], connected_by: null, connected_at: null, renewed_by: null, renewed_at: null })
+
+  it('names the team requests channel when it has its own', () => {
+    expect(teamRequestDestination([row('approvals', 'connected', 'Approvals'), row('requests', 'connected', 'Support asks')])).toEqual({
+      button: 'Save and notify Teams',
+      note: 'Saving also posts a card in Teams, in Support asks. The card links back here and leaves your note out.',
+    })
+  })
+
+  it('says when the card goes to the approval requests channel instead', () => {
+    expect(teamRequestDestination([row('approvals', 'connected', 'Approvals'), row('requests', 'not_connected', null, true)])).toEqual({
+      button: 'Save and notify Teams',
+      note: 'Saving also posts a card in Teams, in Approvals. Team requests have no channel of their own, so it goes where approval requests go. The card links back here and leaves your note out.',
+    })
+  })
+
+  it('names the channel plainly when it has no name', () => {
+    expect(teamRequestDestination([row('requests', 'connected', null)])?.note).toContain('in the team requests channel.')
+  })
+
+  it('keeps Save the request when nothing is posted', () => {
+    expect(teamRequestDestination([row('approvals', 'not_connected', null), row('requests', 'not_connected', null)])).toEqual({
+      button: 'Save the request',
+      note: 'No Teams channel is set up for team requests, so the team will see it only in the app.',
+    })
+  })
+
+  it('says it may post when where it goes is not known yet', () => {
+    expect(teamRequestDestination(undefined)).toEqual({ button: 'Save the request', note: 'It may also post a card in the team’s Teams channel.' })
   })
 })

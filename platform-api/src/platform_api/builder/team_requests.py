@@ -472,7 +472,10 @@ class TeamRequests:
                 if by_the_asker
                 else body.status
             )
-            keeps_done_at = by_the_asker and kept["status"] == "done" and body.status != "done"
+            # A request already closed keeps the day it closed, and the asker's second Done is a
+            # note, not a second closing.
+            again = by_the_asker and kept["status"] == "done"
+            keeps_done_at = kept["status"] == "done" and status == "done"
             row = await (
                 await uow.conn.execute(
                     "UPDATE builder.team_requests SET status = %(status)s,"
@@ -498,7 +501,7 @@ class TeamRequests:
                     replier.display,
                     uow.now,
                     body.text,
-                    "added" if by_the_asker and body.status != "done" else body.status,
+                    "added" if by_the_asker and (body.status != "done" or again) else body.status,
                 ),
             )
             replies = await _replies_of(uow, [request_id])

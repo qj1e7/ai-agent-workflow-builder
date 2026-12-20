@@ -13596,6 +13596,11 @@
             "title": "On List",
             "type": "boolean"
           },
+          "practice_jira": {
+            "description": "Whether the platform serves its practice Jira here: practice systems are on and no real Jira is set (ADR 0035). The Portal shows its practice Jira page only then.",
+            "title": "Practice Jira",
+            "type": "boolean"
+          },
           "real_person": {
             "anyOf": [
               {

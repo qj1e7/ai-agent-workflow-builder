@@ -1,13 +1,14 @@
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 import { Link } from 'react-router'
 import { useFollowingPages, useHome } from '../../api/homeQueries'
+import { useTeamRequests } from '../../api/requestQueries'
 import { Button } from '../../ui/Button'
 import { IconTrash } from '../../ui/icons'
 import { ProtoBook, ProtoRight } from '../../ui/protoIcons'
 import { Tile } from '../../ui/Tile'
 import { ShowMore } from '../../ui/ShowMore'
 import pageList from '../../shell/PageList.module.css'
-import { followingWords, requestPath } from './requests'
+import { followingWords, requestPath, teamRequestWords, waitingOnTheTeam } from './requests'
 import styles from './Workflows.module.css'
 
 function Section({ id, title, count, children }: { id: string; title: string; count?: number; children: ReactNode }) {
@@ -88,6 +89,39 @@ export function FollowingSection({ now, meId }: { now: Date; meId: string | unde
         })}
       </ul>
       <ShowMore shown={items.length} total={total} pager={pager} keys={items.map((item) => item.request_id)} rowAttr="data-request" />
+    </Section>
+  )
+}
+
+/**
+ * Requests other people asked that still wait on the team, so whoever answers can find one without its Teams card. The person's
+ * own requests stay under Following up. A list that can't be read shows nothing here: the link in Teams still opens each one.
+ */
+export function TeamRequestsSection({ now, meId }: { now: Date; meId: string | undefined }) {
+  const list = useTeamRequests()
+  const waiting = waitingOnTheTeam(list.data ?? [], meId)
+  if (waiting.length === 0) return null
+  return (
+    <Section id="team-requests" title="Team requests" count={waiting.length}>
+      <ul className={pageList['list']}>
+        {waiting.map((request) => {
+          const words = teamRequestWords(request, now)
+          return (
+            <li key={request.request_id} data-request={request.request_id}>
+              <Link to={requestPath(request.request_id)} className={pageList['row']}>
+                <Tile>
+                  <ProtoBook size={21} />
+                </Tile>
+                <span className={pageList['main']}>
+                  <b>{words.name}</b>
+                  <span className={pageList['sub']}>{words.sub}</span>
+                </span>
+                <ProtoRight size={17} />
+              </Link>
+            </li>
+          )
+        })}
+      </ul>
     </Section>
   )
 }

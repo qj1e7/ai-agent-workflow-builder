@@ -208,6 +208,7 @@ def test_me_describes_the_chosen_person_and_names_the_real_one():
         "approval_off": None,
         "real_person": {"id": "alice", "display": "Alice"},
         "can_act_as": True,
+        "practice_jira": True,
     }
 
 

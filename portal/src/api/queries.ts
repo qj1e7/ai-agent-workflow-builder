@@ -506,6 +506,9 @@ export function useMockJiraTickets(options?: QueryOptions) {
     queryKey: keys.jiraTickets(user),
     queryFn: async () => unwrap(await client.GET('/api/v1/mock-jira/tickets')).tickets,
     refetchInterval: pollEvery(options),
+    enabled: options?.enabled ?? true,
+    // The platform answers 404 when it serves no practice Jira, and asking again changes nothing.
+    retry: (count, error) => !(error instanceof ApiError && error.status === 404) && count < 3,
   })
 }
 

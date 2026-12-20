@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef, useState, type SyntheticEvent } from 'react'
 import { useHome } from '../api/homeQueries'
 import { useApproval, useApprovals, useRuns, useTeamsMessages } from '../api/queries'
-import type { ApprovalView, Me, RunState, RunView, TeamsStubMessage } from '../api/types'
+import { useTeamsPosts } from '../api/teamsQueries'
+import type { ApprovalView, Me, RunState, RunView, TeamsPostOut, TeamsStubMessage } from '../api/types'
 import { APPROVE, canDecideNow, partyOf, useDecision, type Decision } from '../screens/run/decision'
 import { cardTime } from '../screens/run/words'
 import { tourMark } from '../tour/mark'
@@ -15,10 +16,33 @@ import { PRODUCT } from './product'
 import { AdaptiveCardView } from './TeamsCard'
 import styles from './TeamsPanel.module.css'
 
-export const TEAMS_TITLE = 'Teams, practice copy'
+export const TEAMS_TITLE = 'Practice Teams'
 export const TEAMS_EMPTY_WORDS = 'No messages yet. When a run stops or needs an approval, its message shows here.'
 /** The tour's Teams step says it too. */
 export const TEAMS_NOTE = 'Practice copy. Nothing reaches the real Teams. But Approve and Decline are real.'
+
+export interface DrawerWords {
+  readonly note: string
+  readonly empty: string
+  readonly failed: string
+}
+
+/**
+ * The drawer's words, by where approval requests and stopped runs really go. While a real channel is connected they go there, so
+ * the drawer never promises them here. While that is not known yet, it names no channel.
+ */
+export function teamsDrawerWords(rows: readonly Pick<TeamsPostOut, 'kind' | 'state' | 'channel'>[] | undefined): DrawerWords {
+  const failed = 'Can’t load the practice messages.'
+  if (rows === undefined) return { note: 'Practice copy. But Approve and Decline here are real.', empty: 'No practice messages yet.', failed }
+  const approvals = rows.find((row) => row.kind === 'approvals')
+  if (approvals?.state !== 'connected') return { note: TEAMS_NOTE, empty: TEAMS_EMPTY_WORDS, failed }
+  const where = approvals.channel ?? 'the approval requests channel'
+  return {
+    note: `Practice copy. Live approval requests and stopped runs go to ${where} in Teams, not here. But Approve and Decline here are real.`,
+    empty: `No practice messages. Live ones go to ${where} in Teams.`,
+    failed,
+  }
+}
 
 export const BADGE_POLL_MS = 30_000
 export const BADGE_MAX_ASKS = 9
@@ -186,15 +210,16 @@ export function DrawerHead({ note, onClose }: { note: string; onClose: () => voi
   )
 }
 
-function Drawer({ me, onClose, onOpen }: { me: Me; onClose: () => void; onOpen: () => void }) {
+export function Drawer({ me, onClose, onOpen }: { me: Me; onClose: () => void; onOpen: () => void }) {
   const messages = useTeamsMessages({ poll: true })
+  const words = teamsDrawerWords(useTeamsPosts().data?.rows)
   const shown = (messages.data ?? []).slice(-SHOWN_MESSAGES)
   const channel = shown.at(-1)?.channel
   const inner = useStuckToBottom()
 
   return (
     <div className={styles['inner']} ref={inner}>
-      <DrawerHead note={TEAMS_NOTE} onClose={onClose} />
+      <DrawerHead note={words.note} onClose={onClose} />
       <p className={styles['channel']}>
         {channel ? <b># {channel}</b> : null}
         <span className={styles['signedIn']}>
@@ -208,8 +233,14 @@ function Drawer({ me, onClose, onOpen }: { me: Me; onClose: () => void; onOpen: 
               <Message key={message.id} message={message} me={me} onOpen={onOpen} />
             ))}
           </ol>
+        ) : messages.isError ? (
+          // A failed read is never shown as an empty list: Try again reads it once more.
+          <div className={styles['empty']} role="alert">
+            <p>{words.failed}</p>
+            <Button onClick={() => void messages.refetch()}>Try again</Button>
+          </div>
         ) : (
-          <p className={styles['empty']}>{messages.isPending ? 'Loading messages' : TEAMS_EMPTY_WORDS}</p>
+          <p className={styles['empty']}>{messages.isPending ? 'Loading messages' : words.empty}</p>
         )}
       </div>
     </div>
@@ -289,7 +320,7 @@ export function TeamsButton({ person, className, labelClassName, countClassName 
     <>
       <button ref={button} type="button" className={className} aria-label={label} title={label} onClick={() => setOpen(true)} {...tourMark('teams')}>
         <ChatIcon size={19} />
-        <span className={labelClassName}>Teams</span>
+        <span className={labelClassName}>{TEAMS_TITLE}</span>
         {badge ? (
           <span className={countClassName} data-tone="wait" aria-hidden="true">
             {badge}

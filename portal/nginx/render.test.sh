@@ -198,6 +198,13 @@ expect_refused client-id-newline OIDC_CLIENT_ID -e "OIDC_AUTHORITY=$ENTRA" -e "O
 expect_refused scope-newline OIDC_SCOPE -e "OIDC_AUTHORITY=$ENTRA" -e "OIDC_CLIENT_ID=$CLIENT" -e "OIDC_SCOPE=$SCOPE
 \"}"
 
+# Chrome no longer knows interest-cohort, and logs a warning for it on every page load.
+if grep -q 'interest-cohort' "$here/default.conf.template"; then
+  bad "Permissions-Policy names interest-cohort, which Chrome warns about on every load"
+else
+  ok "Permissions-Policy names only features the browser knows"
+fi
+
 if [ "$failures" = 0 ]; then
   echo "render.test.sh: all checks passed"
 else

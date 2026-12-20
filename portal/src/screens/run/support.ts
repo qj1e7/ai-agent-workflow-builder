@@ -1,4 +1,4 @@
-import type { TeamRequestView } from '../../api/types'
+import type { TeamRequestView, TeamsPostOut } from '../../api/types'
 import { withCurrentNames } from './words'
 
 export const NOTE_ROOM = 500
@@ -54,4 +54,32 @@ export function deliveryWords(sent: Pick<TeamRequestView, 'posted_to_teams' | 'n
     default:
       return 'The team will see it in the app.'
   }
+}
+
+export interface RequestDestination {
+  readonly button: string
+  readonly note: string
+}
+
+const CARD_WORDS = 'The card links back here and leaves your note out.'
+
+/**
+ * Where a new team request's card goes, said before Save (ADR 0038): the team requests channel, else the approval requests one,
+ * else nowhere. Unknown rows, while Settings is read or can't be, only say it may post.
+ */
+export function teamRequestDestination(rows: readonly TeamsPostOut[] | undefined): RequestDestination {
+  if (rows === undefined) return { button: 'Save the request', note: 'It may also post a card in the team’s Teams channel.' }
+  const own = rows.find((row) => row.kind === 'requests')
+  const approvals = rows.find((row) => row.kind === 'approvals')
+  if (own?.state === 'connected') {
+    return { button: 'Save and notify Teams', note: `Saving also posts a card in Teams, in ${own.channel ?? 'the team requests channel'}. ${CARD_WORDS}` }
+  }
+  if (own?.falls_back && approvals?.state === 'connected') {
+    const where = approvals.channel ?? 'the approval requests channel'
+    return {
+      button: 'Save and notify Teams',
+      note: `Saving also posts a card in Teams, in ${where}. Team requests have no channel of their own, so it goes where approval requests go. ${CARD_WORDS}`,
+    }
+  }
+  return { button: 'Save the request', note: 'No Teams channel is set up for team requests, so the team will see it only in the app.' }
 }

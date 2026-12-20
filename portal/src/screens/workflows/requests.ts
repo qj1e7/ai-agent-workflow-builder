@@ -35,6 +35,17 @@ export function followingWords(item: FollowingUpItem, now: Date, meId: string | 
   return { name: oneLine(item.note), sub: `${requestKindWords(item.kind)} · ${lineWhen(item.asked_at, now)} · ${stand}` }
 }
 
+/** A request in Team requests: what was asked, who asked, and where it stands. */
+export function teamRequestWords(request: TeamRequestView, now: Date): { readonly name: string; readonly sub: string } {
+  const stand = request.replies.length === 0 ? `${requestStatusWords(request.status)}. Nobody has replied yet.` : `${requestStatusWords(request.status)}.`
+  return { name: oneLine(request.note), sub: `${requestKindWords(request.kind)} · ${request.asked_by_name} · ${lineWhen(request.asked_at, now)} · ${stand}` }
+}
+
+/** The requests someone else asked that still wait on the team. The person's own are under Following up. */
+export function waitingOnTheTeam(requests: readonly TeamRequestView[], meId: string | undefined): TeamRequestView[] {
+  return requests.filter((request) => request.status !== 'done' && request.asked_by !== meId)
+}
+
 /** What a reply did. The platform says so in the reply's status. */
 export function replyWords(reply: ReplyView): string {
   switch (reply.status) {
@@ -54,6 +65,12 @@ export function newestReplyToAsker(request: TeamRequestView): string | null {
 }
 
 export const MAX_REPLY = 1000
+
+/** The line after a reply is sent: the asker's Mark done says so plainly, so it never reads as just another note. */
+export function sentWords(mine: boolean, sets: 'answered' | 'done'): string {
+  if (mine) return sets === 'done' ? 'Marked done.' : 'Added.'
+  return sets === 'done' ? 'Reply sent. The request is done.' : 'Reply sent.'
+}
 
 export type NoRequest = 'missing' | 'failed'
 

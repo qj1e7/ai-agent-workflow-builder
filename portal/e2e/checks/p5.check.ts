@@ -30,8 +30,8 @@ interface Approval {
 const OPEN_LINK = 'Open in AI Workflow Builder'
 /** The card is the same for everyone in the channel, so it names who cannot decide rather than telling the reader. */
 const CARD_OWN_WORK = 'Alice can’t decide, because this run is their own work.'
-const TEAMS_BUTTON = /^Teams, practice copy/
-const TEAMS_PANEL = 'Teams, practice copy'
+const TEAMS_BUTTON = /^Practice Teams/
+const TEAMS_PANEL = 'Practice Teams'
 
 interface Step {
   key: string
@@ -723,7 +723,7 @@ test('@review-video a run that waits, is approved on its page, and finishes', as
     await page.waitForTimeout(4_000)
     await page.evaluate(() => window.scrollTo({ top: 0, behavior: 'smooth' }))
     await page.waitForTimeout(4_500)
-    await page.getByRole('button', { name: /^Teams, practice copy/ }).click()
+    await page.getByRole('button', { name: /^Practice Teams/ }).click()
     await page.waitForTimeout(5_000)
     await page.keyboard.press('Escape')
     await page.waitForTimeout(2_000)

@@ -459,8 +459,10 @@ describe('when the platform is down', () => {
 describe('the way in to the practice Jira', () => {
   const jiraLink = /<a\b[^>]*aria-label="Jira, practice copy"[^>]*href="\/jira"[^>]*>[\s\S]*?<\/a>/
 
+  const PRACTICE: Me = { ...ALICE, practice_jira: true }
+
   it('is a link at the rail’s foot, next to Teams and Settings, with a visible Jira label, and not among its pages', () => {
-    const html = render()
+    const html = render({ me: PRACTICE })
     const link = jiraLink.exec(footOf(html))?.[0] ?? ''
     expect(text(link)).toBe('Jira')
     expect(railLabels(html)).not.toContain('Practice Jira')
@@ -472,7 +474,13 @@ describe('the way in to the practice Jira', () => {
   })
 
   it('is left out when a real Jira address is configured, because the page has nothing to show then', () => {
-    expect(railOf(render({ browseUrl: 'https://jira.example.test/browse/{key}' }))).not.toContain('href="/jira"')
+    expect(railOf(render({ me: PRACTICE, browseUrl: 'https://jira.example.test/browse/{key}' }))).not.toContain('href="/jira"')
+  })
+
+  it('is left out when the platform serves no practice Jira, even with no Jira address in the Portal’s settings', () => {
+    expect(railOf(render({ me: { ...ALICE, practice_jira: false } }))).not.toContain('href="/jira"')
+    expect(railOf(render()).length).toBeGreaterThan(0)
+    expect(railOf(render())).not.toContain('href="/jira"')
   })
 
   it('shows the practice Jira page at /jira/KEY with its own heading, loaded on demand', () => {
