@@ -32322,6 +32322,49 @@
     "/api/v1/runs": {
       "get": {
         "operationId": "list_runs_api_v1_runs_get",
+        "parameters": [
+          {
+            "description": "Only this workflow's runs.",
+            "in": "query",
+            "name": "use_case_id",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only this workflow's runs.",
+              "title": "Use Case Id"
+            }
+          },
+          {
+            "description": "Only runs in these states. Give it once for each state.",
+            "in": "query",
+            "name": "state",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "items": {
+                    "$ref": "#/components/schemas/RunState"
+                  },
+                  "type": "array"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "description": "Only runs in these states. Give it once for each state.",
+              "title": "State"
+            }
+          }
+        ],
         "responses": {
           "200": {
             "content": {
@@ -32352,6 +32395,16 @@
               }
             },
             "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
           },
           "503": {
             "content": {

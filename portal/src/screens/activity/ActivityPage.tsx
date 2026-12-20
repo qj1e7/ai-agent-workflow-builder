@@ -11,7 +11,7 @@ import { Link } from '../../ui/Link'
 import { Pill } from '../../ui/Pill'
 import styles from '../../shell/PageList.module.css'
 import type { StageTone } from '../run/words'
-import { ACTIVITY_PAGE, ALL_STATES, activityRows, filtered, filtersOf, startedWords, type ActivityRow } from './activity'
+import { ACTIVITY_PAGE, ALL_STATES, activityPoll, activityRows, filtered, filtersOf, startedWords, type ActivityRow } from './activity'
 
 const OPENED_FROM_ACTIVITY = fromPage('activity')
 
@@ -42,7 +42,7 @@ function Row({ row, now, nameOf }: { row: ActivityRow; now: Date; nameOf: (id: s
 
 /** Activity (ADR 0081): the runs of every workflow, newest first, with a filter by the states some run is in. */
 export function ActivityPage({ heading, lead, now }: { heading: string; lead: string; now: Date }) {
-  const runs = useRuns({ poll: true })
+  const runs = useRuns({ poll: activityPoll })
   const nameOf = useDisplayName()
   const words = useErrorWords()
   const [params, setParams] = useSearchParams()

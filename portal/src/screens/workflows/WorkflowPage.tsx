@@ -186,7 +186,7 @@ interface ViewProps {
 
 function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const id = useCase.use_case_id
-  const runs = useRuns({ poll: REFRESH_MS })
+  const runs = useRuns({ poll: REFRESH_MS, useCaseId: id })
   const nameOf = useDisplayName()
   const people = usePeopleList().data
   const words = useErrorWords()

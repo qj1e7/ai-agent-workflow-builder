@@ -9,6 +9,7 @@ import capabilities from '../../../contracts/fixtures/planner/capabilities.json'
 import { App } from '../App'
 import { ApiError } from '../api/client'
 import { ApiProvider } from '../api/context'
+import { keys } from '../api/queries'
 import { TicketLinksProvider } from '../api/ticketLinks'
 import { createDevSession, SIGNED_IN, type Session } from '../api/session'
 import type { DraftedItemView, HomeOut, Me, RunView, UseCaseView, WatchlistView } from '../api/types'
@@ -65,7 +66,7 @@ function render({ path = '/', me = ALICE, meError, oidc = false, browseUrl = nul
   }
   if (home) queryClient.setQueryData(['home', session.cacheScope()], home)
   if (useCases) queryClient.setQueryData(['use-cases', session.cacheScope()], useCases)
-  if (runs) queryClient.setQueryData(['runs', session.cacheScope()], runs)
+  if (runs) queryClient.setQueryData(keys.runs(session.cacheScope()), runs)
   if (drafted) queryClient.setQueryData(['drafted', session.cacheScope(), 'list', null], drafted)
   if (watchlist) queryClient.setQueryData(['watchlist', session.cacheScope()], watchlist)
   return renderToStaticMarkup(

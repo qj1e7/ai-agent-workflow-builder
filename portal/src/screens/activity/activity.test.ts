@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { RunView } from '../../api/types'
-import { activityRows, filtered, filtersOf, startedWords } from './activity'
+import { POLL_MS } from '../../api/queries'
+import { activityPoll, activityRows, filtered, filtersOf, RESTING_MS, startedWords } from './activity'
 
 const base = { events_url: '', last_seq: 0, test: false, trigger: 'person', updated_at: '2026-12-18T01:00:00Z', use_case_id: 'uc_1', use_case_version: 1, started_by: 'alice' }
 const run = (extra: Record<string, unknown>): RunView => ({ ...base, ...extra }) as unknown as RunView
@@ -40,5 +41,24 @@ describe('Activity’s rows', () => {
     expect(filtered(rows, 'done').map((row) => row.runId)).toEqual(['run_a', 'run_d'])
     expect(filtered(rows, 'waiting-for-approval')).toBe(rows)
     expect(filtered(rows, null)).toBe(rows)
+  })
+})
+
+describe('how often Activity reads the runs again', () => {
+  it('reads every few seconds while a run is moving, so its steps show as they happen', () => {
+    expect(activityPoll(RUNS)).toBe(POLL_MS)
+    for (const state of ['pending', 'proposed', 'acting']) expect(activityPoll([run({ run_id: 'run_e', state })])).toBe(POLL_MS)
+  })
+
+  it('reads less often once no run is moving, a run waiting for an Approver included', () => {
+    const ended = RUNS.filter((r) => r.state !== 'working')
+    expect(activityPoll(ended)).toBe(RESTING_MS)
+    expect(activityPoll([...ended, run({ run_id: 'run_e', state: 'awaiting_approval' })])).toBe(RESTING_MS)
+    expect(activityPoll([])).toBe(RESTING_MS)
+    expect(RESTING_MS).toBeGreaterThan(POLL_MS)
+  })
+
+  it('reads every few seconds before the first read has come back', () => {
+    expect(activityPoll(undefined)).toBe(POLL_MS)
   })
 })

@@ -4,7 +4,7 @@ from dataclasses import asdict
 from datetime import datetime
 from typing import Annotated, Any, Literal, Self, TypedDict
 
-from fastapi import APIRouter, Depends, Header, HTTPException, Request, Response
+from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
 from fastapi.responses import JSONResponse
 from pydantic import Field, TypeAdapter, model_validator
 
@@ -72,6 +72,7 @@ from platform_api.shared import (
     ProposalId,
     Role,
     RunId,
+    UseCaseId,
     UserId,
     has_id_shape,
 )
@@ -91,6 +92,7 @@ from platform_api.wire import (
     WireModel,
     error_response,
 )
+from platform_api.wire import RunState as RunStateName
 
 
 class WriteActionView(WireModel):
@@ -743,8 +745,23 @@ def _decision_out(decided: Decided) -> DecisionOut:
 
 
 @router.get("/api/v1/runs", tags=["orchestration"], responses=SIGNED_IN)
-async def list_runs(principal: CurrentPrincipal, orchestrator: CurrentOrchestrator) -> RunList:
-    return RunList(runs=[run_view(d, principal) for d in await orchestrator.list_runs()])
+async def list_runs(
+    principal: CurrentPrincipal,
+    orchestrator: CurrentOrchestrator,
+    use_case_id: Annotated[
+        str | None,
+        Query(min_length=1, max_length=200, description="Only this workflow's runs."),
+    ] = None,
+    state: Annotated[
+        list[RunStateName] | None,
+        Query(description="Only runs in these states. Give it once for each state."),
+    ] = None,
+) -> RunList:
+    details = await orchestrator.list_runs(
+        use_case_id=None if use_case_id is None else UseCaseId(use_case_id),
+        states=state or (),
+    )
+    return RunList(runs=[run_view(d, principal) for d in details])
 
 
 async def with_fix_offer(view: RunView, fixes: FixOffers | None, run_id: RunId) -> RunView:

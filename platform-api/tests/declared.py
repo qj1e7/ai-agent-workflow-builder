@@ -47,7 +47,7 @@ class FakeOrchestrator:
         self._retry = retry
         self._decide = decide
 
-    async def list_runs(self) -> list[Any]:
+    async def list_runs(self, **_: object) -> list[Any]:
         return []
 
     async def get_run(self, run_id: str) -> None:

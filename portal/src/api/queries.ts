@@ -13,6 +13,8 @@ import type {
   EventPage,
   QuestionView,
   RefusalOut,
+  RunState,
+  RunView,
   SaveIn,
   ScheduleSaveIn,
   ToolList,
@@ -25,7 +27,8 @@ export const POLL_MS = 3000
 export const keys = {
   devUsers: () => ['dev-users'] as const,
   me: (user: string) => ['me', user] as const,
-  runs: (user: string) => ['runs', user] as const,
+  /** Every run is under ['runs', user], so invalidating that reads each filtered list again too. */
+  runs: (user: string, useCaseId?: string, states?: readonly string[]) => ['runs', user, useCaseId ?? null, states ?? null] as const,
   run: (user: string, runId: string) => ['run', user, runId] as const,
   useCases: (user: string) => ['use-cases', user] as const,
   /** A run's events read as steps, for the board, the slim list and the workflow page. Under the run's own key, and per version (a state or the run's last event), so a run that moves on is read again. */
@@ -84,13 +87,32 @@ export function useMe(enabled = true, refreshMs?: number) {
   })
 }
 
-export function useRuns(options?: QueryOptions) {
+interface RunsOptions {
+  /** true polls every POLL_MS; a number polls that often; a function picks the time from the runs last read. */
+  poll?: boolean | number | ((runs: readonly RunView[] | undefined) => number | false)
+  enabled?: boolean
+  /** Only this workflow's runs. The API filters, so a page that needs a few runs doesn't read every run there is. */
+  useCaseId?: string
+  /** Only runs in these states. */
+  states?: readonly RunState[]
+}
+
+/** GET /api/v1/runs, with only the filters given, so no filter reads every run. */
+export async function fetchRuns(client: ApiClient, useCaseId?: string, states?: readonly RunState[]): Promise<RunView[]> {
+  const query = { ...(useCaseId === undefined ? {} : { use_case_id: useCaseId }), ...(states === undefined ? {} : { state: [...states] }) }
+  return unwrap(await client.GET('/api/v1/runs', { params: { query } })).runs
+}
+
+export function useRuns(options?: RunsOptions) {
   const client = useApiClient()
   const user = useCacheScope()
+  const useCaseId = options?.useCaseId
+  const states = options?.states === undefined ? undefined : [...options.states].sort()
+  const poll = options?.poll
   return useQuery({
-    queryKey: keys.runs(user),
-    queryFn: async () => unwrap(await client.GET('/api/v1/runs')).runs,
-    refetchInterval: pollEvery(options),
+    queryKey: keys.runs(user, useCaseId, states),
+    queryFn: () => fetchRuns(client, useCaseId, states),
+    refetchInterval: typeof poll === 'function' ? (query) => poll(query.state.data) : pollEvery(poll === undefined ? undefined : { poll }),
     enabled: options?.enabled ?? true,
   })
 }
