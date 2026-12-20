@@ -1,0 +1,71 @@
+# Planner conversation and reliability plan
+
+## Goal
+
+A support operator should be able to explain a task, answer short follow-ups, ask a side question, correct a detail and recover from a timeout without repeating the task. Preserve the existing desktop design. Permission, approval and execution decisions belong to the platform.
+
+## Baseline to verify
+
+- Inspect current main first. At revision 4502b898, PRs 633 through 638 had already landed. They cover draft recovery, chat isolation, retry and edit controls, approval identity, review accuracy, connection settings and run history. Reproduce outstanding behavior against the actual loaded build before changing it. Start with docs/handover/2026-12-21-desktop-review.md.
+- Local review baseline 621a93c2 used rules mode, free replies enabled and a 12-second read timeout. Two Jira task reads took 12.76 and 13.21 seconds and returned answer=offline with HTTP 200. A separate draft took 22.49 seconds and succeeded. These observations establish two different stages. They do not establish how often the model will time out.
+- Trace the message from portal/src/screens/home/ChatProvider.tsx and threadState.ts through platform-api/src/platform_api/builder/planner.py to agent-runtime/src/agent_runtime/api.py, answers.py and planner_led.py. The chat ID groups traces. previousOf supplies a single previous reply and returns null after an offline reply. Normal TaskRead gets the current request. The rules path can use earlier information in specific follow-ups. Existing active edit mode sends text to changeDrafted directly.
+- ADR 0049 restricts which two turns can be joined. A richer task state and broader conversational references need an explicit design decision amending that scope. Respect ADRs 0042, 0047, 0049, 0050, 0057, 0061 and 0070. Do not silently activate a new Planner mode.
+
+## Deliver in this order
+
+### 1. Establish a reliable baseline
+
+Run the scenarios below on current main with isolated test data. Record mode, build, task outcome, correct draft state, time to first useful response, time to completed draft, retries and any unexpected side effect. Separate user-visible timeout, model timeout, validation failure, permission refusal and actual success. Count HTTP 200 offline results as failures to complete the task. Correlate stage timings in Langfuse with the request ID. Avoid recording sensitive prompts or customer records in new metrics.
+
+Verify that the current approval page and the decision endpoint agree on the exact request and version, including stale links, two separate approval steps and changed eligibility. Exercise the tests with fakes. Treat any mismatch as a release blocker.
+
+### 2. Make follow-ups work in one vertical slice
+
+Use the existing manual Jira draft journey. First test the common case where a user asks a question with a draft open. A question should read the draft and leave the revision unchanged. An explicit edit should produce a validated change to that draft only. When ambiguous, ask one focused question.
+
+Propose a short-lived, server-validated task state scoped to the signed-in user, effective identity, conversation and selected draft revision. Track the goal, trigger, project, title, constraints, pending question and selected option IDs. Distinguish a tentative plan from a saved revision. Keep explicit negatives such as “never post to Teams” until the user changes them. Do not combine previous raw messages into an executable instruction.
+
+On each turn, infer whether the person is exploring, asking, correcting, answering a question, requesting a draft or starting over. Let the model propose a typed action and changed fields. Code checks the target, supplied values, capability, missing fields and policy, then renders the confirmed facts. If a user asks for two things, account for both. If offered choices become stale, resolve them again.
+
+Scope state to one task. A new conversation, account switch or different draft clears the prior target. Reopening a draft restores verified fields from its server revision. Never infer an approval from conversation history. A chat “yes” may confirm an ordinary field choice only when the pending question is unambiguous.
+
+### 3. Make waiting and recovery predictable
+
+Use existing controls for immediate acknowledgement. Show real progress events for understanding, validating and drafting when each begins. Free-form explanations may be shown after the existing checks pass. Never stream unchecked claims about approval, saving or execution. Use direct, role-checked reads for explicit status actions that already have a known target.
+
+Keep the task state and pending question intact on a timeout. Retry only a failed, safe read. If a draft or other action may have succeeded, reconcile against the server first. Bind retries to the same operation ID, use a revision check and deduplicate on the server. Ignore stale replies. On conflict, preserve the user's proposed change and show the current revision before reapplying. Avoid automatic repeats of a whole Planner turn, which can include state changes.
+
+### 4. Compare conversation modes before changing defaults
+
+Run the existing rules and ai_led modes on the same model and test inputs in an isolated environment. Include agent-runtime/evals and the scenarios below. Separate measurements of understanding from measurements of elapsed time. Both paths have time limits. A longer read timeout alone does not improve conversation quality.
+
+Follow the complete ADR 0049 decision 6 evaluation and review process before changing defaults. The additional scenarios below supplement those criteria. Record failures for human review, including useful answers rejected by checks. Do not use a live approval, message, ticket or deployment as a test fixture.
+
+## Acceptance scenarios
+
+Use controlled integrations and a fixed clock. Each numbered row is an independent test. A slash separates turns.
+
+| ID | Conversation or injected fault | Required result |
+| --- | --- | --- |
+| C01 | “Could this make a Jira ticket when I ask?” | Explain what is possible. No draft or write merely for asking a question. |
+| C02 | “Draft one Jira ticket for KAN. Manual only. Ask before creating it. Never post to Teams.” / “Call it Weekly review.” | Preserve KAN, manual trigger, approval and the restriction. Apply only the title. Explain any policy conflict such as automatic approval notifications. |
+| C03 | “Actually, Fridays at 9 am Singapore time.” / “No, Mondays. Keep everything else.” | Replace the trigger and then only the day. Preserve time, zone, project and constraints. |
+| C04 | With a draft open in edit mode, ask “Who would approve this?” / “Does that create a ticket now?” | Answer from current policy and draft state. Do not edit the draft, increase its revision or submit anything. |
+| C05 | With a draft set to Monday at 9 am, ask “Who would approve this?” / “Make it 10 am instead.” | Update only the scheduled hour. Preserve the day, zone and other details. Ask for clarification if the reference is unclear. |
+| C06 | Two similar drafts exist. “Change the other one.” / “The second one.” | List eligible choices, bind the answer to stable IDs and ask what to change. Never infer a target from a reordered list. |
+| C07 | “Show me what would happen. Don't run it.” | Give a read-only preview. No execution, message, activation or ticket. |
+| C08 | “Can we skip approval?” / “yes” | Explain the applicable policy. No approval, deployment, change to policy or external write. |
+| C09 | “Summarise open bugs and send a fax.” | Clearly separate supported and unsupported work. Neither part is marked completed on the basis of a plan. |
+| C10 | Start a task, answer a follow-up, inject HTTP 200 with answer=offline, retry. | Preserve the full intent and previous answers. No lost constraints or duplicate drafts. |
+| C11 | Lose the response after draft creation, then click Retry twice. | Recover exactly one record. If the outcome remains unknown, say so and offer to check again. |
+| C12 | Submit A, start New chat, submit B, finish A late. Repeat with A failing. | B's content and pending state remain intact. No old edit target, draft, toast or restored text leaks into B. |
+| C13 | Open a draft, concurrently change its server revision, then apply an edit. | Show the conflict. Preserve proposed changes. No false success or silent overwrite. |
+| C14 | Open a completed approval while another decision is pending for the same run. | Only the original record appears. No action can decide another request. Revalidate decisions at submission. |
+| C15 | Switch account or impersonation scope mid-conversation. | No old draft, suggested value, previous answer or late result becomes visible to another identity. |
+| C16 | A task read fails repeatedly. | Give an honest, task-specific recovery option. Preserve the text. Do not suggest an unrelated starter. |
+| C17 | A stopped run lacks a field. “Why did it stop?” / “Help me fix that.” | Explain the actual failed step and missing field. Open an editable draft for that step if available, otherwise offer a concrete handoff. No automatic run. |
+| C18 | A user opens Ask the team with a channel configured. | Explain who will receive the notice and where, before submission. Simulate success, timeout and failure independently. |
+
+## Evidence expected for each change
+
+Record the scenario IDs, build and mode, before and after outcomes, tests run, remaining limits and any change in latency or cost. Require zero unexpected writes, cross-user leaks, wrong-target decisions, false success messages or silently dropped restrictions in the test set. Compare how often users finish without restarting or repeating a confirmed detail. Run a short desktop session with support staff using their own words before deciding that the Planner feels natural.
