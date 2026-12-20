@@ -15,6 +15,7 @@ import prometheus_client
 import psycopg
 from prometheus_client import (
     CollectorRegistry,
+    Counter,
     GCCollector,
     Histogram,
     PlatformCollector,
@@ -77,6 +78,22 @@ class RequestTimes:
             status=f"{status // 100}xx",
             cause=cause,
         ).observe(own_seconds)
+
+
+class OfflineAnswers:
+    """`wab_planner_offline_answers_total`: Planner answers that came back as the fallback, such as
+    a model that was too slow. They are 200s, so the request times alone never show them. No
+    labels, so it names no person or task (ADR 0073, section 3)."""
+
+    def __init__(self, registry: CollectorRegistry) -> None:
+        self._count = Counter(
+            "wab_planner_offline_answers",
+            "Planner answers that were the fallback, not a reading of the task.",
+            registry=registry,
+        )
+
+    def add(self) -> None:
+        self._count.inc()
 
 
 class CountRequests:
