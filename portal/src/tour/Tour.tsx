@@ -2,6 +2,7 @@ import { useCallback, useContext, useEffect, useId, useLayoutEffect, useMemo, us
 import { flushSync } from 'react-dom'
 import { useLocation } from 'react-router'
 import type { Me } from '../api/types'
+import { useTeamsDrawerWords } from '../shell/TeamsPanel'
 import { IconCheck } from '../ui/icons'
 import { escapeIsFree } from '../ui/escape'
 import { motionAllowed } from '../ui/motion'
@@ -153,6 +154,11 @@ function endWords(steps: readonly TourStep[], progress: TourProgress): string {
   return done === steps.length ? `You did all ${counted}.` : `You did ${counted} and skipped ${steps.length - done}.`
 }
 
+function TeamsDestination() {
+  const words = useTeamsDrawerWords()
+  return words.tour ? <p>{words.tour}</p> : null
+}
+
 /** The small card. It draws any step of the table, and no button on it ever ticks one off. */
 export function TourCard({ ref, steps, progress, look, ticked, fold = 'whole', away = false, style, onOpen, onSkip, onLeave, onAgain }: TourCardProps) {
   const ids = useId()
@@ -198,6 +204,7 @@ export function TourCard({ ref, steps, progress, look, ticked, fold = 'whole', a
           ) : look ? (
             <>
               <p>{look.say}</p>
+              {look.place === 'teams' ? <TeamsDestination /> : null}
               {look.why ? <p className={styles['why']}>{look.why}</p> : null}
             </>
           ) : null}

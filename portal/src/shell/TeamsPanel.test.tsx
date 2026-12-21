@@ -91,6 +91,7 @@ describe('what the practice Teams drawer says', () => {
 
   it('says live notices go to the real channel, not here, while one is connected', () => {
     expect(teamsDrawerWords(approvals('connected', 'Approvals'))).toEqual({
+      tour: 'Approval requests and alerts about stopped runs go to Approvals in Microsoft Teams.',
       note: 'Practice copy. Live approval requests and stopped runs go to Approvals in Teams, not here. But Approve and Decline here are real.',
       empty: 'No practice messages. Live ones go to Approvals in Teams.',
       failed: 'Can’t load the practice messages.',
@@ -99,8 +100,22 @@ describe('what the practice Teams drawer says', () => {
 
   it('promises messages here only while no real channel is connected', () => {
     const words = teamsDrawerWords(approvals('not_connected', null))
+    expect(words.tour).toBe('This inbox receives approval requests and alerts about stopped runs.')
     expect(words.note).toBe('Practice copy. Nothing reaches the real Teams. But Approve and Decline are real.')
     expect(words.empty).toBe('No messages yet. When a run stops or needs an approval, its message shows here.')
+  })
+
+  it('names no destination until the approval settings are known', () => {
+    expect(teamsDrawerWords(undefined).tour).toBeNull()
+    expect(teamsDrawerWords([]).tour).toBeNull()
+    expect(teamsDrawerWords(approvals('connected', null)).tour).toContain('the approval requests channel in Microsoft Teams')
+  })
+
+  it.each(['cant_open', 'host_not_listed'] as const)('never promises practice delivery when the saved connection is %s', (state) => {
+    const words = teamsDrawerWords([{ kind: 'approvals', state, channel: 'Old channel' }])
+    expect(words.tour).toBe('Approval notices can’t reach Teams. Check Approvals for pending requests.')
+    expect(words.note).toContain(words.tour)
+    expect(words.empty).toBe('No practice messages yet.')
   })
 
   it('shows a failed read with Try again, never as an empty list', () => {

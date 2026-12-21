@@ -99,13 +99,13 @@ const TOURS: readonly { readonly role: string; readonly person: Person; readonly
         act: (page) => page.locator('summary', { hasText: 'Details' }).click(),
       },
       {
-        title: 'Look at Teams',
+        title: 'Find approval requests',
         at: (page) => page.getByRole('button', { name: /^Practice Teams/ }),
         act: async (page) => {
           await page.getByRole('button', { name: /^Practice Teams/ }).click()
           await expect(page.getByRole('dialog', { name: /^Practice Teams/ })).toBeVisible()
           await page.waitForTimeout(1500)
-          await expect(card(page).getByRole('heading'), 'the tick waits behind the drawer until it is closed').toHaveText('Look at Teams')
+          await expect(card(page).getByRole('heading'), 'the tick waits behind the drawer until it is closed').toHaveText('Find approval requests')
           await page.getByRole('dialog', { name: /^Practice Teams/ }).getByRole('button', { name: 'Close' }).click()
         },
       },
@@ -280,7 +280,7 @@ test('on day one, with nothing to point at, each step says so and can be skipped
   await skip.click()
   await says('Read before you approve', 'Nothing waits to go live right now.')
   await skip.click()
-  await expect(card(page).getByRole('heading')).toHaveText('Look at Teams')
+  await expect(card(page).getByRole('heading')).toHaveText('Find approval requests')
   await skip.click()
   await rail(page, 'Workflows').click()
   await says('Open a workflow', 'There is no workflow to open yet.')
@@ -292,9 +292,33 @@ test('on day one, with nothing to point at, each step says so and can be skipped
   await expect(card(page), 'focus stays on the card when its button goes').toBeFocused()
 })
 
-const TEAMS_WORDS = 'Practice copy. Nothing reaches the real Teams. But Approve and Decline are real.'
+const TEAMS_WORDS = 'Approve and Decline affect real requests. Press Close to continue the tour.'
 /** The drawer's note names where live notices go when a channel is connected, so only its promise about Approve and Decline is fixed. */
 const DRAWER_WORDS = /Practice copy\..*But Approve and Decline (here )?are real\./
+
+for (const [state, destination] of [
+  ['connected', 'Approval requests and alerts about stopped runs go to Operations in Microsoft Teams.'],
+  ['not_connected', 'This inbox receives approval requests and alerts about stopped runs.'],
+  ['cant_open', 'Approval notices can’t reach Teams. Check Approvals for pending requests.'],
+] as const) {
+  test(`the Practice Teams step explains where notices go when the approval channel is ${state}`, async ({ page }) => {
+    const api = await signIn(page, BOB, {
+      '/home': homeOf('bob'),
+      '/settings/teams': { rows: [{ kind: 'approvals', state, channel: 'Operations' }] },
+    })
+    await page.goto('/')
+    await openTour(page)
+    const skip = card(page).getByRole('button', { name: 'Skip this step' })
+    await skip.click()
+    await expect(card(page).getByRole('heading')).toHaveText('Read before you approve')
+    await skip.click()
+    await expect(card(page)).toContainText('Press Practice Teams.')
+    await expect(card(page)).toContainText(destination)
+    await expect(card(page)).toContainText(TEAMS_WORDS)
+    await expectFits(page)
+    expect(api.writes).toEqual([])
+  })
+}
 
 test('what the steps say about Enter, Teams and Act as is what the app does', async ({ page }) => {
   const api = await signIn(page, { ...CAROL, roles: ['operator', 'approver', 'admin'], can_act_as: true }, { '/home': homeOf('bob') })
@@ -314,8 +338,11 @@ test('what the steps say about Enter, Teams and Act as is what the app does', as
   await skip.click()
   await expect(heading).toHaveText('Read before you approve')
   await skip.click()
-  await expect(heading).toHaveText('Look at Teams')
+  await expect(heading).toHaveText('Find approval requests')
+  await expect(card(page)).toContainText('Press Practice Teams.')
   await expect(card(page)).toContainText(TEAMS_WORDS)
+  // The mock has no Teams settings here. Keep the warning without guessing a destination.
+  await expect(card(page)).not.toContainText(/This inbox receives|go to .* in Microsoft Teams/)
   await page.getByRole('button', { name: /^Practice Teams/ }).click()
   const drawer = page.getByRole('dialog')
   await expect(drawer, 'the drawer makes the same promise').toContainText(DRAWER_WORDS)
@@ -359,7 +386,7 @@ test('the card says nothing about a thing until it knows whether the thing is th
   await skip.click()
   await expect(card(page)).toContainText('Nothing waits to go live right now.')
   await skip.click()
-  await expect(heading).toHaveText('Look at Teams')
+  await expect(heading).toHaveText('Find approval requests')
 
   const said = await allSaid()
   expect(said.some((words) => words.includes('Nothing needs you right now.')), 'the record sees what the card says').toBe(true)

@@ -18,30 +18,39 @@ import styles from './TeamsPanel.module.css'
 
 export const TEAMS_TITLE = 'Practice Teams'
 export const TEAMS_EMPTY_WORDS = 'No messages yet. When a run stops or needs an approval, its message shows here.'
-/** The tour's Teams step says it too. */
-export const TEAMS_NOTE = 'Practice copy. Nothing reaches the real Teams. But Approve and Decline are real.'
+const TEAMS_NOTE = 'Practice copy. Nothing reaches the real Teams. But Approve and Decline are real.'
 
 export interface DrawerWords {
+  readonly tour: string | null
   readonly note: string
   readonly empty: string
   readonly failed: string
 }
 
-/**
- * The drawer's words, by where approval requests and stopped runs really go. While a real channel is connected they go there, so
- * the drawer never promises them here. While that is not known yet, it names no channel.
- */
+// Only an unset connection routes notices to practice. A saved connection that can't be used sends them nowhere (ADR 0063).
 export function teamsDrawerWords(rows: readonly Pick<TeamsPostOut, 'kind' | 'state' | 'channel'>[] | undefined): DrawerWords {
   const failed = 'Can’t load the practice messages.'
-  if (rows === undefined) return { note: 'Practice copy. But Approve and Decline here are real.', empty: 'No practice messages yet.', failed }
-  const approvals = rows.find((row) => row.kind === 'approvals')
-  if (approvals?.state !== 'connected') return { note: TEAMS_NOTE, empty: TEAMS_EMPTY_WORDS, failed }
+  const approvals = rows?.find((row) => row.kind === 'approvals')
+  if (!approvals) return { tour: null, note: 'Practice copy. But Approve and Decline here are real.', empty: 'No practice messages yet.', failed }
+  if (approvals.state === 'not_connected') {
+    return { tour: 'This inbox receives approval requests and alerts about stopped runs.', note: TEAMS_NOTE, empty: TEAMS_EMPTY_WORDS, failed }
+  }
+  if (approvals.state !== 'connected') {
+    const tour = 'Approval notices can’t reach Teams. Check Approvals for pending requests.'
+    return { tour, note: `Practice copy. ${tour} But Approve and Decline here are real.`, empty: 'No practice messages yet.', failed }
+  }
   const where = approvals.channel ?? 'the approval requests channel'
   return {
+    tour: `Approval requests and alerts about stopped runs go to ${where} in Microsoft Teams.`,
     note: `Practice copy. Live approval requests and stopped runs go to ${where} in Teams, not here. But Approve and Decline here are real.`,
     empty: `No practice messages. Live ones go to ${where} in Teams.`,
     failed,
   }
+}
+
+export function useTeamsDrawerWords(): DrawerWords {
+  const posts = useTeamsPosts()
+  return teamsDrawerWords(posts.isError ? undefined : posts.data?.rows)
 }
 
 export const BADGE_POLL_MS = 30_000
@@ -212,7 +221,7 @@ export function DrawerHead({ note, onClose }: { note: string; onClose: () => voi
 
 export function Drawer({ me, onClose, onOpen }: { me: Me; onClose: () => void; onOpen: () => void }) {
   const messages = useTeamsMessages({ poll: true })
-  const words = teamsDrawerWords(useTeamsPosts().data?.rows)
+  const words = useTeamsDrawerWords()
   const shown = (messages.data ?? []).slice(-SHOWN_MESSAGES)
   const channel = shown.at(-1)?.channel
   const inner = useStuckToBottom()
