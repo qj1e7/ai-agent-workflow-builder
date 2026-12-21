@@ -983,7 +983,127 @@ async def test_a_change_sends_the_plan_as_it_stands_and_replaces_a_waiting_appro
         f"/api/v1/drafted-workflows/{drafted_id}/changes",
         {"words": "drop it", "revision": 2},
     )
-    assert (stale.status_code, stale.json()["detail"]) == (409, "A newer revision is below.")
+    assert (stale.status_code, stale.json()) == (
+        409,
+        {"detail": "A newer revision is below.", "revision": 3},
+    )
+
+
+async def change_with_key(
+    lab: Lab, drafted_id: str, revision: int, key: str, user: str = "alice"
+) -> httpx.Response:
+    return await lab.client.post(
+        f"/api/v1/drafted-workflows/{drafted_id}/changes",
+        json={"words": "post at 10:00 instead", "revision": revision},
+        headers={"X-Dev-User": user, "Idempotency-Key": key},
+    )
+
+
+async def revisions_of(lab: Lab, drafted_id: str) -> list[tuple[int, str, str | None]]:
+    async with lab.db.connection("builder") as conn:
+        rows = await (
+            await conn.execute(
+                "SELECT revision, asked_by, idempotency_key FROM builder.drafted_revisions"
+                " WHERE drafted_id = %s ORDER BY revision",
+                (drafted_id,),
+            )
+        ).fetchall()
+    return [(r["revision"], r["asked_by"], r["idempotency_key"]) for r in rows]
+
+
+async def test_a_change_sent_again_with_its_key_answers_the_revision_it_made(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    """A retry after a lost answer, while the change drafts and once it is drafted, is never a
+    second revision and never a 409 for the revision the key made."""
+    view = await lab.start()
+    drafted_id = view["drafted_id"]
+    key = str(uuid.uuid4())
+    go_on = asyncio.Event()
+    draft = lab.drafter.draft
+
+    async def held(
+        words: str, facts: DrafterFacts, current: WorkflowPlan | None
+    ) -> WorkflowDraftResult | NoModel | RuntimeDown:
+        await go_on.wait()
+        return await draft(words, facts, current)
+
+    monkeypatch.setattr(lab.drafter, "draft", held)
+
+    first = await change_with_key(lab, drafted_id, view["revision"], key)
+    drafting = await change_with_key(lab, drafted_id, view["revision"], key)
+    go_on.set()
+    await lab.drafted.settle()
+    drafted_again = await change_with_key(lab, drafted_id, view["revision"], key)
+
+    assert (first.status_code, drafting.status_code, drafted_again.status_code) == (202, 202, 202)
+    assert (first.json()["revision"], first.json()["state"]) == (3, "drafting")
+    assert drafting.json() == first.json()
+    assert (drafted_again.json()["revision"], drafted_again.json()["state"]) == (3, "draft")
+    assert [words for words, _, _ in lab.drafter.asked].count("post at 10:00 instead") == 1
+    assert [(n, k) for n, _, k in await revisions_of(lab, drafted_id)] == [
+        (1, None),
+        (2, None),
+        (3, key),
+    ]
+
+
+async def test_a_new_key_asks_for_a_new_change(lab: Lab):
+    view = await lab.start()
+    drafted_id = view["drafted_id"]
+    first = await change_with_key(lab, drafted_id, view["revision"], str(uuid.uuid4()))
+    await lab.drafted.settle()
+
+    second = await change_with_key(lab, drafted_id, first.json()["revision"], str(uuid.uuid4()))
+    stale = await change_with_key(lab, drafted_id, view["revision"], str(uuid.uuid4()))
+    await lab.drafted.settle()
+
+    assert (second.status_code, second.json()["revision"]) == (202, 4)
+    assert (stale.status_code, stale.json()) == (
+        409,
+        {"detail": "A newer revision is below.", "revision": 4},
+    )
+    assert len(await revisions_of(lab, drafted_id)) == 4
+
+
+async def test_a_key_is_never_matched_across_people_or_drafted_workflows(lab: Lab):
+    """Carol's change with the key Alice used is her own, and so is Alice's change of another
+    drafted workflow with that key."""
+    view = await lab.start()
+    other = await lab.start()
+    key = str(uuid.uuid4())
+    mine = await change_with_key(lab, view["drafted_id"], view["revision"], key)
+    await lab.drafted.settle()
+
+    carol_s = await change_with_key(lab, view["drafted_id"], 3, key, user="carol")
+    elsewhere = await change_with_key(lab, other["drafted_id"], other["revision"], key)
+    await lab.drafted.settle()
+
+    assert (mine.json()["revision"], carol_s.json()["revision"]) == (3, 4)
+    assert elsewhere.json()["revision"] == other["revision"] + 1
+    asked = [(n, by, k) for n, by, k in await revisions_of(lab, view["drafted_id"]) if k]
+    assert [n for n, _, _ in asked] == [3, 4] and asked[0][1] != asked[1][1]
+    assert [n for n, _, k in await revisions_of(lab, other["drafted_id"]) if k] == [
+        other["revision"] + 1
+    ]
+
+
+async def test_a_deploy_or_an_answer_of_an_older_revision_names_the_newest(lab: Lab):
+    view = await lab.start(answered=False)
+    drafted_id = view["drafted_id"]
+    answered = await lab.answer(view, APPROVERS, choice=ANY_APPROVER)
+
+    deploy = await lab.deploy(drafted_id, view["revision"])
+    answer = await lab.call(
+        "alice",
+        "POST",
+        f"/api/v1/drafted-workflows/{drafted_id}/answers",
+        {"revision": view["revision"], "setting": APPROVERS, "choice": ANY_APPROVER},
+    )
+
+    newest = {"detail": "A newer revision is below.", "revision": answered["revision"]}
+    assert (deploy.status_code, deploy.json()) == (409, newest)
+    assert (answer.status_code, answer.json()) == (409, newest)
 
 
 @pytest.mark.parametrize(

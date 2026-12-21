@@ -1634,7 +1634,7 @@ def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
             assert "fix_rel_c1" in said and "fix_rel_d1" in said
             assert "fix_rel_c2" not in said and "fix_rel_d2" not in said
             assert conn.execute("SELECT version_num FROM builder.alembic_version").fetchone() == (
-                "0072",
+                "0073",
             )
             assert conn.execute(
                 "SELECT count(*) FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'"
@@ -2241,3 +2241,37 @@ def test_orchestration_migration_0068_says_an_operator_on_the_list_is_one_since_
         finally:
             upgrade("orchestration", postgres.owner)
             conn.execute("DELETE FROM orchestration.people")
+
+
+def test_builder_migration_0073_keeps_one_revision_for_each_change_key(postgres: PostgresUrls):
+    """A change's key belongs to the person and the drafted workflow. Going back drops the keys,
+    and the revisions they made stay."""
+    revision = (
+        "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words, started_at,"
+        " state, idempotency_key) VALUES ('dw_key', %s, %s, 'post at 10', %s, 'drafting', 'k1')"
+    )
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute(
+                "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at, use_case_id)"
+                " VALUES ('dw_key', 'alice', %s, 'uc_dw_key')",
+                (NOW,),
+            )
+            conn.execute(revision, (1, "alice", NOW))
+            conn.execute(revision, (2, "carol", NOW))
+            with pytest.raises(psycopg.errors.UniqueViolation):
+                conn.execute(revision, (3, "alice", NOW))
+            downgrade("builder", postgres.owner, "0072")
+            assert conn.execute(
+                "SELECT count(*) FROM information_schema.columns WHERE table_schema = 'builder'"
+                " AND table_name = 'drafted_revisions' AND column_name = 'idempotency_key'"
+            ).fetchone() == (0,)
+            upgrade("builder", postgres.owner)
+            assert conn.execute(
+                "SELECT revision, idempotency_key FROM builder.drafted_revisions"
+                " WHERE drafted_id = 'dw_key' ORDER BY revision"
+            ).fetchall() == [(1, None), (2, None)]
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE FROM builder.drafted_revisions WHERE drafted_id = 'dw_key'")
+            conn.execute("DELETE FROM builder.drafted_workflows WHERE drafted_id = 'dw_key'")

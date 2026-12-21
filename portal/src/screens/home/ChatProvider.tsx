@@ -1,9 +1,11 @@
 import { createContext, useCallback, useContext, useMemo, useReducer, useRef, type ReactNode } from 'react'
 import { useCacheScope, useErrorWords } from '../../api/context'
-import { useChangeDrafted } from '../../api/draftedQueries'
+import { newestRevisionOf, useChangeDrafted, useReadDrafted } from '../../api/draftedQueries'
+import { newIdempotencyKey } from '../../api/idempotency'
 import { usePlannerAnswer } from '../../api/plannerQueries'
 import type { EditReply, PlannerAnswerIn } from '../../api/types'
 import type { PanelItem } from '../../ui/sidePanel'
+import { revisionWords } from '../drafted/drafted'
 import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Desks, type Note } from './chatState'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import type { CardStart } from './SetupCard'
@@ -14,6 +16,13 @@ import { overLimit } from './PlannerBox'
 export const SEND_FAILED = 'That didn’t send. Try again.'
 export const DRAFT_SAVED = `Your draft is saved. Find it under ${SAVED_DRAFTS}.`
 export const DRAFT_NOT_SAVED = 'Your draft didn’t save, so this chat is still here. Try New chat again in a moment.'
+const CHANGED_SINCE = 'The draft changed since you opened it, so nothing was changed.'
+
+/** The line under the box once a change met a newer revision, whose card the chat now shows. Send again changes that revision. */
+export const changedSince = (newest: number): string => `${CHANGED_SINCE} ${revisionWords(newest)}, its newest, is now in the chat. Send again to change that one.`
+
+/** The line under the box when a change met a newer revision that didn't load, so nothing new is shown and the target stays. */
+export const NEWEST_NOT_SHOWN = `${CHANGED_SINCE} Its newest revision didn’t load. Send again in a moment to see it.`
 
 export interface OpenPanel {
   readonly item: PanelItem
@@ -95,6 +104,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
   const user = useCacheScope()
   const { mutateAsync: askPlanner } = usePlannerAnswer()
   const { mutateAsync: changeDrafted } = useChangeDrafted()
+  const readDrafted = useReadDrafted()
   const words = useErrorWords()
   const changeBusy = useRef(false)
   const clearing = useRef(false)
@@ -141,6 +151,35 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
     [user],
   )
 
+  /**
+   * Sends the words in the box as a change of the drafted workflow it targets. Every result names the chat it was sent from, so one
+   * that comes back after New chat is dropped. When the draft has a newer revision, nothing was changed: the words stay in the box,
+   * the newest revision is read and its card shown, and only then does the target move to it.
+   */
+  const sendChange = useCallback(
+    (changing: Changing, typed: string) => {
+      const to = act(user)
+      const chat = chatOf(thread)
+      const { draftedId } = changing
+      to({ type: 'change_sent', chat })
+      const refused = async (error: unknown): Promise<void> => {
+        if (newestRevisionOf(error) === null) {
+          to({ type: 'problem', chat, problem: words(error) })
+          return
+        }
+        try {
+          // Read now rather than taken from the refusal, so the card and the target are the revision as it stands.
+          const view = await readDrafted(draftedId)
+          to({ type: 'change_conflict', chat, draftedId, revision: view.card_revision, newest: view.revision, name: view.name, problem: changedSince(view.revision) })
+        } catch {
+          to({ type: 'problem', chat, problem: NEWEST_NOT_SHOWN })
+        }
+      }
+      return changeDrafted({ draftedId, words: typed, revision: changing.revision }).then((view) => to({ type: 'changed', chat, text: typed, draftedId, revision: view.card_revision }), refused)
+    },
+    [act, changeDrafted, readDrafted, thread, user, words],
+  )
+
   const value = useMemo<Chat>(() => {
     const here = act(user)
     return {
@@ -155,7 +194,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       type: (text) => here({ type: 'typed', text }),
       setProblem: (problem) => here({ type: 'problem', problem }),
       send,
-      askBehind: (shown) => here({ type: 'asked_behind', text: shown }),
+      askBehind: (shown) => here({ type: 'asked_behind', text: shown, chat: chatOf(thread) }),
       sendText: () => {
         const typed = desk.text.trim()
         if (typed === '' || busy || overLimit(typed) > 0) return
@@ -163,10 +202,8 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
         if (changing !== null) {
           if (changeBusy.current) return
           changeBusy.current = true
-          changeDrafted({ draftedId: changing.draftedId, words: typed, revision: changing.revision }).then(
-            (view) => here({ type: 'changed', text: typed, draftedId: changing.draftedId, revision: view.card_revision }),
-            (error: unknown) => here({ type: 'problem', problem: words(error) }),
-          ).finally(() => {
+          // Busy until the newest revision is read after a conflict too, so a second press never sends to the older one.
+          void sendChange(changing, typed).finally(() => {
             changeBusy.current = false
           })
           return
@@ -176,10 +213,12 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       sendWords: (words) => {
         if (!busy) send(askOf(words, thread), words, null)
       },
-      resume: (start) => here({ type: 'resumed', start }),
-      arriveEdit: (reply) => here({ type: 'arrived', reply }),
-      arriveDraft: (draftedId) => here({ type: 'arrived', reply: { answer: 'draft_started', drafted_id: draftedId, refused: null, parts: [], trace_id: null } }),
-      arriveRevision: (draftedId, revision) => here({ type: 'draft_card', draftedId, revision }),
+      // Each card that joins the thread names the chat, so a card in a chat always knows which one it is in.
+      resume: (start) => here({ type: 'resumed', start, chat: chatOf(thread) }),
+      arriveEdit: (reply) => here({ type: 'arrived', reply, chat: chatOf(thread) }),
+      arriveDraft: (draftedId) => here({ type: 'arrived', reply: { answer: 'draft_started', drafted_id: draftedId, refused: null, parts: [], trace_id: null }, chat: chatOf(thread) }),
+      // A card asks for its next revision's card from the chat it is in, and one that answers after New chat lands nowhere.
+      arriveRevision: (draftedId, revision) => here({ type: 'draft_card', draftedId, revision, chat: chatOf(thread) }),
       // A card they hadn't finished is saved as a draft first. The chat clears, and says it is saved, only once every save landed.
       newChat: () => {
         if (clearing.current) return
@@ -191,7 +230,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
         const clear = () => {
           for (const key of [...cards.current.keys()]) if (key.startsWith(`${user}:`)) cards.current.delete(key)
           scrolls.current.delete(user)
-          here({ type: 'new_chat' })
+          here({ type: 'new_chat', chat: newIdempotencyKey() })
         }
         clearing.current = true
         void clearAfterSaves(unfinished, clear, (text) => here({ type: 'note', text })).finally(() => {
@@ -208,7 +247,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       backPanel,
       closePanel,
     }
-  }, [act, backPanel, busy, cardMemory, changeDrafted, closePanel, desk.changing, desk.note, desk.problem, desk.text, openPanel, panel, pushPanel, scroll, send, thread, user, words])
+  }, [act, backPanel, busy, cardMemory, closePanel, desk.changing, desk.note, desk.problem, desk.text, openPanel, panel, pushPanel, scroll, send, sendChange, thread, user])
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
 }

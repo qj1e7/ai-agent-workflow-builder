@@ -162,3 +162,20 @@ describe('the thread’s one polite region', () => {
     expect(sayInRegion(counted, 6, 'Nothing needs you.'), 'a newer answer replaces it').toEqual({ id: 6, text: 'Nothing needs you.' })
   })
 })
+
+describe('a card asked for from a chat', () => {
+  it('joins a chat with no id yet, which takes the id, and never another chat', () => {
+    const card = { type: 'draft_card', draftedId: 'dw_1', revision: 3, chat: 'c1' } as const
+    expect(threadReducer(EMPTY, card).chat).toBe('c1')
+    expect(threadReducer(EMPTY, card).messages).toHaveLength(1)
+    const elsewhere = threadReducer(EMPTY, { type: 'new_chat', chat: 'c2' })
+    expect(threadReducer(elsewhere, card)).toBe(elsewhere)
+  })
+
+  it('gives each card that joins the thread the chat’s id, so a card always knows its chat', () => {
+    expect(threadReducer(EMPTY, { type: 'arrived', reply: REPLY, chat: 'c1' }).chat).toBe('c1')
+    expect(threadReducer(EMPTY, { type: 'resumed', start: { form: EMPTY_FORM, plan: null, draftId: 'drf-1', similar: null }, chat: 'c1' }).chat).toBe('c1')
+    expect(threadReducer(EMPTY, { type: 'asked_behind', text: 'Which software is behind?', chat: 'c1' }).chat).toBe('c1')
+    expect(threadReducer(EMPTY, { type: 'change_sent', chat: 'c1' })).toEqual({ ...EMPTY, chat: 'c1' })
+  })
+})

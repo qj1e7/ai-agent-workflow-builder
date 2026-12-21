@@ -851,6 +851,17 @@ class DraftChangeIn(WireIn):
     revision: int = Field(ge=1, description="The revision the person asks to change.")
 
 
+class NewerRevisionOut(WireModel):
+    """409 for a revision that is no longer the newest: nothing was changed."""
+
+    detail: str
+    revision: int = Field(
+        ge=1,
+        description="The newest revision now. Read the drafted workflow to show it before the "
+        "person asks again.",
+    )
+
+
 class DraftDeployIn(WireIn):
     revision: int = Field(ge=1)
     digest: str | None = Field(

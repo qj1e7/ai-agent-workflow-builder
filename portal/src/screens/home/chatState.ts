@@ -1,6 +1,6 @@
 import type { PanelItem } from '../../ui/sidePanel'
 import { panelKey } from '../../ui/sidePanel'
-import { EMPTY, sameChat, threadReducer, type Thread, type ThreadAction } from './threadState'
+import { EMPTY, sameChat, showsRevision, threadReducer, type Thread, type ThreadAction } from './threadState'
 
 /** What Home keeps for one person between visits: the conversation, the words in the box and the line under it, and a message waiting to be read. */
 export interface Desk {
@@ -41,7 +41,14 @@ export type Desks = Readonly<Record<string, Desk>>
 export type DeskAction =
   | ThreadAction
   | { readonly type: 'typed'; readonly text: string }
-  | { readonly type: 'problem'; readonly problem: string | null }
+  /** `chat` names the chat a change was sent from, so its failure never sets the line under another chat's box. */
+  | { readonly type: 'problem'; readonly problem: string | null; readonly chat?: string }
+  /**
+   * A change refused because the drafted workflow has a newer revision. Its card, `revision`, joins the chat the change was sent from,
+   * and only then does the change target move to `newest`, so Send again changes the revision the person can see. The words stay
+   * in the box, and `problem` says nothing was changed.
+   */
+  | { readonly type: 'change_conflict'; readonly chat: string; readonly draftedId: string; readonly revision: number; readonly newest: number; readonly name: string | null; readonly problem: string }
   | { readonly type: 'note'; readonly text: string }
   | { readonly type: 'note_read' }
   | { readonly type: 'change_start'; readonly changing: Changing }
@@ -73,6 +80,7 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
     case 'typed':
       return { ...desk, text: action.text }
     case 'problem':
+      if (!sameChat(desk.thread, action.chat)) return desk
       return { ...desk, problem: action.problem }
     case 'note':
       return { ...desk, note: { id: (desk.note?.id ?? 0) + 1, text: action.text } }
@@ -80,8 +88,19 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
       return { ...desk, changing: action.changing }
     case 'change_cancel':
       return { ...desk, changing: null }
+    case 'change_sent':
+      return { ...desk, thread: threadReducer(desk.thread, action), problem: null }
     case 'changed':
+      // A change saved for a chat they left never empties the box, the line or the change target of the chat shown.
+      if (!sameChat(desk.thread, action.chat)) return desk
       return { ...desk, thread: threadReducer(desk.thread, action), text: '', problem: null, changing: null }
+    case 'change_conflict': {
+      if (!sameChat(desk.thread, action.chat)) return desk
+      const { chat, draftedId, revision } = action
+      const thread = showsRevision(desk.thread, draftedId, revision) ? desk.thread : threadReducer(desk.thread, { type: 'draft_card', draftedId, revision, chat })
+      const changing = desk.changing?.draftedId === draftedId ? { ...desk.changing, name: action.name ?? desk.changing.name, revision: action.newest } : desk.changing
+      return { ...desk, thread, problem: action.problem, changing }
+    }
     case 'note_read':
       return { ...desk, note: null }
     case 'panel_open':
@@ -98,7 +117,7 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
       if (!sameChat(desk.thread, action.chat)) return desk
       return { ...desk, thread: threadReducer(desk.thread, action), text: action.restore ?? desk.text, problem: action.problem ?? desk.problem }
     case 'new_chat':
-      return { ...desk, thread: EMPTY, text: '', problem: null, panel: null, changing: null }
+      return { ...desk, thread: threadReducer(desk.thread, action), text: '', problem: null, panel: null, changing: null }
     default:
       return { ...desk, thread: threadReducer(desk.thread, action) }
   }
