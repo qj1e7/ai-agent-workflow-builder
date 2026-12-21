@@ -1,13 +1,16 @@
 """The composed request (ADR 0083, decisions 3 and 5), behind `PLANNER_TASK_STATE`.
 
 A follow-up after a set-up card, or after the Planner's own clarifying question, often changes
-one detail of the task before: "Call it Weekly review.", "No, Mondays. Keep everything else." or
-"Make it 10 am instead". Code, never a model, builds the whole request from the task before and
-the follow-up. It keeps the task before as it was and replaces only the field phrases the
-follow-up changes: the day, the time and the time zone of the schedule, running only by hand,
-the title, the Jira project, and the constraints the person states. Each new value is located in
-the follow-up's own words. Words that only steer, as "No," or "Keep everything else", add
-nothing. Raw earlier messages are never joined into an instruction.
+one detail of the task before: "Call it Weekly review.", "No, Mondays. Keep everything else.",
+"Make it 10 am instead", "Only bugs" or "Put the ticket in OPS". Code, never a model, builds the
+whole request from the task before and the follow-up. It keeps the task before as it was and
+replaces only the field phrases the follow-up changes: the day, the time and the time zone of the
+schedule, running only by hand, the title, the Jira project, the project the new ticket goes in,
+what the search looks for (the kinds of ticket, open or done, and how long since an update), and
+the constraints the person states. Each new value is located in the follow-up's own words. Words
+that only steer, as "No," or "Keep everything else", add nothing. Raw earlier messages are never
+joined into an instruction. A change whose phrase code can't find in the task before, as "Only
+bugs" for a task that searches nothing, is no change code can make, so nothing is composed.
 
 The composed request is then read like a typed one: the word rule, a fresh reading, the skip
 verdict and the coverage check. A follow-up that holds anything else, as a new task or a
@@ -22,8 +25,25 @@ from typing import Final, Literal
 
 from agent_runtime.contract import AnswerRequest
 from agent_runtime.planner import visible_words
-from agent_runtime.reading import BY_HAND, NOT_BY_HAND, schedule_phrases
-from agent_runtime.task_state import ASK_FIRST, MANUAL, NEVER, TITLE, ZONE, title_in
+from agent_runtime.reading import (
+    BY_HAND,
+    CREATE_PHRASE,
+    NOT_BY_HAND,
+    NOT_UPDATED,
+    STATUS_VOCAB,
+    WHEN_VOCAB,
+    clauses_of,
+    schedule_phrases,
+)
+from agent_runtime.task_state import (
+    ASK_FIRST,
+    MANUAL,
+    NEVER,
+    TITLE,
+    ZONE,
+    constraints_in,
+    title_in,
+)
 
 COMPOSED_LIMIT: Final = 2000
 """As long as a typed request may be."""
@@ -35,7 +55,9 @@ NEEDS_A_TASK_BEFORE: Final = frozenset({"cant", "reply_clarify"})
 """Answers that may follow a question rather than a task, so the request before must not be one
 itself."""
 
-type FieldName = Literal["schedule", "by_hand", "title", "project", "constraint"]
+type FieldName = Literal[
+    "schedule", "by_hand", "title", "project", "destination", "look_for", "constraint"
+]
 
 QUESTION: Final = re.compile(
     r"\?\s*$|^\s*(?:which|what|what's|how|is|are|do|does|did|when|why|who|whose|can|could|"
@@ -47,12 +69,13 @@ CLAUSE_SPLIT: Final = re.compile(
     r"[,;:.!?]+(?=\s|$)|\s+(?:and|but|then|also|plus)\s+", re.IGNORECASE
 )
 STEERS: Final = re.compile(
-    r"^(?:(?:no|nope|nah|actually|oh|ok|okay|yes|yeah|yep|sure|sorry|hmm|well|wait|also|and|but|"
-    r"then|please|pls|instead|rather|right|great|thanks|thank\s+you|cheers|oops|correction|"
-    r"change\s+of\s+plan|on\s+second\s+thought)\b[\s,]*)+",
+    r"^(?:(?:no(?!\s+(?:updates?|activity)\b)|nope|nah|actually|oh|ok|okay|yes|yeah|yep|sure|"
+    r"sorry|hmm|well|wait|also|and|but|then|please|pls|instead|rather|right|great|thanks|"
+    r"thank\s+you|cheers|oops|correction|change\s+of\s+plan|on\s+second\s+thought)\b[\s,]*)+",
     re.IGNORECASE,
 )
-"""Words at the start of a clause that only steer, as "No," or "Actually"."""
+"""Words at the start of a clause that only steer, as "No," or "Actually". The "No" of "No
+updates for 10 days" says what to look for, so it stays."""
 TRAILS: Final = re.compile(
     r"(?:[\s,]+(?:instead|please|pls|thanks|thank\s+you|then|too|as\s+well|rather|now|"
     r"from\s+now\s+on))+$",
@@ -67,6 +90,10 @@ KEEPS_THE_REST: Final = re.compile(
     re.IGNORECASE,
 )
 """A clause that says nothing else changes, as "Keep everything else". It changes nothing."""
+ADDS: Final = re.compile(
+    r"^\s*(?:and|also|plus)\b|\b(?:too|as\s+well|also|besides)[\s.!]*$", re.IGNORECASE
+)
+"""Words that add to what was there, as "and ... too", rather than replace it."""
 LEADS_A_CHANGE: Final = re.compile(
     r"^(?:(?:can\s+you\s+|please\s+)?(?:make|change|move|set|switch|put|shift|push|bring)\s+"
     r"(?:it|that|this|the\s+(?:schedule|time|day))?\s*(?:to|for)?\s*|"
@@ -102,6 +129,84 @@ PROJECT_CHANGE: Final = re.compile(
 capitals, as Jira writes it."""
 PROJECT_IN: Final = re.compile(rf"\b{PLACE_LEAD}(?P<key>{KEY})\b")
 """Where the task before names its Jira project, as "for KAN"."""
+DESTINATION_CHANGE: Final = re.compile(
+    r"^(?i:(?:(?:please\s+)?(?:put|create|make|file|raise|open|add|log|write)\s+(?:it|them|"
+    r"the\s+(?:new\s+)?(?:ticket|issue|result|results|summary|list|report))|(?:the\s+)?"
+    r"(?:new\s+)?(?:ticket|issue)(?:\s+(?:goes|should\s+go))?)\s+(?:in|into|under)\s+"
+    rf"(?:the\s+)?(?:project\s+)?)(?P<key>{KEY})(?i:\s+project)?$"
+)
+"""A clause that names only the Jira project the new ticket goes in, as "Put the ticket in OPS".
+The project the search looks in stays as it was."""
+PLACED_AFTER: Final = re.compile(
+    rf"\s+(?i:in|into|under|for|to)\s+(?i:the\s+)?(?i:jira\s+)?(?i:project\s+)?(?P<key>{KEY})"
+    r"(?![\w-])"
+)
+"""The project named right after the task's words for the new ticket, as "in KAN" after "in one
+new ticket"."""
+KEY_INSIDE: Final = re.compile(rf"(?<![\w-]){KEY}(?![\w-])")
+"""A project key inside the task's words for the new ticket, as SVC in "one SVC ticket"."""
+
+# What the search looks for: the kinds of ticket, whether they are open or done, and how long
+# since their last update. Each is an allow-list read whole, so anything else is not composed.
+
+TYPE_WORD: Final = (
+    r"(?:bugs?|tasks?|stor(?:y|ies)|epics?|sub-?tasks?|incidents?|improvements?|defects?)"
+)
+"""A kind of ticket: one of Jira's own issue types, as `reading.ISSUE_TYPES` names them."""
+TYPE_LIST: Final = (
+    rf"\b{TYPE_WORD}(?:(?:\s*,\s*(?:and\s+|or\s+)?|\s+(?:and|or|&)\s+|\s*/\s*){TYPE_WORD})*\b"
+)
+"""One kind of ticket, or a list of them, as "bugs and tasks"."""
+TYPES: Final = re.compile(TYPE_LIST, re.IGNORECASE)
+STATUS_SAID: Final = (
+    r"(?:open|unresolved|outstanding|unfinished|pending|to-?do|closed|done|resolved|finished|"
+    r"completed|fixed)"
+)
+"""The words a follow-up may use for open or done tickets."""
+_STATUS_ANY: Final = "|".join(
+    re.escape(w) for w in sorted({w for v in STATUS_VOCAB.values() for w in v}, key=len)[::-1]
+)
+STATUS_IN: Final = re.compile(rf"(?<![\w-])(?:{_STATUS_ANY})(?![\w-])", re.IGNORECASE)
+"""Any word the rules read as open or done, wherever it stands in the task before."""
+SEARCH_NOUN: Final = re.compile(
+    rf"(?<![\w-])(?:(?P<status>{_STATUS_ANY})\s+)?(?P<noun>{TYPE_LIST}|tickets|issues)(?![\w-])",
+    re.IGNORECASE,
+)
+"""Where the task before says what it looks for, as "open bugs" or "tickets", with the status
+right before it. A ticket in the singular is the one the task makes, never what it looks for."""
+SEARCH_LEAD: Final = (
+    r"(?:(?:can\s+you\s+|please\s+)?(?:(?:make|change|switch|set)\s+(?:it|that|this|the\s+"
+    r"search)\s+(?:to\s+)?|(?:switch|change)\s+to\s+|(?:look\s+for|search\s+for|find|list|"
+    r"show)\s+))?"
+)
+SEARCH_CHANGE: Final = re.compile(
+    rf"^{SEARCH_LEAD}(?:(?:only|just)\s+)?(?:the\s+)?(?:(?P<status>{STATUS_SAID})\s+)?"
+    rf"(?P<noun>{TYPE_LIST}|tickets|issues|ones)(?:\s+only)?$",
+    re.IGNORECASE,
+)
+"""A clause that only says which tickets to look for, as "Only bugs", "Bugs and tasks", "Closed
+ones" or "Open tickets only"."""
+_COUNT: Final = (
+    r"(?:\d{1,4}|an?|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|"
+    r"fourteen|fifteen|twenty|thirty)"
+)
+AGE: Final = (
+    r"(?:with\s+)?(?:no\s+(?:updates?|activity)|not\s+(?:been\s+)?(?:updated|touched)|"
+    r"(?:that\s+)?(?:have|has)\s*n['’]?t\s+been\s+(?:updated|touched)|untouched|without\s+"
+    r"(?:an?\s+|any\s+)?updates?)\s+(?:for|in)\s+(?:(?:the\s+)?(?:last|past)\s+)?"
+    rf"(?:(?:over|more\s+than)\s+)?{_COUNT}\s+(?:days?|weeks?|months?)"
+)
+"""How long since a ticket's last update, as "not updated for 10 days" or "with no update for
+two weeks". A span with no number, as "for a while", is no change code can make."""
+AGE_CHANGE: Final = re.compile(
+    rf"^(?:(?:only\s+)?(?:the\s+)?(?:ones|tickets|issues)\s+)?(?P<age>{AGE})$", re.IGNORECASE
+)
+AGE_IN: Final = re.compile(rf"(?<![\w-]){AGE}(?![\w-])", re.IGNORECASE)
+_UPDATE_ANY: Final = "|".join(
+    re.escape(w) for w in sorted(WHEN_VOCAB["updated"] | NOT_UPDATED, key=len)[::-1]
+)
+UPDATE_IN: Final = re.compile(rf"(?<![\w-])(?:{_UPDATE_ANY})(?![\w-])", re.IGNORECASE)
+"""Any word the rules read as an update, wherever it stands in the task before."""
 
 
 @dataclass(frozen=True)
@@ -109,6 +214,16 @@ class _When:
     day: str | None = None
     time: str | None = None
     zone: str | None = None
+
+
+@dataclass(frozen=True)
+class _Search:
+    """What the search looks for, each part in the follow-up's words. A noun of None keeps the
+    kinds of ticket, as "ones" in "Closed ones" does."""
+
+    status: str | None = None
+    noun: str | None = None
+    age: str | None = None
 
 
 @dataclass
@@ -119,6 +234,8 @@ class _Change:
     by_hand: str | None = None
     title: str | None = None
     project: str | None = None
+    destination: str | None = None
+    search: _Search | None = None
     constraints: list[str] = field(default_factory=list[str])
 
     @property
@@ -132,6 +249,10 @@ class _Change:
             named.append("title")
         if self.project is not None:
             named.append("project")
+        if self.destination is not None:
+            named.append("destination")
+        if self.search is not None:
+            named.append("look_for")
         if self.constraints:
             named.append("constraint")
         return tuple(named)
@@ -172,13 +293,30 @@ def change_of(words: str) -> _Change | None:
     """What the words change, when every clause of them is a field phrase or only steers, or
     None when any clause is anything else."""
     change = _Change()
-    for raw in CLAUSE_SPLIT.split(words):
+    for raw in _clauses(words):
         clause = TRAILS.sub("", STEERS.sub("", raw.strip())).strip()
         if not clause or KEEPS_THE_REST.match(clause):
             continue
+        if ADDS.search(raw) and _search_of(clause) is not None:
+            # "And the open ones too" adds to the search, which a replaced phrase can't say.
+            return None
         if not _took(clause, change):
             return None
     return change
+
+
+def _clauses(words: str) -> list[str]:
+    """The words cut into clauses, never inside a list of kinds of ticket, so "Bugs and tasks"
+    stays one clause."""
+    lists = [m.span() for m in TYPES.finditer(words)]
+    cuts = [m for m in CLAUSE_SPLIT.finditer(words) if not any(a < m.start() < b for a, b in lists)]
+    found: list[str] = []
+    at = 0
+    for cut in cuts:
+        found.append(words[at : cut.start()])
+        at = cut.end()
+    found.append(words[at:])
+    return found
 
 
 def _took(clause: str, change: _Change) -> bool:
@@ -200,6 +338,16 @@ def _took(clause: str, change: _Change) -> bool:
             return False
         change.by_hand = hand
         return True
+    destination = DESTINATION_CHANGE.match(clause)
+    if destination is not None:
+        if change.destination is not None:
+            return False
+        change.destination = destination.group("key")
+        return True
+    search = _search_of(clause)
+    if search is not None:
+        change.search = _merged_search(change.search, search)
+        return change.search is not None
     project = PROJECT_CHANGE.match(clause)
     if project is not None and DAY.search(clause) is None:
         if change.project is not None:
@@ -211,6 +359,30 @@ def _took(clause: str, change: _Change) -> bool:
         return False
     change.when = _merged(change.when, when)
     return change.when is not None
+
+
+def _search_of(clause: str) -> _Search | None:
+    """What a clause says to look for, when that is all it says."""
+    aged = AGE_CHANGE.match(clause)
+    if aged is not None:
+        return _Search(age=aged.group("age"))
+    found = SEARCH_CHANGE.match(clause)
+    if found is None:
+        return None
+    status, noun = found.group("status"), found.group("noun")
+    if status is None and noun.casefold() in ("tickets", "issues", "ones"):
+        # "Tickets" alone names nothing to change.
+        return None
+    return _Search(status=status, noun=None if noun.casefold() == "ones" else noun)
+
+
+def _merged_search(before: _Search | None, now: _Search) -> _Search | None:
+    """Two clauses that each say part of what to look for, or None when both say one part."""
+    if before is None:
+        return now
+    if (before.status and now.status) or (before.noun and now.noun) or (before.age and now.age):
+        return None
+    return _Search(before.status or now.status, before.noun or now.noun, before.age or now.age)
 
 
 def _by_hand(clause: str) -> str | None:
@@ -285,6 +457,14 @@ def _applied(task: str, change: _Change) -> str | None:
         whole = _with_by_hand(whole, change.by_hand)
     if change.project is not None:
         whole = _with_project(whole, change.project)
+        if whole is None:
+            return None
+    if change.destination is not None:
+        whole = _with_destination(whole, change.destination)
+        if whole is None:
+            return None
+    if change.search is not None:
+        whole = _with_search(whole, change.search)
         if whole is None:
             return None
     if change.title is not None:
@@ -407,6 +587,90 @@ def _with_project(task: str, key: str) -> str | None:
         return _with_sentence(task, f"Put it in {key}")
     (old,) = named
     return re.sub(rf"\b{re.escape(old)}\b(?!-\d)", key, task)
+
+
+def _projects_named(task: str) -> set[str]:
+    """The Jira projects the task names, as "in KAN". A ticket's own key, as KAN-12, is none."""
+    return {m.group("key") for m in PROJECT_IN.finditer(task) if task[m.end("key") :][:1] != "-"}
+
+
+def _with_destination(task: str, key: str) -> str | None:
+    """The task with the project its new ticket goes in made `key`, and the project it looks in
+    as it was. None when the task makes no ticket or two, or when it names a project away from
+    its ticket and another besides, so code can't tell which one the ticket goes in."""
+    tickets = list(CREATE_PHRASE.finditer(task))
+    if len(tickets) != 1:
+        return None
+    (ticket,) = tickets
+    inside = list(KEY_INSIDE.finditer(ticket.group(0)))
+    if len(inside) > 1:
+        return None
+    if inside:
+        start, end = ticket.start() + inside[0].start(), ticket.start() + inside[0].end()
+        return task[:start] + key + task[end:]
+    after = PLACED_AFTER.match(task, ticket.end())
+    if after is not None:
+        return task[: after.start("key")] + key + task[after.end("key") :]
+    if len(_projects_named(task)) > 1:
+        return None
+    return f"{task[: ticket.end()]} in {key}{task[ticket.end() :]}"
+
+
+def _apart_from_the_search(task: str) -> list[tuple[int, int]]:
+    """Where the task's words are not its search: its words for the new ticket, each constraint
+    it states, and its title."""
+    apart = [m.span() for m in CREATE_PHRASE.finditer(task)]
+    apart += [c.span for c in constraints_in(task, clauses_of(task))]
+    titled = title_in(task, [(m.start(), m.end()) for m in re.finditer(r"[^.!?]+", task)])
+    if titled is not None:
+        apart.append(titled.span)
+    return apart
+
+
+def _inside(span: tuple[int, int], apart: list[tuple[int, int]]) -> bool:
+    return any(a < span[1] and span[0] < b for a, b in apart)
+
+
+def _with_search(task: str, search: _Search) -> str | None:
+    """The task with what its search looks for changed: the status before its tickets replaced
+    or added, its kinds of ticket replaced, and how long since an update replaced or added after
+    them. None when code can't find the one place where the task says what it looks for, or when
+    the task says the same thing somewhere else too, so a change could leave the two at odds."""
+    apart = _apart_from_the_search(task)
+    nouns = [m for m in SEARCH_NOUN.finditer(task) if not _inside(m.span(), apart)]
+    if len(nouns) != 1:
+        return None
+    (noun,) = nouns
+    edits: list[tuple[int, int, str]] = []
+    if search.status is not None:
+        where = noun.span("status")
+        if any(
+            m.span() != where and not _inside(m.span(), apart) for m in STATUS_IN.finditer(task)
+        ):
+            return None
+    if search.status is not None or search.noun is not None:
+        status = search.status if search.status is not None else noun.group("status")
+        kinds = search.noun if search.noun is not None else noun.group("noun")
+        edits.append((*noun.span(), " ".join(_lowered(w) for w in (status, kinds) if w)))
+    if search.age is not None:
+        ages = [m.span() for m in AGE_IN.finditer(task)]
+        if len(ages) > 1:
+            return None
+        if any(not _inside(m.span(), apart + ages) for m in UPDATE_IN.finditer(task)):
+            return None
+        age = _lowered(search.age)
+        # "no updates in 10 days" reads as "with no updates in 10 days" after the tickets.
+        age = f"with {age}" if re.match(r"no\s", age, re.IGNORECASE) else age
+        edits.append((*ages[0], age) if ages else (noun.end(), noun.end(), f" {age}"))
+    for a, b, words in sorted(edits, reverse=True):
+        said = _capitalised(words) if _starts_a_sentence(task, a) else words
+        task = task[:a] + said + task[b:]
+    return task
+
+
+def _lowered(words: str) -> str:
+    """The words as they read inside a sentence: "Closed" is "closed", and "OPS" stays."""
+    return words[:1].lower() + words[1:] if words[1:2].islower() else words
 
 
 def _with_title(task: str, said: str) -> str:

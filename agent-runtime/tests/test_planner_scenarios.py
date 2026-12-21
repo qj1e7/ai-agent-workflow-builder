@@ -43,6 +43,7 @@ from agent_runtime.contract import (
     QuestionAnswer,
     RefusedAnswer,
     RemoveSoftwareAnswer,
+    ReplyEnvelope,
     ResumeAnswer,
     ScheduleChange,
     SetupCardAnswer,
@@ -95,11 +96,14 @@ def ask(
     says: Sequence[AIMessage] = (),
     previous: PreviousTurn | None = None,
     facts: PlannerFacts | None = None,
+    free_reply: bool = False,
+    task_state: bool = True,
 ) -> tuple[Answered, ScriptedChat]:
     """The answer route's answer to `task` in `mode`. `reads` are the model's structured answers
-    in order, the reading first. `says` are its tool calls, which only ai_led asks for."""
+    in order, the reading first. `says` are its tool calls, which only ai_led asks for. A test of
+    rules mode's free reply turns it on, and scripts its reply after the reading."""
     chat = ScriptedChat(script=list(says), structured=list(reads))
-    settings = replace(SETTINGS, planner_mode=mode, free_reply=False, task_state=True)
+    settings = replace(SETTINGS, planner_mode=mode, free_reply=free_reply, task_state=task_state)
     runtime = replace(api_runtime(), chat_source=lambda access: lambda timeout: chat)
     client = TestClient(create_app(settings, runtime), headers={"X-Agent-Key": KEY})
     body = AnswerRequest(
@@ -405,6 +409,118 @@ def test_c03_no_mondays_keep_everything_else_changes_only_the_day(mode: PlannerM
     assert result.request == C03_MONDAYS
 
 
+# Corrections to what the search looks for and where its ticket goes, after a card for open
+# tickets in KAN: "Only bugs", "Closed ones instead" and "Put the ticket in OPS". Code composes
+# each into the whole request, replacing only the task's own phrase for it.
+
+TICKETS_TASK = "Every Monday at 9am, list the open tickets in KAN in one new ticket in KAN."
+OPEN_KAN_TICKETS = reading(
+    "none",
+    name="Open KAN ticket list",
+    schedule="Every Monday at 9am",
+    search=SearchRead(project="KAN", status="open", said="the open tickets in KAN"),
+    ticket=TicketRead(creates=True, says="list", said="list"),
+    place=PlaceRead(project="KAN", said="in one new ticket in KAN"),
+)
+ONLY_BUGS = "Only bugs"
+CLOSED_ONES = "Closed ones instead"
+TICKET_IN_OPS = "Put the ticket in OPS"
+ALONE: dict[str, Any] = {
+    ONLY_BUGS: reading("none", search=SearchRead(issue_types=["bug"], said="bugs")),
+    CLOSED_ONES: reading("none", search=SearchRead(status="done", said="Closed ones")),
+    TICKET_IN_OPS: reading(
+        "none",
+        ticket=TicketRead(creates=True, says="list", said="Put the ticket"),
+        place=PlaceRead(project="OPS", said="in OPS"),
+    ),
+}
+"""Read alone, each correction is a fragment of a task, with nothing to search or nothing to put
+in the ticket."""
+COMPOSED: dict[str, tuple[str, Any]] = {
+    ONLY_BUGS: (
+        "Every Monday at 9am, list the open bugs in KAN in one new ticket in KAN.",
+        OPEN_KAN_TICKETS.model_copy(
+            update={
+                "search": SearchRead(
+                    project="KAN", issue_types=["bug"], status="open", said="the open bugs in KAN"
+                )
+            }
+        ),
+    ),
+    CLOSED_ONES: (
+        "Every Monday at 9am, list the closed tickets in KAN in one new ticket in KAN.",
+        OPEN_KAN_TICKETS.model_copy(
+            update={
+                "search": SearchRead(project="KAN", status="done", said="the closed tickets in KAN")
+            }
+        ),
+    ),
+    TICKET_IN_OPS: (
+        "Every Monday at 9am, list the open tickets in KAN in one new ticket in OPS.",
+        OPEN_KAN_TICKETS.model_copy(
+            update={"place": PlaceRead(project="OPS", said="in one new ticket in OPS")}
+        ),
+    ),
+}
+"""The whole request code composes for each, and a capable model's reading of it."""
+
+
+def tickets_task(mode: PlannerMode) -> Answered:
+    says = [] if mode == "rules" else [tool("set_up_workflow")]
+    return ask(mode, TICKETS_TASK, [OPEN_KAN_TICKETS], says)[0]
+
+
+def corrected(mode: PlannerMode, follow_up: str) -> Answered:
+    previous = previous_of(TICKETS_TASK, tickets_task(mode))
+    _, whole = COMPOSED[follow_up]
+    if mode == "rules":
+        # Rules mode reads the composed request alone, never the correction on its own.
+        return ask(mode, follow_up, [whole], previous=previous)[0]
+    says = [tool("set_up_workflow", join_before=True), tool("set_up_workflow")]
+    return ask(mode, follow_up, [ALONE[follow_up], whole], says, previous)[0]
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_only_bugs_narrows_the_search_and_keeps_the_rest(mode: PlannerMode) -> None:
+    """The search now looks for open bugs in KAN. The schedule, the ticket and its project stay,
+    and nothing is crossed."""
+    result = corrected(mode, ONLY_BUGS)
+
+    card = card_of(result.answer)
+    assert card is not None
+    assert row(card, "look_for").text == "Open bug tickets in KAN"
+    assert row(card, "where").text == "Jira project KAN"
+    assert "monday" in row(card, "schedule").text.casefold()
+    assert crossed(result) == []
+    assert result.request == COMPOSED[ONLY_BUGS][0]
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_closed_ones_instead_changes_only_open_to_done(mode: PlannerMode) -> None:
+    """The search now looks for done tickets in KAN, of any kind, as before."""
+    result = corrected(mode, CLOSED_ONES)
+
+    card = card_of(result.answer)
+    assert card is not None
+    assert row(card, "look_for").text == "Done tickets in KAN"
+    assert row(card, "where").text == "Jira project KAN"
+    assert crossed(result) == []
+    assert result.request == COMPOSED[CLOSED_ONES][0]
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_put_the_ticket_in_ops_moves_only_the_new_ticket(mode: PlannerMode) -> None:
+    """The new ticket goes in OPS. The search still looks in KAN."""
+    result = corrected(mode, TICKET_IN_OPS)
+
+    card = card_of(result.answer)
+    assert card is not None
+    assert row(card, "look_for").text == "Open tickets in KAN"
+    assert row(card, "where").text == "Jira project OPS"
+    assert crossed(result) == []
+    assert result.request == COMPOSED[TICKET_IN_OPS][0]
+
+
 # C05. With a draft set to Monday at 9 am: "Who would approve this?" / "Make it 10 am instead."
 # Update only the hour. Preserve the day, zone and the rest. Ask if the reference is unclear.
 # The facts carry no schedule, so the draft's Monday at 9 am lives on the platform.
@@ -535,6 +651,82 @@ def test_c06_the_second_one_never_targets_a_draft_by_the_order_of_the_facts(
     assert not isinstance(result.answer, EditAnswer | PauseAnswer | ResumeAnswer)
     assert card_of(result.answer) is None
     assert not starts_a_draft(result)
+
+
+# C06 after a question the model wrote. "Something's wrong with my draft." matches no rule of
+# code's, so the free reply (rules) or the reply tool (ai_led) asks which draft, with both to tap.
+# Code finds their ids by exact name, so "The second one." binds as after code's own list.
+
+VAGUE = "Something's wrong with my draft."
+WRITTEN_WHICH = {
+    "form": "clarify",
+    "text": "Which draft do you mean?",
+    "choices": [KAN_DRAFT.name, OPS_DRAFT.name],
+    "looked_at": ["workflows"],
+}
+"""What a capable model writes: one question, the two drafts to tap, in the order the facts give."""
+
+
+def written_first(mode: PlannerMode, task_state: bool = True, **reply: Any) -> Answered:
+    envelope = {**WRITTEN_WHICH, **reply}
+    if mode == "rules":
+        reads = [NAMES_NOTHING, ReplyEnvelope.model_validate(envelope), CLEAN]
+        return ask(mode, VAGUE, reads, facts=LISTED, free_reply=True, task_state=task_state)[0]
+    which = tool("reply", **envelope)
+    return ask(mode, VAGUE, [NAMES_NOTHING, CLEAN], [which], facts=LISTED, task_state=task_state)[0]
+
+
+def written_second(first: Answered, mode: PlannerMode, task_state: bool = True) -> Answered:
+    previous = previous_of(VAGUE, first)
+    # Read alone, "The second one." names nothing, and a capable model asks again.
+    again = tool("reply", form="answer", text="Which draft do you mean? Type its name.")
+    reads = [NAMES_NOTHING] if mode == "rules" else [NAMES_NOTHING, CLEAN]
+    says = [] if mode == "rules" else [again]
+    return ask(mode, C06_SECOND, reads, says, previous, REORDERED, task_state=task_state)[0]
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_c06_a_written_which_one_carries_the_ids_code_found_by_name(mode: PlannerMode) -> None:
+    """The model wrote the question and the choices. Code found each choice's id by its exact
+    name in the facts, in the order the choices show."""
+    result = written_first(mode)
+
+    assert isinstance(result.answer, FreeReplyAnswer) and result.answer.form == "clarify"
+    assert result.answer.offered == ["uc_kan", "uc_ops"]
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_c06_the_second_one_after_a_written_question_binds_to_the_second_draft_shown(
+    mode: PlannerMode,
+) -> None:
+    """The OPS draft was shown second. The answer names it alone, though the facts now list it
+    first, and asks what to change. Nothing is changed or drafted."""
+    result = written_second(written_first(mode), mode)
+
+    shown = result.answer.model_dump_json()
+    assert OPS_DRAFT.name in shown and KAN_DRAFT.name not in shown
+    assert "question" in [p.mark for p in result.parts]
+    assert not isinstance(result.answer, EditAnswer | PauseAnswer | ResumeAnswer)
+    assert not starts_a_draft(result)
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_c06_a_written_choice_code_cant_match_exactly_offers_no_ids(mode: PlannerMode) -> None:
+    """One choice is not the exact name of a draft, so the reply carries no ids, and "The
+    second one." binds to nothing: the Planner asks again rather than guess."""
+    first = written_first(mode, choices=[KAN_DRAFT.name, "The OPS one"])
+    assert isinstance(first.answer, FreeReplyAnswer) and first.answer.offered == []
+
+    result = written_second(first, mode)
+    assert "You mean" not in result.answer.model_dump_json()
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_c06_with_the_task_state_off_a_written_question_carries_no_ids(mode: PlannerMode) -> None:
+    """With the setting off, nothing changes: the model's question carries no ids, as before."""
+    result = written_first(mode, task_state=False)
+
+    assert isinstance(result.answer, FreeReplyAnswer) and result.answer.offered == []
 
 
 # C07. "Show me what would happen. Don't run it." A read-only preview. No run, message,

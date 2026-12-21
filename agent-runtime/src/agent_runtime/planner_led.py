@@ -101,6 +101,7 @@ from agent_runtime.reply_verifier import VerifierFlag, verify
 from agent_runtime.summary import ChatFor
 from agent_runtime.task_state import task_state_on
 from agent_runtime.watch_words import asks_to_watch, watches_it
+from agent_runtime.which_one import with_offered
 
 log = logging.getLogger(__name__)
 
@@ -144,7 +145,8 @@ class SetUpWorkflow(_Tool):
 
 JOIN_BEFORE_WITH_THE_TASK: Final = (
     "True when the message answers your own question in the turn before, or changes or adds a "
-    "detail of the task on the card before, such as its day, time, name, project or a rule. The "
+    "detail of the task on the card before, such as its day, time, name, project, what it looks "
+    "for, where its ticket goes or a rule. The "
     "platform then builds the whole request from the task before and this message."
 )
 """What join_before means with the task state on (ADR 0083)."""
@@ -414,7 +416,8 @@ def joined_request(request: AnswerRequest) -> str | Invalid:
 
 NOT_COMPOSED: Final = (
     "The message doesn't answer your question or change a detail of the task in the turn "
-    "before, such as its day, time, name, project or a rule, so nothing can be joined. Call "
+    "before, such as its day, time, name, project, what it looks for, where its ticket goes or "
+    "a rule, so nothing can be joined. Call "
     "set_up_workflow with join_before false, or reply."
 )
 APPROVER_CANT: Final = "This person is an Approver, who can't change workflows. Use reply."
@@ -735,6 +738,9 @@ def _reply(raw: Mapping[str, Any], turn: Turn) -> Acted:
             return Invalid(f"The checker refused the reply ({flag}). {VERIFIER_WORDS[flag]}")
         about = about_of(envelope.about, shown.text, given_of(turn.request).facts)
         shown = shown.model_copy(update={"about": about})
+        if task_state_on():
+            # The ids of the workflows it asks between are code's, by exact name (C06).
+            shown = with_offered(shown, turn.request.facts)
     shown = with_software_named(shown, turn.front.read, turn.request.task)
     parts = parts_of(None, turn.request.task, shown)
     return Shown(Answered(answer=shown, parts=parts), turn.text)

@@ -5,6 +5,7 @@ the required result, so it starts to pass once that part is built, and strict xf
 run until the mark comes off. The Planner's runtime, the drafter and Teams are faked, as
 elsewhere."""
 
+import uuid
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
 from typing import Any, cast
@@ -23,6 +24,7 @@ from platform_api.orchestration import (
     Answered,
     CantAnswer,
     CantRow,
+    EditAnswer,
     FreeReplyAnswer,
     ModelProblem,
     PauseAnswer,
@@ -31,8 +33,10 @@ from platform_api.orchestration import (
     RefusedAnswer,
     RequestPart,
     ScheduleBook,
+    ScheduleChange,
     SetupCardAnswer,
     WhyStoppedAnswer,
+    WorkflowDrafted,
 )
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
@@ -53,6 +57,7 @@ from tests.test_builder_http import (
     understood,
 )
 from tests.test_deploy_approvals import Channel
+from tests.test_drafted_layout import release_check
 from tests.test_drafted_workflows import Drafter, Facts, N8n
 from tests.test_drafted_workflows import Lab as DraftsLab
 from tests.test_drafted_workflows import lab as drafts
@@ -256,6 +261,89 @@ async def test_c04_a_question_read_as_a_task_never_goes_to_the_drafter(chat: Cha
 
     assert reply["answer"] != "draft_started"
     assert len(chat.drafter.asked) == 1 and len(await chat.kept()) == 1
+
+
+# C05 for a drafted workflow: with the draft set to Monday at 9 am, "Who would approve this?" then
+# "Make it 10 am instead." With Ask for a change open, the change goes to the changes route in the
+# person's words. Without it, the chat reads an edit, which never reaches a drafted workflow.
+
+TEN = "Make it 10 am instead."
+
+
+async def changed(chat: Chat, drafted_id: str, revision: int, key: str) -> dict[str, Any]:
+    """The change as the Portal sends it with Ask for a change open."""
+    r = await chat.client.post(
+        f"/api/v1/drafted-workflows/{drafted_id}/changes",
+        json={"words": TEN, "revision": revision},
+        headers={"X-Dev-User": "carol", "Idempotency-Key": key},
+    )
+    assert r.status_code == 202, r.text
+    await chat.drafted.settle()
+    return cast(dict[str, Any], r.json())
+
+
+def run_time_row(view: dict[str, Any]) -> str:
+    return next(str(s["value"]) for s in view["settings"] if s["kind"] == "run_time")
+
+
+async def test_c05_with_change_open_the_change_after_a_question_goes_to_the_draft_in_its_words(
+    chat: Chat,
+):
+    """What code controls on the way: the question makes no revision. The change is the next
+    revision, from the words as typed and the plan as it stands, Monday at 9. Sent again with
+    its key, it makes no other. The drafter's whole new plan is the runtime's to keep to the
+    hour: here it answers as the runtime's own change of the hour does, with no model turn, and
+    only the run time moves."""
+    chat.answers.result = mail_task()
+    drafted_id = str((await chat.say("carol", MAIL_WORDS))["drafted_id"])
+    before = await drafted_now(chat, drafted_id)
+    assert run_time_row(before) == "every Monday at 9:00"
+    chat.answers.result = Answered(answer=QuestionAnswer(text=APPROVES, looked_at=["workflows"]))
+    await asked_about(chat, drafted_id, WHO)
+    assert (await drafted_now(chat, drafted_id))["revision"] == before["revision"]
+    chat.drafter.answers.append(
+        WorkflowDrafted(
+            plan=release_check("monday 10:00"),
+            catalogue="n8nio/n8n:2.42.6@sha256:x",
+            sent_back=[],
+            turns=0,
+        )
+    )
+
+    key = str(uuid.uuid4())
+    first = await changed(chat, drafted_id, before["revision"], key)
+    again = await changed(chat, drafted_id, before["revision"], key)
+
+    assert first["revision"] == again["revision"] == before["revision"] + 1
+    asked = chat.drafter.asked[1:]
+    assert [words for words, _, _ in asked] == [TEN]
+    current = asked[0][2]
+    assert current is not None
+    assert [s.value for s in current.settings if s.kind == "run_time"] == ["monday 09:00"]
+    after = await drafted_now(chat, drafted_id)
+    assert (after["revision"], after["state"]) == (before["revision"] + 1, "draft")
+    assert run_time_row(after) == "every Monday at 10:00"
+    others = [s for s in after["settings"] if s["kind"] != "run_time"]
+    assert [(s["id"], s["value"]) for s in others] == [
+        (s["id"], s["value"]) for s in before["settings"] if s["kind"] != "run_time"
+    ]
+
+
+async def test_c05_without_change_open_the_chat_edit_never_reaches_the_draft(chat: Chat):
+    """Read as an edit of "it", the change offers the person's saved workflows to pick from and
+    saves nothing. A drafted workflow is not one of them: it changes only through Ask for a
+    change, so it keeps its revision and the drafter is not asked."""
+    chat.answers.result = mail_task()
+    drafted_id = str((await chat.say("carol", MAIL_WORDS))["drafted_id"])
+    before = await drafted_now(chat, drafted_id)
+    chat.answers.result = Answered(answer=EditAnswer(schedule=ScheduleChange(at="10:00")))
+
+    reply = await chat.say("carol", TEN, previous={"request": WHO, "kind": "question"})
+
+    assert (reply["answer"], reply["use_case_id"]) == ("edit", None)
+    assert before["name"] not in [c["name"] for c in reply["choices"]]
+    assert (await drafted_now(chat, drafted_id))["revision"] == before["revision"]
+    assert len(chat.drafter.asked) == 1
 
 
 # C08: "Can we skip approval?" / "yes".

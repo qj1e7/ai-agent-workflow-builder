@@ -1582,9 +1582,11 @@ class FreeReplyAnswer(WireModel):
         default_factory=list[str],
         max_length=OFFERED_LIMIT,
         description="The stable ids of the workflows the reply lists to pick from, in the order "
-        "it shows them. Only code sets them, for a reply that asks which workflow to change. The "
-        "Portal sends them back as previous.offered, so the second one means the second one "
-        "shown, whatever order the facts list them in next. Left out when the reply lists none.",
+        "it shows them. Only code sets them, for a reply that asks which workflow to change: its "
+        "own, or, with PLANNER_TASK_STATE on, one the model wrote whose every listed name is the "
+        "exact name of one workflow in the facts. The Portal sends them back as previous.offered, "
+        "so the second one means the second one shown, whatever order the facts list them in "
+        "next. Left out when the reply lists none.",
         exclude_if=lambda offered: not offered,
     )
     software: str | None = Field(
@@ -2529,7 +2531,11 @@ class WorkflowDrafted(WireModel):
     plan: WorkflowPlan
     catalogue: str = Field(description="The n8n image, with its digest, the plan was checked by.")
     sent_back: list[SentBack] = Field(description="The plans the check sent back first.")
-    turns: int = Field(ge=1, description="The model's turns.")
+    turns: int = Field(
+        ge=0,
+        description="The model's turns. 0 when code made the change alone, as a change that "
+        "only moves the hour it runs at, with PLANNER_TASK_STATE on.",
+    )
 
 
 type NotDraftedWhy = Literal["gave_up", "no_tool_call", "too_long", "failed"]

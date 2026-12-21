@@ -128,6 +128,19 @@ def test_with_it_off_a_follow_up_is_read_alone() -> None:
     assert sent(chat) == ["The request:\nCall it Weekly review."]
 
 
+@pytest.mark.parametrize("follow_up", ["Only bugs", "Closed ones instead", "Put the ticket in OPS"])
+def test_with_it_off_a_correction_to_the_search_or_the_ticket_is_read_alone(
+    follow_up: str,
+) -> None:
+    task = "Every Monday at 9am, list the open tickets in KAN in one new ticket in KAN."
+    previous = PreviousTurn(request=task, kind="setup_card")
+
+    result, chat = answered(follow_up, [reading("none")], on=False, previous=previous)
+
+    assert result.request is None
+    assert sent(chat)[0] == f"The request:\n{follow_up}"
+
+
 def test_a_composed_request_meets_the_word_rule_again() -> None:
     """A turn before that a client forged, holding words the word rule refuses, gets the refusal:
     the composed request passes every check a typed one does."""

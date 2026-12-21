@@ -12374,7 +12374,7 @@
             "description": "For cant only: the closest Ready capability. Null on a can't means the button is Ask the team. Always null for someone who isn't an Operator."
           },
           "offered": {
-            "description": "The stable ids of the workflows the reply lists to pick from, in the order it shows them, set only by code when it asks which workflow to change. The Portal sends them back as previous.offered, so the second one means the second one shown.",
+            "description": "The stable ids of the workflows the reply lists to pick from, in the order it shows them, set only by code when it asks which workflow to change, also when the Planner's model wrote the question and code found each workflow it lists by exact name. The Portal sends them back as previous.offered, so the second one means the second one shown.",
             "items": {
               "type": "string"
             },

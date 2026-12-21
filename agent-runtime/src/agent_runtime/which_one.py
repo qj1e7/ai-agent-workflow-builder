@@ -10,16 +10,23 @@ sends its name, which binds the same way.
 The ids are client input. Each is looked up in this turn's facts, which hold only what the person
 may see, so an id that isn't there binds to nothing and the reply says so. A pick never changes,
 pauses or drafts anything: it names the workflow and asks what to change. With more workflows than
-choices fit, or names too long to tap, the reply asks for the name instead of guessing."""
+choices fit, or names too long to tap, the reply asks for the name instead of guessing.
+
+With `PLANNER_TASK_STATE` on, a reply the model wrote that asks which workflow, as the free reply
+or the AI-led Planner's reply tool may, carries ids too (`with_offered`). Code finds them, never
+the model: each workflow the reply lists, as its choices or as one list in its words, must be the
+exact name of exactly one workflow in the facts that has an id. When any listed name isn't, the
+reply carries none, so a pick after it binds to nothing rather than to a guess."""
 
 import re
-from typing import Final
+from typing import Final, Literal
 
 from agent_runtime.contract import (
     CHOICE_LIMIT,
     OFFERED_LIMIT,
     AnswerRequest,
     FreeReplyAnswer,
+    PlannerFacts,
     ReplyAbout,
     WorkflowFact,
 )
@@ -124,3 +131,103 @@ def _bound(workflow: WorkflowFact) -> FreeReplyAnswer:
 
 def _or(names: list[str]) -> str:
     return names[0] if len(names) == 1 else f"{', '.join(names[:-1])} or {names[-1]}"
+
+
+# The ids of a reply the model wrote.
+
+ASKS: Final = re.compile(r"\?")
+_QUOTED: Final = r"[\s\"'“”‘’]*"
+LIST_GAP: Final = re.compile(
+    rf"{_QUOTED}(?:,{_QUOTED}(?:(?:and|or)\b)?|\b(?:and|or)\b){_QUOTED}", re.IGNORECASE
+)
+"""What may stand between two names of one list, as ", ", " or " or ", and "."""
+GOES_ON_BEFORE: Final = re.compile(rf"(?:,|\b(?:and|or)){_QUOTED}$", re.IGNORECASE)
+GOES_ON_AFTER: Final = re.compile(rf"^{_QUOTED}(?:,|(?:and|or)\b)", re.IGNORECASE)
+"""A list that goes on past the names code found: something it can't name is listed too."""
+
+
+def with_offered(reply: FreeReplyAnswer, facts: PlannerFacts | None) -> FreeReplyAnswer:
+    """The reply with the stable ids of the workflows it lists to pick from, in the order it shows
+    them, when it asks which one and code finds each listed name, exactly, as one workflow in the
+    facts. A reply code made keeps its own. Any other reply is as it was."""
+    if reply.offered or facts is None:
+        return reply
+    offered = offered_by_name(reply, facts)
+    return reply.model_copy(update={"offered": offered}) if offered else reply
+
+
+def offered_by_name(reply: FreeReplyAnswer, facts: PlannerFacts) -> list[str]:
+    """The ids of the workflows a reply that asks lists to pick from, by exact name, or none.
+    Its choices are the list when it has them. Else its words are, when they hold one list of
+    two or more workflow names and no workflow is named apart from it."""
+    if reply.form != "clarify" and ASKS.search(reply.text) is None:
+        return []
+    names = facts.workflow_names()
+    from_choices = _listed_choices(reply.choices, names)
+    if from_choices is False:
+        return []
+    from_words = _listed_in(reply.text, names)
+    if from_words is False:
+        return []
+    if (
+        from_choices
+        and from_words
+        and [n.casefold() for n in from_words] != [n.casefold() for n in from_choices]
+    ):
+        # The buttons and the words list them in different orders: which is the second one?
+        return []
+    listed = from_choices or from_words
+    if not 2 <= len(listed) <= OFFERED_LIMIT:
+        return []
+    ids = [_one_id(name, facts) for name in listed]
+    if any(i is None for i in ids) or len(set(ids)) != len(ids):
+        return []
+    return [i for i in ids if i is not None]
+
+
+def _listed_choices(choices: list[str], names: list[str]) -> list[str] | Literal[False]:
+    """The choices as workflow names, empty when none of them names one, or False when some do
+    and some don't, as code can't say what the others are."""
+    known = {n.casefold() for n in names}
+    named = [c for c in choices if " ".join(c.split()).casefold() in known]
+    if not named:
+        return []
+    return choices if len(named) == len(choices) else False
+
+
+def _listed_in(text: str, names: list[str]) -> list[str] | Literal[False]:
+    """The workflow names the words list, in their order, as they are written. Empty when they
+    name fewer than two. False when the names aren't one list, as when one is named in another
+    sentence, or when the list goes on past them."""
+    found = _named_in(text, names)
+    if len(found) < 2:
+        return []
+    gaps = [text[a[1] : b[0]] for a, b in zip(found, found[1:], strict=False)]
+    if any(LIST_GAP.fullmatch(gap) is None for gap in gaps):
+        return False
+    before, after = text[: found[0][0]], text[found[-1][1] :]
+    if GOES_ON_BEFORE.search(before) or GOES_ON_AFTER.search(after):
+        return False
+    return [text[a:b] for a, b in found]
+
+
+def _named_in(text: str, names: list[str]) -> list[tuple[int, int]]:
+    """Where the words name a workflow, case aside, the longest name first, never two at once."""
+    taken: list[tuple[int, int]] = []
+    for name in sorted({" ".join(n.split()) for n in names}, key=len, reverse=True):
+        spelled = r"\s+".join(re.escape(part) for part in name.split())
+        for found in re.finditer(rf"(?<![\w-]){spelled}(?![\w-])", text, re.IGNORECASE):
+            span = found.span()
+            if not any(a < span[1] and span[0] < b for a, b in taken):
+                taken.append(span)
+    return sorted(taken)
+
+
+def _one_id(name: str, facts: PlannerFacts) -> str | None:
+    """The id of the one workflow called exactly `name`. None when none is, two are, or the one
+    has no id, as a workflow sent by name only has none."""
+    said = " ".join(name.split())
+    named = [n for n in facts.workflow_names() if " ".join(n.split()) == said]
+    if len(named) != 1:
+        return None
+    return next((w.id for w in facts.workflows or [] if " ".join(w.name.split()) == said), None)

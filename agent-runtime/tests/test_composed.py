@@ -144,6 +144,168 @@ def test_the_follow_up_before_is_no_task_to_change() -> None:
     assert composed("Call it Weekly review.", "No, Mondays.") is None
 
 
+CLOSED_TICKETS = "Every Monday at 9am, list the closed tickets in KAN in one new ticket in KAN."
+NOT_UPDATED = (
+    "Every day at 8am, list the open bugs not updated for 5 days in KAN in one new ticket in KAN."
+)
+TWO_PLACES = "Every Monday at 9am, copy the new bugs in KAN into one ticket in OPS."
+
+
+@pytest.mark.parametrize(
+    ("before", "now", "whole"),
+    [
+        (DAILY_TASK, "Only bugs", DAILY_TASK),
+        (
+            CLOSED_TICKETS,
+            "Only bugs",
+            "Every Monday at 9am, list the closed bugs in KAN in one new ticket in KAN.",
+        ),
+        (DAILY_TASK, "Bugs and tasks", DAILY_TASK.replace("open bugs", "open bugs and tasks")),
+        (
+            DAILY_TASK,
+            "Only bugs, tasks or stories",
+            DAILY_TASK.replace("bugs", "bugs, tasks or stories", 1),
+        ),
+        (DAILY_TASK, "Closed ones instead", DAILY_TASK.replace("open", "closed")),
+        (DAILY_TASK, "No, closed ones", DAILY_TASK.replace("open", "closed")),
+        (DAILY_TASK, "Look for closed ones instead", DAILY_TASK.replace("open", "closed")),
+        (CLOSED_TICKETS, "Open tickets only", CLOSED_TICKETS.replace("closed", "open")),
+        (DAILY_TASK, "Open tickets only", DAILY_TASK.replace("open bugs", "open tickets")),
+        (MONDAY_TASK, "Only tasks", MONDAY_TASK.replace("bugs", "tasks")),
+        (MONDAY_TASK, "Closed ones", MONDAY_TASK.replace("new bugs", "new closed bugs")),
+        (
+            DAILY_TASK,
+            "Not updated for 10 days",
+            DAILY_TASK.replace("open bugs", "open bugs not updated for 10 days"),
+        ),
+        (
+            DAILY_TASK,
+            "With no update for two weeks",
+            DAILY_TASK.replace("open bugs", "open bugs with no update for two weeks"),
+        ),
+        (
+            DAILY_TASK,
+            "No updates in 10 days",
+            DAILY_TASK.replace("open bugs", "open bugs with no updates in 10 days"),
+        ),
+        (NOT_UPDATED, "Not updated for 10 days", NOT_UPDATED.replace("5 days", "10 days")),
+        (
+            NOT_UPDATED,
+            "Closed ones, not updated for 10 days",
+            NOT_UPDATED.replace("open", "closed").replace("5 days", "10 days"),
+        ),
+        (
+            "Bugs in KAN, every Monday at 9am, in one new ticket in KAN.",
+            "Closed ones",
+            "Closed bugs in KAN, every Monday at 9am, in one new ticket in KAN.",
+        ),
+        (
+            DAILY_TASK,
+            "Make it 10 am. Only bugs and tasks",
+            "Every day at 10 am, list the open bugs and tasks in KAN in one new ticket in KAN.",
+        ),
+    ],
+)
+def test_a_follow_up_changes_what_the_search_looks_for_in_its_own_words(
+    before: str, now: str, whole: str
+) -> None:
+    """The kinds of ticket, open or done, and how long since an update replace the task before's
+    own phrase for them. Everything else stays as it was."""
+    assert composed(before, now) == whole
+
+
+@pytest.mark.parametrize(
+    ("before", "now", "whole"),
+    [
+        (
+            DAILY_TASK,
+            "Put the ticket in OPS",
+            "Every day at 8am, list the open bugs in KAN in one new ticket in OPS.",
+        ),
+        (
+            MONDAY_TASK,
+            "Put the ticket in OPS instead",
+            "Every Monday at 9am, list last week's new bugs in KAN in one ticket in OPS.",
+        ),
+        (TWO_PLACES, "Raise it in MOCK", TWO_PLACES.replace("OPS", "MOCK")),
+        (
+            "Every Monday at 9am, list the open bugs in KAN in one SVC ticket.",
+            "The ticket goes in OPS",
+            "Every Monday at 9am, list the open bugs in KAN in one OPS ticket.",
+        ),
+        (KAN_TASK, "Put it in OPS", KAN_TASK.replace("KAN", "OPS")),
+        (
+            DAILY_TASK,
+            "Only bugs and tasks. Put the ticket in OPS",
+            "Every day at 8am, list the open bugs and tasks in KAN in one new ticket in OPS.",
+        ),
+    ],
+)
+def test_a_follow_up_moves_only_the_new_ticket_to_another_project(
+    before: str, now: str, whole: str
+) -> None:
+    """Where the result goes changes the project of the new ticket. The project the search looks
+    in stays as it was."""
+    assert composed(before, now) == whole
+
+
+@pytest.mark.parametrize(
+    ("before", "now"),
+    [
+        # The task before searches nothing, so there is no phrase to replace.
+        (KAN_TASK, "Only bugs"),
+        (KAN_TASK, "Closed ones"),
+        # It says open in two places, so changing one would leave the other at odds.
+        ("List the open bugs in KAN that are still open in one ticket.", "Closed ones"),
+        # It names an update in words code can't replace.
+        (
+            "Every day, list the bugs updated this week in KAN in one ticket.",
+            "Not updated for 10 days",
+        ),
+        # Two searches: code can't tell which one changes.
+        (
+            "Every day, list the open bugs and the closed tasks in KAN in one ticket.",
+            "Only stories",
+        ),
+        # The task before makes no ticket, or two.
+        ("Every Monday at 9am, list the open bugs in KAN.", "Put the ticket in OPS"),
+        (
+            "Every Monday at 9am, list last week's new tickets in KAN in one ticket.",
+            "Put the ticket in OPS",
+        ),
+        # A project apart from the ticket and another besides: which one holds the ticket?
+        ("In OPS, create one ticket that lists the open bugs in KAN.", "Put the ticket in MOCK"),
+        # Nothing to change, two values for one part, or no number of days.
+        (DAILY_TASK, "Tickets"),
+        (DAILY_TASK, "Closed ones. Open ones."),
+        (DAILY_TASK, "Not updated for a while"),
+        (DAILY_TASK, "open bugs in KAN"),
+        (DAILY_TASK, "Only bugs in OPS"),
+        (DAILY_TASK, "Put the ticket in ops"),
+        # Words that add to the search: replacing its phrase can't say that.
+        (DAILY_TASK, "and the closed ones too"),
+        (DAILY_TASK, "Tasks as well"),
+        (DAILY_TASK, "Also stories"),
+    ],
+)
+def test_a_search_or_a_place_code_cant_find_in_the_task_before_is_not_composed(
+    before: str, now: str
+) -> None:
+    """Code never guesses where a new value goes, so the follow-up gets today's answer."""
+    assert composed(before, now) is None
+
+
+def test_the_changed_fields_are_named() -> None:
+    request = AnswerRequest(
+        task="Only bugs and tasks. Put the ticket in OPS",
+        model=answer_request().model,
+        previous=PreviousTurn(request=DAILY_TASK, kind="setup_card"),
+    )
+    with task_state(True):
+        found = composed_request(request)
+    assert found is not None and found.changed == ("destination", "look_for")
+
+
 def test_a_composed_request_is_never_longer_than_a_typed_one() -> None:
     long_task = f"{DAILY_TASK} Note: {'x' * (COMPOSED_LIMIT - len(DAILY_TASK) - 10)}"
     assert composed(long_task, "Call it Bug list") is None

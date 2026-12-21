@@ -15,7 +15,15 @@ from agent_runtime.contract import (
     WorkflowFact,
 )
 from agent_runtime.contracts import answer_request
-from agent_runtime.which_one import GONE, OTHER_ONE, PICK, TYPE_ITS_NAME, WHICH, which_one
+from agent_runtime.which_one import (
+    GONE,
+    OTHER_ONE,
+    PICK,
+    TYPE_ITS_NAME,
+    WHICH,
+    which_one,
+    with_offered,
+)
 
 
 def workflow(id: str | None, name: str) -> WorkflowFact:
@@ -154,3 +162,83 @@ def test_a_long_message_is_read_in_linear_time(pattern: re.Pattern[str]):
     started = time.perf_counter()
     assert pattern.fullmatch("ok " * 4000 + "x") is None
     assert time.perf_counter() - started < 0.5
+
+
+# A reply the model wrote that asks which workflow (C06, with PLANNER_TASK_STATE on): code finds
+# the ids by each listed name, exactly, never from the model.
+
+DAILY = workflow("uc_daily", "Daily OPS digest")
+
+
+def written(
+    text: str, choices: list[str] | None = None, workflows: list[WorkflowFact] | None = None
+) -> list[str]:
+    reply = FreeReplyAnswer(
+        form="clarify" if choices else "answer", text=text, choices=choices or []
+    )
+    facts = PlannerFacts(workflows=[KAN, OPS, DAILY] if workflows is None else workflows)
+    return with_offered(reply, facts).offered
+
+
+def test_a_written_question_with_workflows_to_tap_carries_their_ids_in_the_order_shown():
+    assert written("Which one do you mean?", [OPS.name, KAN.name]) == ["uc_ops", "uc_kan"]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"Do you mean {OPS.name} or {KAN.name}? Type its name and what to change.",
+        f"Which workflow: “{OPS.name}”, “{KAN.name}”? Say what to change.",
+        f"You have {OPS.name} and {KAN.name}. Which one should change?",
+    ],
+)
+def test_a_written_question_that_lists_workflows_in_its_words_carries_their_ids(text: str):
+    assert written(text) == ["uc_ops", "uc_kan"]
+
+
+@pytest.mark.parametrize(
+    ("text", "choices", "workflows"),
+    [
+        # It asks nothing, so there is nothing to pick from.
+        (f"{OPS.name} and {KAN.name} are drafts.", None, None),
+        # A choice that is no workflow, or a name in another case: code can't say which it is.
+        ("Which one?", [OPS.name, "Something else"], None),
+        ("Which one?", [OPS.name, KAN.name.lower()], None),
+        (f"Do you mean {OPS.name} or {KAN.name.upper()}?", None, None),
+        # Two workflows with one name, or a workflow sent with no id.
+        ("Which one?", [OPS.name, KAN.name], [OPS, KAN, workflow("uc_kan_2", KAN.name)]),
+        ("Which one?", [OPS.name, KAN.name], [OPS, workflow(None, KAN.name)]),
+        # The words list them in another order than the buttons.
+        (f"Do you mean {KAN.name} or {OPS.name}?", [OPS.name, KAN.name], None),
+        # One is named apart from the list, or the list goes on past the names code knows.
+        (f"{DAILY.name} is fine. Do you mean {OPS.name} or {KAN.name}?", None, None),
+        (f"Do you mean Monthly report, {OPS.name} or {KAN.name}?", None, None),
+        (f"Do you mean {OPS.name}, {KAN.name} or Monthly report?", None, None),
+        # Only one to pick, or more than fit.
+        (f"Do you mean {OPS.name}?", None, None),
+        (
+            "Do you mean Check 0, Check 1, Check 2, Check 3 or Check 4?",
+            None,
+            [workflow(f"uc_{n}", f"Check {n}") for n in range(5)],
+        ),
+    ],
+)
+def test_a_listed_name_code_cant_match_to_exactly_one_workflow_offers_no_ids(
+    text: str, choices: list[str] | None, workflows: list[WorkflowFact] | None
+):
+    assert written(text, choices, workflows) == []
+
+
+def test_a_reply_code_made_keeps_its_own_ids():
+    made = FreeReplyAnswer(
+        form="clarify", text=WHICH, choices=[KAN.name, OPS.name], offered=["uc_kan", "uc_ops"]
+    )
+    assert with_offered(made, PlannerFacts(workflows=[OPS, KAN])).offered == ["uc_kan", "uc_ops"]
+
+
+def test_a_pick_after_a_written_question_binds_by_the_ids_code_found():
+    offered = written("Which one do you mean?", [OPS.name, KAN.name])
+    asked = PreviousTurn(request="Fix my bug list", kind="reply_clarify", offered=offered)
+    assert reply("The second one.", [KAN, OPS], asked).text == (
+        f"You mean {KAN.name}. What should change in it?"
+    )

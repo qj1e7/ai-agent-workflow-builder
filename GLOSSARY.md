@@ -152,12 +152,16 @@ The Planner when `PLANNER_MODE` is `ai_led`: the model leads each conversation t
 _Avoid_: Agent mode, autopilot
 
 **Composed request**:
-The whole request code builds when a follow-up after a set-up card, a can't or the Planner's own question changes one detail of the task before, as "Call it Weekly review." or "No, Mondays. Keep everything else.". Code keeps the task before as it was and replaces only what the follow-up names: the day, time or time zone it runs at, running only by hand, the title, the Jira project, or a stated constraint. The Planner reads it as if typed whole, with every check, and the Workflow drafter starts from it. A model never writes it, and earlier messages are never joined. Only with `PLANNER_TASK_STATE` on, while ADR 0083 is proposed.
+The whole request code builds when a follow-up after a set-up card, a can't or the Planner's own question changes one detail of the task before, as "Call it Weekly review." or "No, Mondays. Keep everything else.". Code keeps the task before as it was and replaces only what the follow-up names: the day, time or time zone it runs at, running only by hand, the title, the Jira project, the project the new ticket goes in ("Put the ticket in OPS"), what the search looks for ("Only bugs", "Closed ones instead", "Not updated for 10 days"), or a stated constraint. Each new value is found in the follow-up's words and put where the task before says the same thing. When code can't find that place, nothing is composed. The Planner reads it as if typed whole, with every check, and the Workflow drafter starts from it. A model never writes it, and earlier messages are never joined. Only with `PLANNER_TASK_STATE` on, while ADR 0083 is proposed.
 _Avoid_: Joined request (ADR 0049's join of two turns, which it replaces when the setting is on), merged prompt
 
 **Stated constraint**:
 A rule the person gives for the task, as "Never post to Teams" or "Ask before creating it". The set-up card keeps it, never crosses it, and every composed request carries it. When something on the card needs what it rules out, as the Teams notice an Ask an Approver step sends, the card says so and drops neither (ADR 0083, decision 6). Only with `PLANNER_TASK_STATE` on.
 _Avoid_: Restriction, negative, rules (the rules are the Planner's own)
+
+**Offered workflows**:
+The workflows a Planner reply lists to pick from, as "Which workflow do you mean?", each carried by its stable id in the order the reply shows them. The Portal sends the ids back with the next message, so "The second one." means the second one shown, whatever order the list has later, and never binds by position in a new list (C06). Code sets them: for its own list, and, with `PLANNER_TASK_STATE` on, for a question the model wrote, where each listed name must be the exact name of exactly one of the person's workflows, or the reply carries no ids. A pick only names the workflow and asks what to change.
+_Avoid_: Options, choices by number
 
 **Edit card**:
 The Planner's reply when someone asks to change a workflow they already have: only what changes, before and after. Saving it publishes a new version, with Undo (ADR 0043).
