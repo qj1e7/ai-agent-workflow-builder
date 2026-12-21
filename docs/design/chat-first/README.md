@@ -1180,3 +1180,9 @@ Try again after a slow or failed read used to send the person's last words alone
 When no answer comes back at all, the platform may still have done what was asked, such as starting a draft. "That didn’t send. Try again." was not true then. Every turn now carries a key, and sending the same words again in the same chat reuses it, so the platform finds the draft that turn started rather than making a second. A refusal from the platform keeps the old words, because nothing happened.
 
 New words: "No answer came back, so this may have gone through. Send it again to check. It won’t make a second draft."
+
+## What they asked it never to do stays on the card, 21 Dec 2026 (ADR 0083, proposed, behind PLANNER_TASK_STATE)
+
+With the Planner's task state on, a set-up card keeps the constraints the person stated, such as "Never post to Teams" or "Ask before creating it", rather than crossing them as things it can't do. Under the card, in the same plain text as "The rest of your request:", the chat lists them in the person's own words. When something on the card needs what a constraint rules out, the note beside it says so, so the person decides and nothing is dropped in silence (principle 4). The sketch has no such list. It adds no control: the card's own Ask an Approver step is where they keep or remove the step.
+
+New words: "Kept as you said:" and "The Ask an Approver step sends the Approver a notice in Teams before the ticket is made. Keep the step and let that notice go, or remove the step."

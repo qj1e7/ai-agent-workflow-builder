@@ -269,6 +269,30 @@ export function WatchlistAnswer({ reply, typed, ownTime = null }: { reply: Watch
 }
 
 /** The rest of a request that also asks for another workflow, drawn after the answer's own card as a card of its own. */
+type Constraint = NonNullable<SetupCardReply['constraints']>[number]
+
+/**
+ * What they asked the workflow never to do, or to do first, kept in their own words and never crossed (ADR 0083, decision 6). Each
+ * says what on the card needs what it rules out, as the Teams notice of an Ask an Approver step, so they decide and nothing is
+ * dropped in silence (principle 4). The Planner sends these only with its task state on.
+ */
+export function KeptAsSaid({ constraints }: { constraints: readonly Constraint[] | undefined }) {
+  if (constraints === undefined || constraints.length === 0) return null
+  return (
+    <>
+      <p>Kept as you said:</p>
+      <ul>
+        {constraints.map((constraint) => (
+          <li key={constraint.text}>
+            {constraint.text}
+            {constraint.note ? <span className="muted"> {constraint.note}</span> : null}
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+}
+
 function RestOfRequest({ reply, typed }: { reply: WatchlistReply | SetupCardReply; typed: string }) {
   if (!reply.also) return null
   return (
@@ -688,6 +712,7 @@ export function Answer({ reply, typed, page, focus = null, pressed = null, again
         <HandsOver>
           {/* A question the rest's card asks, as how many days, is never asked on this card too. */}
           <SetupCardAnswer reply={reply.also ? withCrosses(reply, reply, (part) => !asksOnCard(part)) : reply} typed={typed} anyBlock={<AnyBlockLink words={reply.draft_words} />} />
+          <KeptAsSaid constraints={reply.constraints} />
           <RestOfRequest reply={reply} typed={typed} />
         </HandsOver>
       )
@@ -695,6 +720,7 @@ export function Answer({ reply, typed, page, focus = null, pressed = null, again
       return (
         <HandsOver>
           <SetupCardAnswer reply={reply} typed={typed} anyBlock={<AnyBlockLink words={reply.draft_words} />} />
+          <KeptAsSaid constraints={reply.constraints} />
         </HandsOver>
       )
     case 'cant':

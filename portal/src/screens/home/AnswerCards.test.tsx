@@ -1291,3 +1291,20 @@ describe('a can’t a card already names', () => {
     expect(sayOf(own)).toBe('Grafana is software, so it belongs on the Software watchlist, which checks the software on it for new releases.')
   })
 })
+
+describe('what they asked it never to do, or to do first (ADR 0083, decision 6)', () => {
+  const NOTE = 'The Ask an Approver step sends the Approver a notice in Teams before the ticket is made. Keep the step and let that notice go, or remove the step.'
+  const kept = { ...(setupCard as SetupCardReply), constraints: [{ text: 'Ask before creating it', note: null }, { text: 'Never post to Teams', note: NOTE }] }
+
+  it('keeps each in their own words under the card, with what on the card needs what it rules out', () => {
+    const html = draw(kept)
+    expect(html).toContain('Kept as you said:')
+    expect(html).toContain('Ask before creating it')
+    expect(html).toContain('Never post to Teams')
+    expect(html).toContain(NOTE)
+  })
+
+  it('says nothing when they stated none, as with the task state off', () => {
+    expect(draw(setupCard as SetupCardReply)).not.toContain('Kept as you said')
+  })
+})
