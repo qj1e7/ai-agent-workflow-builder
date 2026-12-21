@@ -723,5 +723,6 @@
     "findings": [],
     "sent_back": false
   },
-  "moved_revision": 2
+  "moved_revision": 2,
+  "left_out": []
 }

@@ -3067,6 +3067,7 @@ class DraftedWorkflows:
             deploy=None if mine is None else await self._deploy_view(mine),
             approval_off=off,
             simulation=None,
+            left_out=list(kept.left_out),
         )
         if kept.discarded_at is not None:
             return base.model_copy(update={"state": "discarded", "why_not_deploy": DISCARDED})

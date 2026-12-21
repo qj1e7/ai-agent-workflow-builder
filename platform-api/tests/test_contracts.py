@@ -495,6 +495,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
         for state in (
             "drafting",
             "ready",
+            "left-out",
             "sandbox-built",
             "sandbox-open",
             "sandbox-read-back",

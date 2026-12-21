@@ -610,5 +610,6 @@
     "findings": [],
     "sent_back": false
   },
-  "moved_revision": null
+  "moved_revision": null,
+  "left_out": []
 }

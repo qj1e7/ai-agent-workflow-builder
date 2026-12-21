@@ -8558,6 +8558,14 @@
             "description": "When it wasn't drafted, a task the drafter could draft in its place, in the person's kind of words, for a chip that sends it to the Planner. Null when it named none.",
             "title": "Instead"
           },
+          "left_out": {
+            "description": "The parts of the request the Planner crossed before the drafter read it, in the person's own words, which the workflow keeps as its Left out once deployed (plan 4.6). The draft's card names them, so a part it can't do never reads as part of the draft once the chat is gone. Text for people to read: nothing runs from it.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
           "made_by": {
             "description": "How the newest revision was made: by the drafter, by code from an answer, by a person in n8n (read back by Done, or the start of Build it in the n8n), or refined on practice copies.",
             "enum": [

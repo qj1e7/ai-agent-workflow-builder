@@ -22,6 +22,7 @@ import { ADD_SYSTEM_PATH } from '../settings/systems'
 import { RunLine } from '../run/RunLine'
 import { openPendingTab } from '../../ui/newTab'
 import { SetN8nPasswordAfter, WithN8nLogin } from '../workflows/N8nLoginHint'
+import { leftOutWords } from '../workflows/workflow'
 import { workingWords } from '../run/words'
 import {
   addedWords,
@@ -540,6 +541,22 @@ export function NotChangedLine({ view }: { view: Pick<DraftedWorkflowView, 'not_
   return view.not_changed ? (
     <p className={styles['problem']} role="status" data-not-changed>
       {view.not_changed}
+    </p>
+  ) : null
+}
+
+/**
+ * The parts of the request the Planner crossed before the drafter read it, in the person's own words (C09), as the workflow's own page
+ * says them once it is deployed. The draft keeps them, so a part it can't do never reads as part of the draft once the chat is gone.
+ */
+export const draftLeftOut = ({ left_out: leftOut = [], state }: Pick<DraftedWorkflowView, 'left_out' | 'state'>): string | null =>
+  leftOutWords({ left_out: leftOut, agents: [], instruction: '', state: state === 'deployed' ? 'on' : 'draft' })
+
+export function LeftOutLine({ view }: { view: Pick<DraftedWorkflowView, 'left_out' | 'state'> }) {
+  const words = draftLeftOut(view)
+  return words ? (
+    <p className={styles['note']} data-left-out>
+      {words}
     </p>
   ) : null
 }

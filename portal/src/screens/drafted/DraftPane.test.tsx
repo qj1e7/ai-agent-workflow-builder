@@ -8,6 +8,7 @@ import checkNotFound from '../../../../contracts/fixtures/builder/drafted.check-
 import discarded from '../../../../contracts/fixtures/builder/drafted.discarded.json'
 import drafting from '../../../../contracts/fixtures/builder/drafted.drafting.json'
 import inN8n from '../../../../contracts/fixtures/builder/drafted.in-n8n.json'
+import leftOut from '../../../../contracts/fixtures/builder/drafted.left-out.json'
 import notChanged from '../../../../contracts/fixtures/builder/drafted.not-changed.json'
 import notDrafted from '../../../../contracts/fixtures/builder/drafted.not-drafted.json'
 import question from '../../../../contracts/fixtures/builder/drafted.question.json'
@@ -177,6 +178,14 @@ describe('the draft pane', () => {
     const top = html.slice(0, html.indexOf('data-view="steps"'))
     expect(text(top)).toContain('I couldn’t make that change. The draft is as it was.')
     expect(buttons(bar(html))).toEqual(['Ask for a change', 'Edit in the sandbox', 'Send for approval', 'Discard'])
+  })
+
+  it('names above the tabs a part the Planner left out of the request, in their words, so it never reads as part of the draft (C09)', () => {
+    const html = draw(leftOut as DraftedWorkflowView)
+    const top = html.slice(0, html.indexOf('data-view="steps"'))
+    expect(text(top)).toContain('The Planner wasn’t sure about “send a fax”. Check that the steps cover it.')
+    expect(text(draw(READY))).not.toContain('wasn’t sure about')
+    expect(text(draw({ ...(leftOut as DraftedWorkflowView), state: 'deployed' }))).toContain('The Planner wasn’t sure about “send a fax”, so the steps may not cover it.')
   })
 
   it('is never blank for a draft that couldn’t be made: the title says so, and Ask the team is there', () => {

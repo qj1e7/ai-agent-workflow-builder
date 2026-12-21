@@ -217,11 +217,6 @@ async def test_c09_the_part_it_can_t_do_is_kept_apart_and_nothing_reads_as_done(
     assert live is not None and live["n"] == 0, "no workflow was set up from the plan"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="C09: the drafted workflow's view has no left_out, so the cross lives only in the "
-    "chat reply",
-)
 async def test_c09_the_drafted_workflow_read_again_names_the_part_left_out(chat: Chat):
     """Once the chat is gone, the drafted workflow read again still says the fax was left out,
     so the unsupported part never reads as part of the draft."""

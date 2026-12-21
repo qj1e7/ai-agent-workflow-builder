@@ -528,6 +528,13 @@ class DraftedWorkflowView(WireModel):
         "that workflow holds, which the workflow's page draws. A newer revision goes into the same "
         "workflow at Deploy to live (W16h A1). Null otherwise.",
     )
+    left_out: list[str] = Field(
+        default_factory=list[str],
+        description="The parts of the request the Planner crossed before the drafter read it, in "
+        "the person's own words, which the workflow keeps as its Left out once deployed (plan "
+        "4.6). The draft's card names them, so a part it can't do never reads as part of the "
+        "draft once the chat is gone. Text for people to read: nothing runs from it.",
+    )
 
 
 class DraftedItemView(WireModel):
