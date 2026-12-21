@@ -1,6 +1,6 @@
 import { notOnTheList } from '../api/me'
 import type { Me, Role } from '../api/types'
-import { TEAMS_NOTE } from '../shell/TeamsPanel'
+import { TEAMS_TITLE } from '../shell/TeamsPanel'
 import type { TourPlace } from './places'
 
 /** One thing a step can say, while `place` is on the page. */
@@ -71,9 +71,9 @@ export const STEPS: readonly TourStep[] = [
   {
     id: 'teams',
     roles: ['approver'],
-    label: 'Look at Teams',
-    looks: [{ place: 'teams', say: 'Press Teams. When a run stops or needs an approval, its message shows there.' }],
-    why: `${TEAMS_NOTE} Press Close to carry on.`,
+    label: 'Find approval requests',
+    looks: [{ place: 'teams', say: `Press ${TEAMS_TITLE}.` }],
+    why: 'Approve and Decline affect real requests. Press Close to continue the tour.',
     done: 'press',
   },
   {
