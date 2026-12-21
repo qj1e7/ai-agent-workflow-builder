@@ -1,0 +1,555 @@
+"""Baseline for the Planner's acceptance scenarios C09, C10, C11, C13, C15, C16, C17 and C18, on
+the platform-api side (docs/handover/planner-development-plan.md). Each test states what its
+scenario requires. A test marked xfail records a gap the platform has today: its assertion is the
+required result, so it starts to pass once that part is built, and strict xfail then fails the run
+until the mark comes off. The Planner's runtime, the drafter and Teams are faked, as elsewhere."""
+
+from collections.abc import AsyncIterator
+from dataclasses import dataclass
+from typing import Any, cast
+
+import httpx
+import pytest
+
+from platform_api.app import create_app
+from platform_api.auth import DEV_PEOPLE
+from platform_api.builder import Builder, PlannerFront, TeamRequests, Watchlist
+from platform_api.builder.drafted_workflows import DraftedWorkflows
+from platform_api.builder.planner_facts import PlannerFactsReader
+from platform_api.db import Database
+from platform_api.orchestration import (
+    AbilitiesAnswer,
+    Answered,
+    CantAnswer,
+    CantRow,
+    FreeReplyAnswer,
+    ModelProblem,
+    PreviousTurn,
+    RequestPart,
+    ScheduleBook,
+    SetupCardAnswer,
+    WhyStoppedAnswer,
+)
+from platform_api.orchestration.deploy_approvals import DeployApprovals
+from platform_api.orchestration.people_store import People
+from platform_api.orchestration.teams_posts import TeamsRequests
+from platform_api.shared import TEAM_TIME_ZONE
+from tests.support import LOCAL_ENV
+from tests.test_builder_http import (
+    ANSWER,
+    REGISTRY,
+    FakeAnswers,
+    FakeHome,
+    FakeRegistry,
+    FakeStates,
+    NothingLearned,
+    RunBook,
+    SecondCallRepeats,
+    a_check,
+    understood,
+)
+from tests.test_deploy_approvals import Channel
+from tests.test_drafted_workflows import Drafter, Facts, N8n
+from tests.test_drafted_workflows import Lab as DraftsLab
+from tests.test_drafted_workflows import lab as drafts
+from tests.test_planner_traces import KEY, Flags
+from tests.test_team_requests import ASK, SomeRuns
+from tests.test_team_requests import Lab as TeamLab
+from tests.test_team_requests import lab as team
+from tests.test_teams_posts import Posts, posts_on
+from tests.test_teams_setup import B, flow
+
+pytestmark = pytest.mark.anyio
+
+__all__ = ["drafts", "team"]
+
+
+@dataclass
+class Chat:
+    client: httpx.AsyncClient
+    db: Database
+    answers: FakeAnswers
+    drafter: Drafter
+    drafted: DraftedWorkflows
+    runs: SecondCallRepeats
+    """The builder's run starter. Its calls count every run the platform started."""
+    flags: Flags
+
+    async def say(
+        self,
+        user: str,
+        text: str,
+        previous: dict[str, str] | None = None,
+        acting_as: str | None = None,
+        key: str | None = None,
+    ) -> dict[str, Any]:
+        """One typed turn on Home, answered once any draft it started has settled."""
+        headers = {"X-Dev-User": user}
+        if acting_as is not None:
+            headers["X-Act-As"] = acting_as
+        if key is not None:
+            headers["Idempotency-Key"] = key
+        body: dict[str, Any] = {"text": text}
+        if previous is not None:
+            body["previous"] = previous
+        r = await self.client.post(ANSWER, json=body, headers=headers)
+        assert r.status_code == 200, r.text
+        await self.drafted.settle()
+        return cast(dict[str, Any], r.json())
+
+    async def listed(self, user: str) -> list[str]:
+        """The drafted workflows this person's Workflows page lists."""
+        r = await self.client.get("/api/v1/drafted-workflows", headers={"X-Dev-User": user})
+        assert r.status_code == 200, r.text
+        return [item["drafted_id"] for item in r.json()["drafted"]]
+
+    async def kept(self) -> list[dict[str, Any]]:
+        """Every drafted workflow the platform holds, oldest first, whoever owns it."""
+        async with self.db.connection("builder") as conn:
+            rows = await (
+                await conn.execute(
+                    "SELECT drafted_id, owner, left_out FROM builder.drafted_workflows"
+                    " ORDER BY created_at, drafted_id"
+                )
+            ).fetchall()
+        return [dict(row) for row in rows]
+
+
+@pytest.fixture
+async def chat(db: Database) -> AsyncIterator[Chat]:
+    """Home's chat with the drafter wired in, as in test_planner_drafting, with Act as on, the run
+    starter kept and the typed-again flags caught."""
+    people = People(db)
+    assert await people.seed_dev(DEV_PEOPLE)
+    app = create_app({**LOCAL_ENV, "ACT_AS": "on"})
+    watchlist = Watchlist(db, NothingLearned(), ScheduleBook(db))
+    runs = SecondCallRepeats()
+    builder = Builder(db, runs, watchlist, "http://localhost:8000", history=RunBook())
+    drafter = Drafter()
+    approvals = DeployApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
+    drafted = DraftedWorkflows(
+        db, drafter, approvals, Facts(), N8n(), "https://portal.example", TEAM_TIME_ZONE.key
+    )
+    answers, flags = FakeAnswers(), Flags()
+    states = FakeStates(a_check("jira"), a_check("github"), a_check("teams"), a_check("model"))
+    app.state.people = people
+    app.state.builder = builder
+    app.state.watchlist = watchlist
+    app.state.drafted = drafted
+    app.state.planner_front = PlannerFront(
+        answers,
+        builder,
+        watchlist,
+        FakeRegistry(REGISTRY),
+        states,
+        PlannerFactsReader(watchlist, builder, FakeHome()),
+        scores=flags,
+        pseudonym_key=KEY,
+        drafted=drafted,
+    )
+    transport = httpx.ASGITransport(app=app)
+    async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
+        yield Chat(client, db, answers, drafter, drafted, runs, flags)
+        await drafted.settle()
+
+
+def a_task(answer: CantAnswer | SetupCardAnswer | FreeReplyAnswer, *parts: RequestPart) -> Answered:
+    """The runtime's answer to words its reading found ask for something to be done."""
+    return Answered(answer=answer, parts=list(parts), asks_for_a_task=True)
+
+
+MAIL_WORDS = "Every Monday, email the list of open bugs to the team."
+MAIL = CantRow(
+    kind="do",
+    text="email the list of open bugs to the team",
+    note="I can’t send email yet.",
+    needs="new_system",
+    system="email",
+)
+
+
+def mail_task() -> Answered:
+    """A task the rules can't lay out whole, so the Planner hands it to the drafter."""
+    return a_task(
+        CantAnswer(cant=[MAIL]),
+        RequestPart(text="Every Monday", mark="will_do"),
+        RequestPart(text=MAIL.text, mark="cant", reason="cant_do", note=MAIL.note),
+    )
+
+
+# C09: "Summarise open bugs and send a fax."
+
+FAX_WORDS = "Summarise open bugs and send a fax."
+SUMMARY = "Summarise open bugs"
+FAX = CantRow(
+    kind="do", text="send a fax", note="I can’t send a fax.", needs="new_system", system="fax"
+)
+
+
+def fax_task() -> Answered:
+    return a_task(
+        CantAnswer(cant=[FAX]),
+        RequestPart(text=SUMMARY, mark="will_do"),
+        RequestPart(text=FAX.text, mark="cant", reason="cant_do", note=FAX.note),
+    )
+
+
+async def test_c09_the_part_it_can_t_do_is_kept_apart_and_nothing_reads_as_done(chat: Chat):
+    """Supported and unsupported work stay separate, and neither is marked completed because a
+    plan exists: the fax is crossed and kept as left out, and the draft is only a draft."""
+    chat.answers.result = fax_task()
+
+    reply = await chat.say("carol", FAX_WORDS)
+
+    assert reply["answer"] == "draft_started" and reply["refused"] is None
+    assert [(p["text"], p["mark"]) for p in reply["parts"]] == [
+        (SUMMARY, "will_do"),
+        (FAX.text, "cant"),
+    ]
+    [kept] = await chat.kept()
+    assert (kept["drafted_id"], kept["left_out"]) == (reply["drafted_id"], [FAX.text])
+    view = await chat.drafted.view(reply["drafted_id"])
+    assert view is not None
+    assert (view.state, view.approval, view.deploy) == ("draft", None, None)
+    assert chat.runs.calls == 0, "nothing ran"
+    async with chat.db.connection("builder") as conn:
+        live = await (await conn.execute("SELECT count(*) AS n FROM builder.use_cases")).fetchone()
+    assert live is not None and live["n"] == 0, "no workflow was set up from the plan"
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="C09: the drafted workflow's view has no left_out, so the cross lives only in the "
+    "chat reply",
+)
+async def test_c09_the_drafted_workflow_read_again_names_the_part_left_out(chat: Chat):
+    """Once the chat is gone, the drafted workflow read again still says the fax was left out,
+    so the unsupported part never reads as part of the draft."""
+    chat.answers.result = fax_task()
+    reply = await chat.say("carol", FAX_WORDS)
+
+    r = await chat.client.get(
+        f"/api/v1/drafted-workflows/{reply['drafted_id']}", headers={"X-Dev-User": "carol"}
+    )
+
+    assert r.status_code == 200, r.text
+    assert r.json().get("left_out") == [FAX.text]
+
+
+# C10: start a task, answer a follow-up, the follow-up gets HTTP 200 offline, retry.
+
+TASK = "Draft one Jira ticket for KAN. Manual only. Ask before creating it. Never post to Teams."
+QUESTION = "What should the ticket be called?"
+FOLLOW_UP = "Call it Weekly review."
+EARLIER = {"request": TASK, "answer": QUESTION, "kind": "reply_clarify"}
+"""The turn before the one that went offline, as the Portal sends it back with a retry."""
+KAN_CARD = SetupCardAnswer(
+    name="Weekly review",
+    rows=[
+        understood("schedule", "Only when you ask"),
+        understood("look_for", "Nothing to look for"),
+        understood("do", "Make one ticket called Weekly review"),
+        understood("where", "In KAN"),
+    ],
+)
+
+
+async def follow_up_retried(chat: Chat) -> dict[str, Any]:
+    """The task, its question, the answer to it lost to an offline reply, and the retry, which
+    the runtime reads as a card for the whole task."""
+    chat.answers.result = Answered(
+        answer=FreeReplyAnswer(form="clarify", text=QUESTION, choices=["Weekly review", "Other"]),
+        asks_for_a_task=True,
+    )
+    asked = await chat.say("carol", TASK)
+    assert (asked["answer"], asked["form"]) == ("reply", "clarify")
+    chat.answers.result = ModelProblem(reason="too_slow", message="The model took too long.")
+    offline = await chat.say("carol", FOLLOW_UP, previous=EARLIER)
+    assert (offline["answer"], offline["why"]) == ("offline", "too_slow")
+    chat.answers.result = a_task(KAN_CARD, RequestPart(text=FOLLOW_UP, mark="will_do"))
+    return await chat.say("carol", FOLLOW_UP, previous=EARLIER)
+
+
+async def test_c10_a_retry_after_an_offline_answer_reaches_the_planner_with_the_same_turn(
+    chat: Chat,
+):
+    """The offline answer keeps nothing and starts nothing, so a retry that names the turn before
+    it reaches the runtime exactly as the first try did, and no draft is made twice. Keeping that
+    earlier turn across the offline reply is the Portal's part of C10."""
+    retried = await follow_up_retried(chat)
+
+    assert chat.answers.asked == [TASK, FOLLOW_UP, FOLLOW_UP]
+    earlier = PreviousTurn(**EARLIER)
+    assert chat.answers.previous == [None, earlier, earlier]
+    assert retried["answer"] == "setup_card"
+    assert [row["text"] for row in retried["rows"]][-1] == "In KAN"
+    assert chat.drafter.asked == [] and await chat.kept() == []
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="C10: a follow-up's card offers Build it with any n8n block on the follow-up's words "
+    "alone",
+)
+async def test_c10_a_card_after_the_retry_never_offers_to_draft_the_follow_up_alone(chat: Chat):
+    """The retry keeps the whole intent. A card that answers a follow-up never offers to draft
+    from the follow-up's words alone, which would lose KAN, the manual trigger, the approval and
+    the Teams restriction."""
+    retried = await follow_up_retried(chat)
+
+    assert retried["draft_words"] != FOLLOW_UP
+
+
+# C11: the response is lost after the draft is made, then Retry is clicked twice.
+
+
+async def test_c11_a_retry_after_a_lost_answer_finds_the_draft_it_made(chat: Chat):
+    """Two retries soon after a lost answer recover exactly one draft, and the person can check
+    their drafts list to find it."""
+    chat.answers.result = mail_task()
+
+    first = await chat.say("carol", MAIL_WORDS)
+    retries = [await chat.say("carol", MAIL_WORDS) for _ in range(2)]
+
+    assert first["answer"] == "draft_started" and first["drafted_id"] is not None
+    assert [r["drafted_id"] for r in retries] == [first["drafted_id"]] * 2
+    assert len(chat.drafter.asked) == 1
+    assert [row["drafted_id"] for row in await chat.kept()] == [first["drafted_id"]]
+    assert await chat.listed("carol") == [first["drafted_id"]]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="C11: the Planner route takes no operation id, and its same-words check lasts only 2 "
+    "minutes",
+)
+async def test_c11_a_retry_after_two_minutes_still_finds_the_one_draft(chat: Chat):
+    """A retry bound to the same turn finds the draft that turn made however late it comes, so
+    there is exactly one record. The retries carry the turn's Idempotency-Key, as the other POST
+    routes take one."""
+    chat.answers.result = mail_task()
+    first = await chat.say("carol", MAIL_WORDS, key="turn-1")
+    async with chat.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.drafted_workflows SET created_at = created_at - interval '3 minutes'"
+        )
+
+    retries = [await chat.say("carol", MAIL_WORDS, key="turn-1") for _ in range(2)]
+
+    assert [r["drafted_id"] for r in retries] == [first["drafted_id"]] * 2
+    assert len(chat.drafter.asked) == 1
+    assert len(await chat.kept()) == 1
+
+
+# C13: a draft's revision changes on the server, then an edit is applied to the old one.
+
+THEIR_CHANGE = "post at 10:00 instead"
+MY_CHANGE = "post at 11:00 instead"
+
+
+async def changed_under_me(drafts: DraftsLab) -> tuple[dict[str, Any], httpx.Response]:
+    """Alice opens a draft, Carol changes it, and Alice then sends her edit of the revision she
+    opened. The draft as it stands after Carol's change, and the answer to Alice's edit."""
+    opened = await drafts.start()
+    path = f"/api/v1/drafted-workflows/{opened['drafted_id']}/changes"
+    theirs = await drafts.call(
+        "carol", "POST", path, {"words": THEIR_CHANGE, "revision": opened["revision"]}
+    )
+    assert theirs.status_code == 202, theirs.text
+    newest = await drafts.mine(opened["drafted_id"])
+    mine = await drafts.call(
+        "alice", "POST", path, {"words": MY_CHANGE, "revision": opened["revision"]}
+    )
+    return newest, mine
+
+
+async def test_c13_an_edit_of_an_older_revision_overwrites_nothing(drafts: DraftsLab):
+    """A conflict is shown, never a false success or a silent overwrite: the edit of the older
+    revision is refused, and the newer revision stays as it is."""
+    newest, mine = await changed_under_me(drafts)
+
+    assert (mine.status_code, mine.json()["detail"]) == (409, "A newer revision is below.")
+    after = await drafts.mine(newest["drafted_id"])
+    assert (after["revision"], after["words"]) == (newest["revision"], THEIR_CHANGE)
+    assert MY_CHANGE not in [words for words, _, _ in drafts.drafter.asked]
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="C13: the 409 says only that a newer revision is below, not which one",
+)
+async def test_c13_the_conflict_names_the_newest_revision(drafts: DraftsLab):
+    """The conflict tells the client the newest revision, so the person sees it before applying
+    their change again."""
+    newest, mine = await changed_under_me(drafts)
+
+    assert mine.status_code == 409
+    assert mine.json().get("revision") == newest["revision"]
+
+
+# C15: an Admin acts as someone else mid-conversation.
+
+
+async def test_c15_a_draft_made_while_acting_as_carol_stays_carol_s(chat: Chat):
+    """Nothing made under one identity shows up as another's. A draft started while Alice acts
+    as Carol is Carol's, off Alice's own list, and the same words from Alice herself start her
+    own draft rather than answering with Carol's. Anyone signed in may still open a draft by its
+    id, as the drafted-workflows route allows."""
+    chat.answers.result = mail_task()
+
+    as_carol = await chat.say("alice", MAIL_WORDS, acting_as="carol")
+    carol_s = as_carol["drafted_id"]
+
+    assert [(r["drafted_id"], r["owner"]) for r in await chat.kept()] == [(carol_s, "carol")]
+    assert await chat.listed("carol") == [carol_s]
+    assert carol_s not in await chat.listed("alice")
+    as_alice = await chat.say("alice", MAIL_WORDS)
+    assert as_alice["drafted_id"] not in (None, carol_s)
+    assert await chat.listed("alice") == [as_alice["drafted_id"]]
+    assert await chat.listed("carol") == [carol_s]
+
+
+async def test_c15_a_turn_traced_while_acting_as_carol_is_not_alice_s_to_flag(chat: Chat):
+    """A trace id is signed for the identity the turn ran as, so Alice signed in as herself can't
+    flag a turn she made while acting as Carol."""
+    chat.answers.result = Answered(answer=AbilitiesAnswer())
+    turn = await chat.say("alice", "What can you do?", acting_as="carol")
+    previous = {"request": "What can you do?", "kind": "abilities", "trace_id": turn["trace_id"]}
+
+    await chat.say("alice", "And with Jira?", previous=previous)
+    assert chat.flags.sent == []
+    await chat.say("alice", "And with Jira?", previous=previous, acting_as="carol")
+    assert [f.trace_id for f in chat.flags.sent] == [turn["trace_id"]]
+
+
+# C16: a task read fails again and again.
+
+JIRA_TASK = "Every Friday, list the Jira bugs we closed this week in one summary ticket."
+SLOW = ModelProblem(reason="too_slow", message="The model took too long.")
+
+
+async def test_c16_a_task_read_that_times_out_says_so_each_time_and_starts_nothing(chat: Chat):
+    """Each timed-out read is answered honestly as too slow, as an HTTP 200 offline answer, and
+    nothing is drafted or run on the strength of a read that never came."""
+    chat.answers.result = SLOW
+
+    tries = [await chat.say("carol", JIRA_TASK) for _ in range(2)]
+
+    assert [(t["answer"], t["why"]) for t in tries] == [("offline", "too_slow")] * 2
+    assert all("took too long" in t["message"] for t in tries)
+    assert chat.answers.asked == [JIRA_TASK, JIRA_TASK]
+    assert chat.drafter.asked == [] and await chat.kept() == []
+    assert chat.runs.calls == 0
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="C16: the offline answer always offers the Software watchlist starter, whatever the "
+    "task",
+)
+async def test_c16_a_jira_task_that_times_out_is_not_pointed_at_the_software_watchlist(
+    chat: Chat,
+):
+    """The recovery fits the task. A Jira task that timed out is never pointed at the Software
+    watchlist, which has nothing to do with it."""
+    chat.answers.result = SLOW
+
+    reply = await chat.say("carol", JIRA_TASK)
+
+    assert "Software watchlist" not in reply["message"]
+    assert "Keep our software up to date" not in [s["name"] for s in reply["starters"]]
+
+
+# C17: a stopped run lacks a field. "Why did it stop?" / "Help me fix that."
+
+WHY = "Why did it stop?"
+FIX = "Help me fix that."
+AFTER_WHY = {"request": WHY, "kind": "why_stopped"}
+
+
+def fix_cant() -> Answered:
+    """The runtime can't lay out a fix from the words, and reads them as asking for a task."""
+    return a_task(
+        FreeReplyAnswer(form="cant", text="I can’t fix a stopped run from the chat yet."),
+        RequestPart(text=FIX, mark="cant", reason="cant_do"),
+    )
+
+
+async def test_c17_why_it_stopped_is_answered_and_neither_turn_starts_a_run(chat: Chat):
+    """Why it stopped is answered as a why_stopped reply, which the Portal fills from the run, and
+    no run starts on its own from either turn."""
+    chat.answers.result = Answered(answer=WhyStoppedAnswer())
+    why = await chat.say("carol", WHY)
+    chat.answers.result = fix_cant()
+    await chat.say("carol", FIX, previous=AFTER_WHY)
+
+    assert why["answer"] == "why_stopped"
+    assert chat.answers.previous[-1] == PreviousTurn(**AFTER_WHY)
+    assert chat.runs.calls == 0
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="C17: a can't that asks for a task starts a new draft from Help me fix that alone",
+)
+async def test_c17_help_me_fix_that_starts_no_new_draft_from_those_words_alone(chat: Chat):
+    """Help me fix that opens a fix for the step that stopped, or offers a concrete handoff. It
+    never starts a new drafted workflow from those three words, which name no task."""
+    chat.answers.result = Answered(answer=WhyStoppedAnswer())
+    await chat.say("carol", WHY)
+    chat.answers.result = fix_cant()
+
+    reply = await chat.say("carol", FIX, previous=AFTER_WHY)
+
+    assert reply["answer"] != "draft_started"
+    assert chat.drafter.asked == [] and await chat.kept() == []
+
+
+# C18: Ask the team, with a Teams channel set up for requests.
+
+
+async def requests_flow(team: TeamLab) -> Posts:
+    """The team's requests flow in Teams, which every new request is posted to through the
+    platform's real poster, with only the flow faked."""
+    posts = await posts_on(team.db)
+    await posts.connect("requests", flow(B))
+    team.app.state.team_requests = TeamRequests(
+        team.db, TeamsRequests(posts.setup), SomeRuns(), team.log, "http://localhost:8080"
+    )
+    return posts
+
+
+async def test_c18_a_card_teams_took_and_one_it_refused_read_differently(team: TeamLab):
+    """Success and failure are told apart: a card Teams took reads as posted, and one it refused
+    reads as failed. The request is kept either way."""
+    posts = await requests_flow(team)
+
+    posted = await team.send(ASK, key="took")
+    posts.flow.status = 400
+    refused = await team.send(ASK, key="refused")
+
+    assert (posted.status_code, refused.status_code) == (201, 201)
+    assert (posted.json()["posted_to_teams"], posted.json()["not_posted_because"]) == (True, None)
+    assert (refused.json()["posted_to_teams"], refused.json()["not_posted_because"]) == (
+        False,
+        "failed",
+    )
+
+
+@pytest.mark.xfail(
+    strict=True,
+    reason="C18: a post that timed out reads as failed, the same as a refusal, though it may "
+    "have gone",
+)
+async def test_c18_a_post_that_timed_out_is_told_apart_from_a_refusal(team: TeamLab):
+    """A post with no answer within the time limit may still have reached Teams, so it is
+    reported apart from one Teams refused, and never as posted."""
+    posts = await requests_flow(team)
+    posts.flow.status = 400
+    refused = (await team.send(ASK, key="refused")).json()
+    posts.flow.status = 202
+    posts.flow.error = httpx.ReadTimeout("no answer within the time limit")
+
+    timed_out = (await team.send(ASK, key="timed-out")).json()
+
+    assert timed_out["not_posted_because"] not in (None, refused["not_posted_because"])
