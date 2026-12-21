@@ -2043,7 +2043,8 @@ def answer_task(
         whole = request.model_copy(update={"task": composed.request, "previous": None})
         result = answer_task(whole, chat_for, free_reply, verify_with, read_timeout, sleep)
         if isinstance(result, Answered):
-            return result.model_copy(update={"request": composed.request})
+            changed = list(composed.changed)
+            return result.model_copy(update={"request": composed.request, "changed": changed})
         return result
     read = ask_model(
         chat_for,

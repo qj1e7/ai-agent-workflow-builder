@@ -2,6 +2,7 @@ import json
 import logging
 import uuid
 from collections.abc import Iterator, Mapping
+from dataclasses import replace
 from typing import Any
 
 import httpx
@@ -42,6 +43,7 @@ from tests.fakes import (
 )
 from tests.test_api import BASE_ENV, KEY, SETTINGS, Posts
 from tests.test_free_reply import HELPFUL, WEATHER
+from tests.test_planner_scenarios import C02_FIRST, C02_SECOND, KAN_TICKET_RENAMED
 from tests.test_questions import reading
 
 CLEAN = Verdict(says_it_happened=False, approves_own_work=False, claims_unbuilt=False)
@@ -108,7 +110,7 @@ def recorded() -> Iterator[Recorded]:
     recording.tracing.shutdown()
 
 
-def app_with(recorded: Recorded, chat: BaseChatModel) -> TestClient:
+def app_with(recorded: Recorded, chat: BaseChatModel, settings: Settings = SETTINGS) -> TestClient:
     clock = FakeClock()
     runtime = Runtime(
         checker=VersionChecker(
@@ -124,7 +126,7 @@ def app_with(recorded: Recorded, chat: BaseChatModel) -> TestClient:
         ),
         chat_source=lambda access: (lambda timeout: chat) if access else None,
     )
-    client = create_app(SETTINGS, runtime, tracing=recorded.tracing)
+    client = create_app(settings, runtime, tracing=recorded.tracing)
     return TestClient(client, headers={"X-Agent-Key": KEY})
 
 
@@ -148,6 +150,7 @@ def test_a_turn_is_one_trace_under_the_platforms_id_naming_the_person_only_by_ps
     assert json.loads(str(attributes["langfuse.trace.metadata.answer_kind"])) == "reply"
     assert attributes["langfuse.trace.tags"] == ("reply",)
     assert "langfuse.trace.metadata.flagged" not in attributes
+    assert "langfuse.trace.metadata.task_action" not in attributes, "the task state is off"
     assert recorded.scores() == []
 
 
@@ -196,6 +199,52 @@ def test_a_turn_with_no_trace_from_the_platform_is_traced_without_a_person(recor
     app_with(recorded, chat).post("/v1/planner/answer", json=body)
     attributes = recorded.root("planner-turn").attributes or {}
     assert "user.id" not in attributes and "session.id" not in attributes
+
+
+def metadata_of(span: ReadableSpan) -> dict[str, str]:
+    """The trace's metadata, each value as Langfuse keeps it."""
+    lead = "langfuse.trace.metadata."
+    return {
+        key.removeprefix(lead): json.loads(str(value))
+        for key, value in (span.attributes or {}).items()
+        if key.startswith(lead)
+    }
+
+
+def test_with_the_task_state_on_a_composed_turn_names_the_fields_it_changed_never_their_values(
+    recorded: Recorded,
+):
+    """ADR 0083, decision 9: the trace says code composed the request, and which field the
+    follow-up changed, by name. The new title, the project and the task before are in none of
+    its metadata."""
+    chat = ScriptedChat(structured=[KAN_TICKET_RENAMED])
+    body = turn(C02_SECOND)
+    body["previous"] = {"request": C02_FIRST, "kind": "setup_card"}
+    on = replace(SETTINGS, task_state=True, free_reply=False)
+
+    answered = app_with(recorded, chat, on).post("/v1/planner/answer", json=body).json()
+
+    assert answered["changed"] == ["title"]
+    metadata = metadata_of(recorded.root("planner-turn"))
+    assert metadata == {
+        "model": body["model"]["model"],
+        "answer_kind": "setup_card",
+        "task_action": "composed",
+        "task_fields": "title",
+    }
+    said = " ".join(metadata.values()).casefold()
+    assert not any(value in said for value in ("weekly", "review", "kan", "teams", "manual"))
+
+
+def test_with_the_task_state_on_a_turn_read_alone_says_it_was_not_composed(recorded: Recorded):
+    chat = ScriptedChat(structured=[reading(), HELPFUL, CLEAN])
+    on = replace(SETTINGS, task_state=True)
+
+    answered = app_with(recorded, chat, on).post("/v1/planner/answer", json=turn()).json()
+
+    assert "changed" not in answered and "request" not in answered
+    metadata = metadata_of(recorded.root("planner-turn"))
+    assert (metadata["task_action"], "task_fields" in metadata) == ("not_composed", False)
 
 
 def test_an_agent_task_is_one_trace_in_its_runs_session(recorded: Recorded):

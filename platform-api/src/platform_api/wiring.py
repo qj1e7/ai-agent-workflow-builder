@@ -63,6 +63,7 @@ from platform_api.builder.service import (
 )
 from platform_api.builder.simulations import Simulations
 from platform_api.builder.stopped_reads import StoppedReads
+from platform_api.builder.task_states import TaskStates
 from platform_api.builder.team_defaults import TeamDefaults
 from platform_api.builder.tell_records import DeployTellRecords
 from platform_api.builder.use_case_simulations import UseCaseSimulations
@@ -1545,6 +1546,7 @@ async def build(settings: Settings) -> Services:
             pseudonym_key=settings.trace_pseudonym_key,
             drafted=drafted,
             ready_here=ready_here,
+            task_states=TaskStates(db) if settings.planner_task_state else None,
         ),
         cause_finder=RunCauses(db, model_settings, agents, RunsInN8n(db, n8n.landing)),
         simulation_model=simulation_model,

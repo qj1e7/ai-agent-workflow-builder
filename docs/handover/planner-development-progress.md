@@ -224,17 +224,23 @@ All from the simulated gateway on this PC, through the runtime's real route and 
 
 - **The conversation slice is off by default.** C01, C02 and C03 pass only with `PLANNER_TASK_STATE=on`. ADR 0083 is still proposed, and turning the setting on is the team lead's decision after a real-model comparison.
 - **ADR 0083 is only partly built.**
-  - There is no server task state yet. The composed request travels back through the Portal, so a client could forge the turn before. Each composed request still passes every check, so a forged one is no more than typing those words.
-  - Traces don't yet record which fields changed (decision 9).
+  - The server task state (decisions 1 and 2) is built on branch `feat/planner-task-state-server`, behind the same setting in platform-api. With it on, platform-api keeps each chat's state in `builder.planner_task_states`, keyed by the person, the person they act as and the chat. It builds the turn before from that state and ignores the Portal's, so a client can't forge it. A new chat starts empty, a state is ignored two hours after its last message, and a late answer for an older version is dropped. An offline answer leaves the state as it was (C10).
+  - The state holds only what the Portal's turn before held: the request, the answer's kind, the software, the offered workflow ids and the question or reply. It doesn't hold the separate fields decision 1 lists yet: the goal, the trigger, the project and title, the constraints, the pending question's choice ids and version, the selected drafted workflow and its revision. Choosing or reopening a drafted workflow doesn't change it.
+  - Both apps must have the same value. With the runtime on and platform-api off, the composed request still travels back through the Portal, as before. Terraform and `deploy/compose.yaml` set both from one value.
+  - The Portal still sends the turn before, and with the setting on platform-api reads only its `trace_id`, for the typed-again flag. The Portal doesn't show the state the server holds, as decision 2 asks.
+  - Two turns read against the same version: the first answer kept wins, and the other is dropped. A retry after a lost answer (C11) follows the state the lost answer kept. Composing the same correction again gives the same request, so this is mostly harmless.
+  - A chip, or typed words sent with no chat, neither reads nor changes the state.
+  - Expired states are deleted only when the same person keeps a new one. There is no sweep job, as no other builder table has one, so the rows of someone who never comes back stay, unread.
+  - Traces (decision 9): the runtime's `planner-turn` trace records `task_action` (`composed` or `not_composed`) and `task_fields`, the names of the fields that changed, never their values, only with the setting on. Whether code accepted each change isn't recorded, because the typed actions of decision 3 aren't built.
   - Set it up doesn't carry constraints into the workflow. A deployed Ask an Approver step still sends its Teams notice. The card says so.
 - **The composer understands a fixed set of fields**: day, time, time zone, by hand, title, Jira project, the new ticket's project, what the search looks for (kinds of ticket, open or done, days since an update) and constraints. Any other correction, such as an assignee, a topic, "created this week", or what the ticket says (list, count, summary), is read as before. So is a correction that adds to the search ("tasks as well") or names a project with it ("only bugs in OPS"). With the setting on, an AI-led answer that fills some other part is not joined either.
 - **C06 after a model-written question binds only with the setting on**, and only when the model wrote each name exactly as the facts hold it. A model that writes "the KAN one" or lists a workflow the facts don't hold gets no ids, so "The second one." is asked again. The question lane's answers (`question` kind) never carry ids, as the Portal reads them only from a reply.
 - **C05 for drafts** passes only with Ask for a change open and the setting on, and only for a change code reads as the hour alone. "Make it Tuesdays at 10 am", a time zone or a bare "10" still go to the drafter, and without Ask for a change open the chat can't change a drafted workflow at all. Binding a chat edit to the drafted workflow the chat just showed would need the edit reading to target drafted workflows, which it doesn't today.
 - **C15**: the presses in `queries.ts`, `requestQueries`, `settingsQueries`, `workflowQueries`, `plannerQueries` and `changeQueries` now keep their answer, or read again after a refusal, for the identity that pressed, and a test for each file holds it. Left as they were: rereads that cover every identity, which show nobody another person's data.
 - **Timeouts**: where the 12 seconds went is not known. A body that trickles in slowly is still not cut off. The AI-led reading ignores `PLANNER_READ_TIMEOUT_SECONDS` and isn't retried. The address lookup has no timeout.
-- **Infra**: Terraform and `infra/README.md` don't list `PLANNER_TASK_STATE` yet. It is in `deploy/compose.yaml` and `deploy/.env.example`.
+- **Infra**: `PLANNER_TASK_STATE` is now in Terraform for the platform-api and agent-runtime apps (the `planner_task_state` variable, from the GitHub variable `PLANNER_TASK_STATE`, else `off`), in `infra/README.md`, and in `deploy/compose.yaml` for both apps.
 - **Testing limits on this PC**: no real model, no full stack, so the walk-throughs used Chrome against a mocked API. The browser was driven with the installed Chrome, not the pinned Playwright build.
-- **Migrations**: builder 0073 (change keys) and 0074 (team request `not_confirmed`) are new.
+- **Migrations**: builder 0073 (change keys), 0074 (team request `not_confirmed`) and 0075 (the Planner's task states) are new. 0075 only adds a table, and going back drops it.
 
 ## Recommended next steps
 
@@ -243,19 +249,19 @@ For the agent on the work laptop, which has the real gateway and the full stack:
 1. **Measure the gateway.** Start the stack from this branch with `scripts/up.sh`, then follow section 6 of the timeouts evidence note: `scripts/planner-latency.sh` four times, a few minutes apart. Read the kinds and the `dns_s`, `headers_s` and `total_s` columns to tell the proxy, the gateway queue and the model apart. Only then decide on `PLANNER_READ_TIMEOUT_SECONDS`.
 2. **Walk the chat as a first-time desktop user with the real model**, with `PLANNER_TASK_STATE` off and then on. Use the scenarios C01 to C18 as scripts, plus open-ended ones: an incomplete request, a change of mind halfway, a long chat, an unsupported request, a question in the middle of a task, and New chat. Record each conversation, the response times from the turn log lines, the request counts and the outcome. Check the Grafana panel's per-kind lines during the walk.
 3. **Run step 4 of the plan**: the rules against ai_led comparison, with the multi-turn scenarios added to the eval sets. It costs about $65, so it is the user's call.
-4. **Decide on ADR 0083 and the setting.** If the walk and the comparison pass, accept the ADR and turn `PLANNER_TASK_STATE` on in the test environment first.
+4. **Decide on ADR 0083 and the setting.** If the walk and the comparison pass, accept the ADR and turn `PLANNER_TASK_STATE` on in the test environment first, with the GitHub variable `PLANNER_TASK_STATE=on`, which sets both apps. During the walk with it on, check that each turn's Langfuse trace has `task_action` and `task_fields`, and no values.
 
 For the next development round:
 
-5. Build the server-side task state that ADR 0083 describes, so the turn before can't be forged and constraints carry into Set it up.
-6. Record the composer's changed field names in traces (decision 9). Widening it to what to look for and where to put it is done.
+5. Finish ADR 0083's task state: the separate fields of decision 1, the drafted workflow it binds to (decision 2), the typed actions of decision 3 and whether code accepted each in the trace, and the Portal showing the state the server holds. Then carry constraints into Set it up.
+6. Widen the composer past day, time, zone, by hand, title, both Jira projects, what to look for and constraints, such as the assignee or the summary's wording.
 7. Let a chat edit without Ask for a change open reach the drafted workflow the chat just showed, by its id (C05). A change of the hour alone with Ask for a change open, and model-written picks (C06), are done with the setting on.
 8. Move the remaining query caches to the identity that pressed (C15).
 
 ## How to check this branch
 
 - Runtime: `uv run pytest tests/test_planner_scenarios.py tests/test_composed.py tests/test_task_state.py tests/test_planner_timeouts.py` in `agent-runtime`.
-- API: `uv run pytest tests/test_planner_scenarios.py` in `platform-api` (needs `PLATFORM_TEST_DATABASE_URL`).
+- API: `uv run pytest tests/test_planner_scenarios.py tests/test_planner_task_state.py` in `platform-api` (needs `PLATFORM_TEST_DATABASE_URL`).
 - Portal: `npx vitest run src` in `portal`.
 - Chrome: build the Portal, serve it on port 8080 (`npx vite preview --port 8080`), then `npx playwright test -c e2e/live/playwright.config.ts 26-planner-retry`. The spec mocks every API call.
 - Timeouts simulation: `uv run python -m tests.simulate_planner_timeouts --mode rules` in `agent-runtime` (also `--read-timeout 12`, and `--mode ai_led`).

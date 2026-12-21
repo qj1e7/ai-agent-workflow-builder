@@ -1148,7 +1148,9 @@ class PlannerFacts(WireModel):
 
 
 class PreviousTurn(WireModel):
-    """The turn before the one being answered, sent by the Portal with the next typed request."""
+    """The turn before the one being answered, sent by the Portal with the next typed request.
+    With PLANNER_TASK_STATE on, platform-api builds it from the task state it keeps for the chat
+    instead, and the Portal's copy is ignored (ADR 0083)."""
 
     request: str = Field(
         max_length=2000,
@@ -1857,6 +1859,12 @@ class RequestPart(WireModel):
     )
 
 
+type TaskField = Literal[
+    "schedule", "by_hand", "title", "project", "destination", "look_for", "constraint"
+]
+"""A field of the task a follow-up may change (ADR 0083), by name only."""
+
+
 class Answered(WireModel):
     status: Literal["answered"] = "answered"
     answer: PlannerAnswer
@@ -1880,9 +1888,19 @@ class Answered(WireModel):
         description="The composed request this answer was read from, when code built it from the "
         "task before and this message, a follow-up that answers or changes it (ADR 0083, "
         "decision 5). The parts mark it, and the platform drafts from it, never from the "
-        "follow-up's words alone. The Portal sends it back as previous.request. Null, and left "
-        "out, when the answer was read from the message alone.",
+        "follow-up's words alone. It is the next turn's previous.request: the Portal sends it "
+        "back, or, with PLANNER_TASK_STATE on, platform-api keeps it in the chat's task state. "
+        "Null, and left out, when the answer was read from the message alone.",
         exclude_if=lambda request: request is None,
+    )
+    changed: list[TaskField] = Field(
+        default_factory=list[TaskField],
+        description="With request, the names of the task's fields the follow-up changed, never "
+        "their values: schedule (its day, time or time zone), by_hand, title, project, "
+        "destination (the new ticket's project), look_for (what the search looks for) or "
+        "constraint (ADR 0083, decision 9). The turn's trace records them. Empty, and left out, "
+        "when the answer was read from the message alone.",
+        exclude_if=lambda changed: not changed,
     )
 
 

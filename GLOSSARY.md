@@ -163,6 +163,10 @@ _Avoid_: Restriction, negative, rules (the rules are the Planner's own)
 The workflows a Planner reply lists to pick from, as "Which workflow do you mean?", each carried by its stable id in the order the reply shows them. The Portal sends the ids back with the next message, so "The second one." means the second one shown, whatever order the list has later, and never binds by position in a new list (C06). Code sets them: for its own list, and, with `PLANNER_TASK_STATE` on, for a question the model wrote, where each listed name must be the exact name of exactly one of the person's workflows, or the reply carries no ids. A pick only names the workflow and asks what to change.
 _Avoid_: Options, choices by number
 
+**Task state**:
+What platform-api keeps of one chat for the Planner's next turn, for the person signed in and the person they act as: the request the last answer was read from, that answer's kind, the software it named, the workflows it offered to pick from, and its question or reply, if any. The next typed turn follows on from it, never from the turn before the Portal sends. A new chat starts empty, it is ignored two hours after the chat's last message, and an answer for an older version never overwrites it. It holds no prompt and no record read from a system (ADR 0083, decisions 1 and 2). Only with `PLANNER_TASK_STATE` on.
+_Avoid_: Session, memory, chat history
+
 **Edit card**:
 The Planner's reply when someone asks to change a workflow they already have: only what changes, before and after. Saving it publishes a new version, with Undo (ADR 0043).
 _Avoid_: New draft (for a change to an existing workflow)

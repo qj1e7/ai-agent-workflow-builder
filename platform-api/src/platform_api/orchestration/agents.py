@@ -963,6 +963,11 @@ class RequestPart(WireModel):
     drafter_does: bool = Field(default=False, exclude_if=lambda does: not does)
 
 
+type TaskField = Literal[
+    "schedule", "by_hand", "title", "project", "destination", "look_for", "constraint"
+]
+
+
 class Answered(WireModel):
     status: Literal["answered"] = "answered"
     answer: PlannerAnswer
@@ -974,6 +979,11 @@ class Answered(WireModel):
     # which the platform drafts from. Left out when the answer was read from the message alone.
     request: str | None = Field(
         default=None, max_length=2000, exclude_if=lambda request: request is None
+    )
+    # With request, the names of the task's fields the follow-up changed, never their values,
+    # which the runtime records in the turn's trace (ADR 0083, decision 9). Left out when empty.
+    changed: list[TaskField] = Field(
+        default_factory=list[TaskField], max_length=7, exclude_if=lambda changed: not changed
     )
 
 

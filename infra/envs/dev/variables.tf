@@ -449,6 +449,19 @@ variable "planner_mode" {
   }
 }
 
+# The Planner's task state (ADR 0083, proposed). Both apps read it: agent-runtime builds a
+# follow-up into the whole request, and platform-api keeps each chat's task state.
+variable "planner_task_state" {
+  description = "Turn on the Planner's task state (PLANNER_TASK_STATE), for agent-runtime and platform-api: off answers as before, on keeps each chat's task for two hours and builds a follow-up into the whole request (ADR 0083)."
+  type        = string
+  default     = "off"
+
+  validation {
+    condition     = contains(["off", "on"], var.planner_task_state)
+    error_message = "planner_task_state must be off or on."
+  }
+}
+
 variable "team_time_zone" {
   description = "The zone the team works in, an IANA name such as Asia/Singapore (TEAM_TIME_ZONE). The Portal's times, a new schedule, the agents' today and the Jira days are in it, and n8n runs on it (GENERIC_TIMEZONE)."
   type        = string
