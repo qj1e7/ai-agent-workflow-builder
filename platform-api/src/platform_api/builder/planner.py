@@ -1400,6 +1400,22 @@ class PlannerFront:
         next state. An offline answer leaves it as it was, so Try again still follows the task
         (C10). The Portal's trace_id is still read for the typed-again flag, which is signed for
         the person, so it can flag only their own turn."""
+        if (
+            key is not None
+            and body.text is not None
+            and body.drafted_id is None
+            and Role.OPERATOR in viewer.roles
+            and self._drafted is not None
+        ):
+            saved = await self._drafted.started_for_turn(viewer, key)
+            if saved is not None:
+                # Replaying an earlier turn must not replace the chat's newer task state.
+                drafted_id, left_out = saved
+                return DraftStartedReply(
+                    drafted_id=drafted_id,
+                    refused=None,
+                    parts=[_cross(part, "not_followed") for part in left_out],
+                )
         if body.previous is not None and body.previous.trace_id is not None:
             flag = typed_again(
                 body.previous.trace_id, datetime.now(UTC), self._trace_ids, viewer.user_id

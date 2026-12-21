@@ -159,6 +159,9 @@ class TeamsRequests:
                 return "not_confirmed"
             log.warning("A team request card was not posted (%s)", error)
             return "failed"
+        if answer == 408 or answer >= 500:
+            log.warning("Teams did not confirm a team request card (Teams answered %s)", answer)
+            return "not_confirmed"
         if not 200 <= answer < 300:
             log.warning("A team request card was not posted (Teams answered %s)", answer)
             return "failed"

@@ -555,6 +555,32 @@ async def test_c11_a_retry_after_two_minutes_still_finds_the_one_draft(chat: Cha
     assert len(await chat.kept()) == 1
 
 
+async def test_c11_a_lost_draft_answer_is_recovered_even_if_the_model_goes_offline(chat: Chat):
+    chat.answers.result = mail_task()
+    first = await chat.say("carol", MAIL_WORDS, key="recover")
+    chat.answers.result = ModelProblem(reason="too_slow", message="The model took too long.")
+
+    for _ in range(2):
+        retry = await chat.say("carol", MAIL_WORDS, key="recover")
+        assert retry["answer"] == "draft_started"
+        assert retry["drafted_id"] == first["drafted_id"]
+        assert any(p["text"] == MAIL.text and p["mark"] == "cant" for p in retry["parts"])
+
+    assert chat.answers.asked == [MAIL_WORDS]
+    assert len(chat.drafter.asked) == len(await chat.kept()) == 1
+
+
+async def test_c11_each_explicit_turn_keeps_its_own_draft_for_identical_words(chat: Chat):
+    chat.answers.result = mail_task()
+    first = await chat.say("carol", MAIL_WORDS, key="turn-1")
+    second = await chat.say("carol", MAIL_WORDS, key="turn-2")
+    retry = await chat.say("carol", MAIL_WORDS, key="turn-1")
+
+    assert first["drafted_id"] != second["drafted_id"]
+    assert retry["drafted_id"] == first["drafted_id"]
+    assert len(await chat.kept()) == 2
+
+
 async def test_c11_a_turn_key_never_finds_another_person_s_draft(chat: Chat):
     """A key binds a turn to the drafted workflow of the person who sent it. Another Operator
     sending the same key gets a drafted workflow of their own, and a new key starts a new one

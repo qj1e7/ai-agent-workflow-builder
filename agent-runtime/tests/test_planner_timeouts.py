@@ -51,9 +51,9 @@ def access(base_url: str) -> ModelAccess:
     )
 
 
-def failed_call(base_url: str) -> Exception:
+def failed_call(base_url: str, timeout: float = WAIT) -> Exception:
     """The error the runtime's model client raises for one TaskRead call to `base_url`."""
-    model = GuardedModels(LISTED).factory_for(access(base_url), WAIT)("claude-sonnet-5-5")
+    model = GuardedModels(LISTED).factory_for(access(base_url), timeout)("claude-sonnet-5-5")
     with pytest.raises(Exception) as raised:
         structured(model, TaskRead).invoke([("human", "Check LangGraph every Monday")])
     assert isinstance(raised.value, Exception)
@@ -88,7 +88,9 @@ def test_a_failed_call_says_its_kind_and_the_client_asks_only_once(fault: Fault,
 
 def test_a_refused_connection_and_one_never_accepted_are_told_apart():
     with refused_address() as address:
-        assert failure_of(failed_call(address)) == "connect_failed"
+        # Windows retries a refused local connection for about two seconds.
+        # Allow the OS to report the refusal before the client gives up.
+        assert failure_of(failed_call(address, timeout=5)) == "connect_failed"
     with unanswered_address() as address:
         assert failure_of(failed_call(address)) == "connect_timeout"
 

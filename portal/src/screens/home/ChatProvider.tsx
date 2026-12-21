@@ -1,4 +1,4 @@
-import { createContext, useCallback, useContext, useMemo, useReducer, useRef, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../../api/client'
 import { useCacheScope, useErrorWords } from '../../api/context'
 import { newestRevisionOf, useChangeDrafted, useReadDrafted } from '../../api/draftedQueries'
@@ -52,6 +52,7 @@ export interface Chat {
   readonly startChange: (changing: Changing) => void
   readonly cancelChange: () => void
   readonly busy: boolean
+  readonly savingDrafts: boolean
   readonly type: (text: string) => void
   readonly setProblem: (problem: string | null) => void
   /** Sends words, or an intent, to the Planner. `restore` is put back in the box when the send fails. */
@@ -115,14 +116,15 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
   const readDrafted = useReadDrafted()
   const words = useErrorWords()
   const changeBusy = useRef(false)
-  const clearing = useRef(false)
+  const [clearing, setClearing] = useState<readonly string[]>([])
   const [desks, dispatch] = useReducer(desksReducer, initial)
   const scrolls = useRef(new Map<string, number>())
   const cards = useRef(new Map<string, CardMemory>())
   const desk = deskOf(desks, user)
   const panel = useMemo(() => panelOf(desk.panel), [desk.panel])
   const { thread } = desk
-  const busy = isThinking(thread)
+  const savingDrafts = clearing.includes(user)
+  const busy = isThinking(thread) || savingDrafts
 
   const act = useCallback((owner: string) => (action: DeskAction) => dispatch({ user: owner, action }), [])
   const openPanel = useCallback((item: PanelItem, from: number | null) => act(user)({ type: 'panel_open', item, from }), [act, user])
@@ -132,6 +134,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
 
   const send = useCallback(
     (ask: PlannerAnswerIn, shown: string, restore: string | null) => {
+      if (savingDrafts) return
       const to = act(user)
       const chat = chatOf(thread)
       // Words from a chip or an example leave what they typed in the box, so a failed send never loses it.
@@ -143,7 +146,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
         (error: unknown) => to({ type: 'failed', chat, restore, problem: sendProblem(error), lost: turn }),
       )
     },
-    [act, askPlanner, desk.lost, thread, user],
+    [act, askPlanner, desk.lost, savingDrafts, thread, user],
   )
 
   const scroll = useMemo(() => ({ get: () => scrolls.current.get(user) ?? 0, set: (top: number) => void scrolls.current.set(user, top) }), [user])
@@ -200,6 +203,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       startChange: (changing) => here({ type: 'change_start', changing }),
       cancelChange: () => here({ type: 'change_cancel' }),
       busy,
+      savingDrafts,
       type: (text) => here({ type: 'typed', text }),
       setProblem: (problem) => here({ type: 'problem', problem }),
       send,
@@ -235,7 +239,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       arriveRevision: (draftedId, revision) => here({ type: 'draft_card', draftedId, revision, chat: chatOf(thread) }),
       // A card they hadn't finished is saved as a draft first. The chat clears, and says it is saved, only once every save landed.
       newChat: () => {
-        if (clearing.current) return
+        if (savingDrafts) return
         const unfinished = thread.messages.flatMap((message) => {
           const memory = cards.current.get(`${user}:${String(message.id)}`)
           const kept = memory?.kept()
@@ -246,9 +250,11 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
           scrolls.current.delete(user)
           here({ type: 'new_chat', chat: newIdempotencyKey() })
         }
-        clearing.current = true
+        if (unfinished.length === 0) return clear()
+        // A send here would belong to the old chat and vanish when its last save lands.
+        setClearing((owners) => [...owners, user])
         void clearAfterSaves(unfinished, clear, (text) => here({ type: 'note', text })).finally(() => {
-          clearing.current = false
+          setClearing((owners) => owners.filter((owner) => owner !== user))
         })
       },
       readNote: () => here({ type: 'note_read' }),
@@ -261,7 +267,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       backPanel,
       closePanel,
     }
-  }, [act, backPanel, busy, cardMemory, closePanel, desk.changing, desk.note, desk.problem, desk.text, openPanel, panel, pushPanel, scroll, send, sendChange, thread, user])
+  }, [act, backPanel, busy, cardMemory, closePanel, desk.changing, desk.note, desk.problem, desk.text, openPanel, panel, pushPanel, savingDrafts, scroll, send, sendChange, thread, user])
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
 }

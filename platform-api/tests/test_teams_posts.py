@@ -708,8 +708,20 @@ async def test_a_team_request_card_has_one_button_and_a_failed_post_never_logs_i
     assert [a["title"] for a in card["actions"]] == ["Open in AI Workflow Builder"]
     assert card["actions"][0]["url"] == REQUEST.open_url
 
-    p.flow.status = 500
-    assert await TeamsRequests(p.setup).post(REQUEST) == "failed"
+    for status in (400, 403, 429):
+        p.flow.status = status
+        assert await TeamsRequests(p.setup).post(REQUEST) == "failed"
+    assert not any(part in caplog.text for part in (*SECRETS, HOST))
+
+
+@pytest.mark.parametrize("status", [408, 500, 502, 503, 504])
+async def test_a_team_request_may_have_landed_when_teams_cannot_confirm(
+    p: Posts, status: int, caplog: pytest.LogCaptureFixture
+):
+    await p.connect("requests", flow(B))
+    p.flow.status = status
+    assert await TeamsRequests(p.setup).post(REQUEST) == "not_confirmed"
+    assert str(status) in caplog.text
     assert not any(part in caplog.text for part in (*SECRETS, HOST))
 
 
