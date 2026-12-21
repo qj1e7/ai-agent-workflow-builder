@@ -14,7 +14,7 @@ import { count, titleOf, type NameOf, type StageFacts } from '../run/words'
 import { stageOfRun } from '../workflows/workflow'
 import { useShowBesideOnWide } from './autoOpen'
 import { CardMemoryContext, type RequestRef } from './cardMemory'
-import { approvalItem } from './home'
+import { approvalItem, runItem } from './home'
 import { useMainButton } from './primary'
 import styles from './Planner.module.css'
 
@@ -84,7 +84,7 @@ function RequestCard({ request, main, nameOf }: { request: RequestRef & { readon
         )
       }
       actions={
-        <OpenButton variant={canDecide && main ? 'primary' : 'secondary'} item={approvalItem(request.runId)} to={`/runs/${request.runId}`}>
+        <OpenButton variant={canDecide && main ? 'primary' : 'secondary'} item={approvalItem(request.approvalId)} to={`/approvals/${request.approvalId}`}>
           {canDecide ? 'Review and decide' : 'Open'}
         </OpenButton>
       }
@@ -122,7 +122,7 @@ export function ApprovalCards({ items, total, nameOf, more }: ApprovalCardsProps
   }, [followed, items, wanted])
   useEffect(() => memory.keep(shown), [memory, shown])
   const [only] = shown
-  useShowBesideOnWide(shown.length === 1 && only ? approvalItem(only.runId) : null)
+  useShowBesideOnWide(shown.length === 1 && only ? (only.approvalId === null ? runItem(only.runId) : approvalItem(only.approvalId)) : null)
   const main = useMainButton() === 'primary'
   const left = Math.max(0, total - shown.length)
   // A card stays after its request is decided, while the platform's total counts only what still waits, so the count adds the

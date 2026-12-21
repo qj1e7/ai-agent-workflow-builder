@@ -991,7 +991,18 @@ some."""
 type WorkflowName = Annotated[str, StringConstraints(max_length=80)]
 
 
+type WorkflowId = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+"""A workflow's stable id on the platform, which a rename or a new order of the list never moves."""
+OFFERED_LIMIT: Final = 4
+
+
 class WorkflowFact(WireModel):
+    id: WorkflowId | None = Field(
+        default=None,
+        description="The workflow's stable id. Code binds a pick such as the second one to it, "
+        "never to where the workflow sits in this list. Left out when the platform sent none.",
+        exclude_if=lambda id: id is None,
+    )
     name: WorkflowName
     state: Literal["draft", "on", "paused", "turned_off"] = Field(
         description="turned_off: the platform turned it off, because a system it uses moved or "
@@ -1063,6 +1074,33 @@ class WatchlistScheduleFact(WireModel):
     at: str = Field(pattern=CLOCK_PATTERN, description="24-hour time, as 09:00.")
 
 
+class DraftFact(WireModel):
+    """The drafted workflow open for a change in the chat, sent with a message code read as a
+    question about it, as "Who would approve this?" (C04). Every field is in code's own words,
+    read when the question arrived, so the answer never comes from a model's guess about policy."""
+
+    name: WorkflowName | None = Field(description="Its name. Null before its first plan.")
+    state: str = Field(
+        max_length=40, description="Its state, in the words its card uses, as Draft."
+    )
+    revision: int = Field(ge=1, description="Its newest revision.")
+    live: bool = Field(
+        description="Whether it is deployed to live. A draft never runs on its schedule, and "
+        "nothing it does happens until Deploy to live puts it live."
+    )
+    what_it_does: str | None = Field(
+        default=None,
+        max_length=600,
+        description="When it runs, what it reads and what it changes, as its card says it in "
+        "short. Null before its first plan.",
+    )
+    approval: str = Field(
+        max_length=600,
+        description="Who approves its Deploy to live under the approval control now, and any "
+        "request already waiting, as its card says it.",
+    )
+
+
 class PlannerFacts(WireModel):
     """What the platform holds for the signed-in person at the moment of the question. A section
     that is None was not sent, and the answer may not claim to have looked at it."""
@@ -1093,6 +1131,12 @@ class PlannerFacts(WireModel):
         description="The Jira project the Software watchlist raises its upgrade tickets in. None "
         "when it was not read, so a ticket asked for in any named project is not its own.",
     )
+    open_draft: DraftFact | None = Field(
+        default=None,
+        description="The drafted workflow open for a change, sent only with a question about it. "
+        "The question is answered from the facts in the read-only question lane, and nothing is "
+        "drafted, changed or deployed.",
+    )
 
     def workflow_names(self) -> list[str]:
         """Every workflow's name the platform sent, those with a last run and the others."""
@@ -1104,9 +1148,15 @@ class PlannerFacts(WireModel):
 
 
 class PreviousTurn(WireModel):
-    """The turn before the one being answered, sent by the Portal with the next typed request."""
+    """The turn before the one being answered, sent by the Portal with the next typed request.
+    With PLANNER_TASK_STATE on, platform-api builds it from the task state it keeps for the chat
+    instead, and the Portal's copy is ignored (ADR 0083)."""
 
-    request: str = Field(max_length=2000, description="What the person typed, or the chip's words.")
+    request: str = Field(
+        max_length=2000,
+        description="What the person typed, or the chip's words, or the whole request code "
+        "composed for that turn (Answered.request).",
+    )
     software: str | None = Field(
         default=None,
         max_length=SOFTWARE_LIMIT,
@@ -1125,6 +1175,14 @@ class PreviousTurn(WireModel):
         max_length=40,
         description="The kind of answer the Planner gave, such as question or watchlist. Client "
         "input: it only decides whether a follow-up applies.",
+    )
+    offered: list[WorkflowId] = Field(
+        default_factory=list[str],
+        max_length=OFFERED_LIMIT,
+        description="The stable ids of the workflows the Planner's reply listed to pick from, in "
+        "the order it showed them (its offered). Client input: code looks each up in the facts, "
+        "so an id that isn't there binds to nothing. Left out when the reply listed none.",
+        exclude_if=lambda offered: not offered,
     )
 
 
@@ -1168,8 +1226,10 @@ class AnswerRequest(WireModel):
     )
     previous: PreviousTurn | None = Field(
         default=None,
-        description="The turn before this one. Context for the question lane only: the Planner "
-        "never builds request text from it.",
+        description="The turn before this one. Context for the question lane. With "
+        "PLANNER_TASK_STATE on, code also composes a follow-up that answers or changes the task "
+        "before into one whole request, from previous.request and the field phrases the "
+        "follow-up's own words give (ADR 0083). It never joins raw messages.",
     )
     facts: PlannerFacts | None = Field(
         default=None,
@@ -1229,6 +1289,26 @@ class CantRow(WireModel):
     )
 
 
+class Constraint(WireModel):
+    """A constraint the person stated for the task, kept on the card and never crossed (ADR 0083,
+    decision 6), as "Never post to Teams" or "Ask before creating it"."""
+
+    text: str = Field(max_length=200, description="The constraint in the person's own words.")
+    note: str | None = Field(
+        default=None,
+        max_length=300,
+        description="What on the card needs what the constraint rules out, as the Teams notice an "
+        "Ask an Approver step sends, said so the person decides. None when nothing does.",
+    )
+
+
+CONSTRAINTS_FIELD_DESCRIPTION: Final = (
+    "The constraints the person stated for the task, in their own words, each kept on the card and "
+    "carried into every later request composed from it (ADR 0083, decision 6). Only with "
+    "PLANNER_TASK_STATE on. Left out when empty."
+)
+
+
 class SetupCardAnswer(WireModel):
     kind: Literal["setup_card"] = "setup_card"
     name: str = Field(
@@ -1257,6 +1337,12 @@ class SetupCardAnswer(WireModel):
         description="False when the words ask for no approval on each run, so the set-up card "
         "starts with its Approval step removed and its risk note shown (ADR 0061, section 6).",
     )
+    constraints: list[Constraint] = Field(
+        default_factory=list[Constraint],
+        max_length=8,
+        description=CONSTRAINTS_FIELD_DESCRIPTION,
+        exclude_if=lambda constraints: not constraints,
+    )
 
 
 class PartAnswer(WireModel):
@@ -1275,6 +1361,12 @@ class PartAnswer(WireModel):
         default=True,
         description="False when the words ask for no approval on each run, so the set-up card "
         "starts with its Approval step removed and its risk note shown (ADR 0061, section 6).",
+    )
+    constraints: list[Constraint] = Field(
+        default_factory=list[Constraint],
+        max_length=8,
+        description=CONSTRAINTS_FIELD_DESCRIPTION,
+        exclude_if=lambda constraints: not constraints,
     )
 
 
@@ -1487,6 +1579,17 @@ class FreeReplyAnswer(WireModel):
         "facts hold it. The Portal draws each one's state line. Left out when empty, so a reply "
         "that names none reads as it did before ADR 0049.",
         exclude_if=lambda about: not about,
+    )
+    offered: list[WorkflowId] = Field(
+        default_factory=list[str],
+        max_length=OFFERED_LIMIT,
+        description="The stable ids of the workflows the reply lists to pick from, in the order "
+        "it shows them. Only code sets them, for a reply that asks which workflow to change: its "
+        "own, or, with PLANNER_TASK_STATE on, one the model wrote whose every listed name is the "
+        "exact name of one workflow in the facts. The Portal sends them back as previous.offered, "
+        "so the second one means the second one shown, whatever order the facts list them in "
+        "next. Left out when the reply lists none.",
+        exclude_if=lambda offered: not offered,
     )
     software: str | None = Field(
         default=None,
@@ -1756,6 +1859,12 @@ class RequestPart(WireModel):
     )
 
 
+type TaskField = Literal[
+    "schedule", "by_hand", "title", "project", "destination", "look_for", "constraint"
+]
+"""A field of the task a follow-up may change (ADR 0083), by name only."""
+
+
 class Answered(WireModel):
     status: Literal["answered"] = "answered"
     answer: PlannerAnswer
@@ -1772,6 +1881,26 @@ class Answered(WireModel):
         "the answer can't lay out the whole task with our blocks (ADR 0057). Left out when "
         "false, so a platform from before it reads the answer as it did.",
         exclude_if=lambda task: not task,
+    )
+    request: str | None = Field(
+        default=None,
+        max_length=2000,
+        description="The composed request this answer was read from, when code built it from the "
+        "task before and this message, a follow-up that answers or changes it (ADR 0083, "
+        "decision 5). The parts mark it, and the platform drafts from it, never from the "
+        "follow-up's words alone. It is the next turn's previous.request: the Portal sends it "
+        "back, or, with PLANNER_TASK_STATE on, platform-api keeps it in the chat's task state. "
+        "Null, and left out, when the answer was read from the message alone.",
+        exclude_if=lambda request: request is None,
+    )
+    changed: list[TaskField] = Field(
+        default_factory=list[TaskField],
+        description="With request, the names of the task's fields the follow-up changed, never "
+        "their values: schedule (its day, time or time zone), by_hand, title, project, "
+        "destination (the new ticket's project), look_for (what the search looks for) or "
+        "constraint (ADR 0083, decision 9). The turn's trace records them. Empty, and left out, "
+        "when the answer was read from the message alone.",
+        exclude_if=lambda changed: not changed,
     )
 
 
@@ -2420,7 +2549,11 @@ class WorkflowDrafted(WireModel):
     plan: WorkflowPlan
     catalogue: str = Field(description="The n8n image, with its digest, the plan was checked by.")
     sent_back: list[SentBack] = Field(description="The plans the check sent back first.")
-    turns: int = Field(ge=1, description="The model's turns.")
+    turns: int = Field(
+        ge=0,
+        description="The model's turns. 0 when code made the change alone, as a change that "
+        "only moves the hour it runs at, with PLANNER_TASK_STATE on.",
+    )
 
 
 type NotDraftedWhy = Literal["gave_up", "no_tool_call", "too_long", "failed"]

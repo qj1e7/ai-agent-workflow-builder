@@ -51,6 +51,8 @@ export function deliveryWords(sent: Pick<TeamRequestView, 'posted_to_teams' | 'n
       return 'No Teams channel is set up, so the team will see it only in the app.'
     case 'failed':
       return 'Teams did not take it, so the team will see it only in the app.'
+    case 'not_confirmed':
+      return 'Teams did not answer in time, so the card may or may not be in the team’s Teams channel. The team will see it in the app either way.'
     default:
       return 'The team will see it in the app.'
   }
@@ -62,6 +64,9 @@ export interface RequestDestination {
 }
 
 const CARD_WORDS = 'The card links back here and leaves your note out.'
+
+/** Who reads a team request, said before Save (ADR 0038): everyone on the team, in one list on Workflows. */
+export const TEAM_READS = 'Every Operator and Approver sees this under Team requests on Workflows, and decides.'
 
 /**
  * Where a new team request's card goes, said before Save (ADR 0038): the team requests channel, else the approval requests one,

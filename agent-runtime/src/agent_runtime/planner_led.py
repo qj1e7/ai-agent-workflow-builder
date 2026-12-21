@@ -14,6 +14,7 @@ goes through ADR 0047's code checks, then the verifier."""
 import json
 import logging
 import re
+import time
 from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -38,14 +39,19 @@ from agent_runtime.abilities import (
 from agent_runtime.answers import (
     ANSWER_SYSTEM,
     TaskRead,
+    about_the_open_draft,
     answer_of,
     asks_for_a_task,
     explained_first,
+    followed_up_first,
     one_software_check,
     watch_of_it,
+    which_one_first,
     with_software_named,
     word_rule_refusal,
 )
+from agent_runtime.call_failures import failure_of, note
+from agent_runtime.composed import Composed, composed_request
 from agent_runtime.contract import (
     CLOCK_PATTERN,
     AbilitiesAnswer,
@@ -70,6 +76,7 @@ from agent_runtime.contract import (
     ResumeAnswer,
     ScheduleChange,
     SetupCardAnswer,
+    TaskField,
     WatchDay,
     WatchlistAnswer,
     WhichSoftwareAnswer,
@@ -93,7 +100,9 @@ from agent_runtime.reading import SAID_LIMIT, change_unheld, clauses_of, polite,
 from agent_runtime.reply_guard import GuardCheck, about_of
 from agent_runtime.reply_verifier import VerifierFlag, verify
 from agent_runtime.summary import ChatFor
+from agent_runtime.task_state import task_state_on
 from agent_runtime.watch_words import asks_to_watch, watches_it
+from agent_runtime.which_one import with_offered
 
 log = logging.getLogger(__name__)
 
@@ -102,6 +111,8 @@ PLANNER_MODES: Final[tuple[PlannerMode, ...]] = ("rules", "ai_led")
 
 LEAD_TIMEOUT_SECONDS: Final = 10.0
 READ_TIMEOUT_SECONDS: Final = 8.0
+LEAD_CALL: Final = "lead"
+"""The name the AI-led turn's own call goes by in `call_failures`."""
 NAME_LIMIT: Final = 80
 TASK_LIMIT: Final = 2000
 JOINABLE: Final = frozenset({"which_software", "reply_clarify", "setup_card", "part"})
@@ -131,6 +142,15 @@ class SetUpWorkflow(_Tool):
         "which software, a clarifying question, or a card with a part to fill. The platform then "
         "reads the request they typed before and this message as one request.",
     )
+
+
+JOIN_BEFORE_WITH_THE_TASK: Final = (
+    "True when the message answers your own question in the turn before, or changes or adds a "
+    "detail of the task on the card before, such as its day, time, name, project, what it looks "
+    "for, where its ticket goes or a rule. The "
+    "platform then builds the whole request from the task before and this message."
+)
+"""What join_before means with the task state on (ADR 0083)."""
 
 
 class WatchSoftware(_Tool):
@@ -372,10 +392,17 @@ CARD_KINDS: Final = (SetupCardAnswer, PartAnswer, CantAnswer, WatchlistAnswer, R
 RELEASE_CHECKS: Final = (SetupCardAnswer, PartAnswer, CantAnswer)
 
 
-def joined_request(request: AnswerRequest) -> str | Invalid:
+def joined_request(request: AnswerRequest) -> Composed | Invalid:
     """The turn before's typed request followed by the message, unchanged, as one request
     (decision 5). Code builds it: the model only asks for it. A full stop keeps the two turns'
-    clauses apart."""
+    clauses apart. With the task state on, it is the composed request instead (ADR 0083), the
+    task before with only the fields the message changes, with their names, and raw turns are
+    never joined."""
+    if task_state_on():
+        composed = composed_request(request)
+        if composed is None:
+            return Invalid(NOT_COMPOSED)
+        return composed
     earlier = request.previous
     if earlier is None or earlier.kind not in JOINABLE:
         return Invalid(
@@ -386,9 +413,15 @@ def joined_request(request: AnswerRequest) -> str | Invalid:
     joined = f"{before} {now}" if re.search(r"[.!?,;:]$", before) else f"{before}. {now}"
     if len(joined) > TASK_LIMIT:
         return Invalid("The two turns are too long for one request. Use reply to ask again.")
-    return joined
+    return Composed(joined, ())
 
 
+NOT_COMPOSED: Final = (
+    "The message doesn't answer your question or change a detail of the task in the turn "
+    "before, such as its day, time, name, project, what it looks for, where its ticket goes or "
+    "a rule, so nothing can be joined. Call "
+    "set_up_workflow with join_before false, or reply."
+)
 APPROVER_CANT: Final = "This person is an Approver, who can't change workflows. Use reply."
 
 
@@ -396,16 +429,20 @@ def _set_up(raw: Mapping[str, Any], turn: Turn) -> Acted:
     args = SetUpWorkflow.model_validate(raw)
     if not turn.request.changes_workflows:
         return Invalid(APPROVER_CANT)
+    changed: list[TaskField] = []
     if not args.join_before:
         front, text = turn.front, turn.request.task
     else:
-        joined = joined_request(turn.request)
-        if isinstance(joined, Invalid):
-            return joined
+        whole = joined_request(turn.request)
+        if isinstance(whole, Invalid):
+            return whole
+        joined, changed = whole.request, list(whole.changed)
         refused = word_rule_refusal(joined)
         if refused is not None:
             parts = parts_of(None, joined, refused)
-            return Shown(Answered(answer=refused, parts=parts), visible_words(joined))
+            said = joined if task_state_on() else None
+            answered = Answered(answer=refused, parts=parts, request=said, changed=changed)
+            return Shown(answered, visible_words(joined))
         read = read_front(joined, turn.request, turn.chat_for)
         if isinstance(read, ModelProblem):
             return Invalid("The platform could not read the joined request just now. Use reply.")
@@ -423,6 +460,14 @@ def _set_up(raw: Mapping[str, Any], turn: Turn) -> Acted:
             "The platform could not read these words as a workflow. "
             f"{' '.join(gap.notes)} Ask one question with reply, or say what you can't do."
         )
+    if args.join_before and task_state_on():
+        # The composed request is what was read, so the answer carries it, with whether it
+        # asks for a task, for the platform to draft from it and the Portal to send it back.
+        task = asks_for_a_task(front.read, text)
+        read_whole = Answered(
+            answer=answer, parts=parts, asks_for_a_task=task, request=text, changed=changed
+        )
+        return Shown(read_whole, visible_words(text))
     return Shown(Answered(answer=answer, parts=parts), visible_words(text))
 
 
@@ -699,6 +744,9 @@ def _reply(raw: Mapping[str, Any], turn: Turn) -> Acted:
             return Invalid(f"The checker refused the reply ({flag}). {VERIFIER_WORDS[flag]}")
         about = about_of(envelope.about, shown.text, given_of(turn.request).facts)
         shown = shown.model_copy(update={"about": about})
+        if task_state_on():
+            # The ids of the workflows it asks between are code's, by exact name (C06).
+            shown = with_offered(shown, turn.request.facts)
     shown = with_software_named(shown, turn.front.read, turn.request.task)
     parts = parts_of(None, turn.request.task, shown)
     return Shown(Answered(answer=shown, parts=parts), turn.text)
@@ -726,6 +774,8 @@ BY_NAME: Final = {t.name: t for t in TOOLS}
 def offered(spec: ToolSpec) -> dict[str, Any]:
     schema = spec.shape.model_json_schema()
     schema.pop("title", None)
+    if spec.shape is SetUpWorkflow and task_state_on():
+        schema["properties"]["join_before"]["description"] = JOIN_BEFORE_WITH_THE_TASK
     description = " ".join((schema.pop("description", "") or "").split())
     return {
         "type": "function",
@@ -874,15 +924,45 @@ BRIEFING_RULES: Final = (
 )
 
 
+JOIN_RULE: Final = (
+    "- set_up_workflow takes no words. Set join_before only when the message answers your own "
+    "question in the turn before: which software, a clarifying question, or a card with a part "
+    "to fill.\n"
+)
+JOIN_RULE_WITH_THE_TASK: Final = (
+    "- set_up_workflow takes no words. Set join_before when the message answers your own "
+    "question in the turn before, or changes or adds a detail of the task on the card before: "
+    "the day, the time or the time zone it runs at, running only by hand, its name, its Jira "
+    "project, or a rule such as never post to Teams. The platform then builds the whole "
+    "request from the task before and the words of this message.\n"
+)
+JOIN_EXAMPLE: Final = (
+    '- "MOCK", after a set-up card asked which Jira project: set_up_workflow with join_before.\n'
+)
+JOIN_EXAMPLES_WITH_THE_TASK: Final = (
+    JOIN_EXAMPLE
+    + '- "No, Mondays. Keep everything else.", after a set-up card: set_up_workflow with '
+    "join_before.\n"
+)
+"""With the task state on (ADR 0083), a follow-up that changes a detail of the card's task
+joins it too, and the platform composes the whole request."""
+
+
 def briefing(ready_here: Collection[str] = ()) -> str:
     """The fixed part, with each capability as it stands where the platform runs. One text for
-    each set the platform turns on, so the prompt cache keeps each."""
-    return _briefing(frozenset(ready_here) & TURNED_ON_HERE)
+    each set the platform turns on, and for the task state on or off, so the prompt cache keeps
+    each."""
+    return _briefing(frozenset(ready_here) & TURNED_ON_HERE, task_state_on())
 
 
 @cache
-def _briefing(ready_here: frozenset[str]) -> str:
-    return BRIEFING_RULES + "\n".join(_capability(c) for c in capabilities_here(ready_here))
+def _briefing(ready_here: frozenset[str], with_the_task: bool = False) -> str:
+    rules = BRIEFING_RULES
+    if with_the_task:
+        rules = rules.replace(JOIN_RULE, JOIN_RULE_WITH_THE_TASK).replace(
+            JOIN_EXAMPLE, JOIN_EXAMPLES_WITH_THE_TASK
+        )
+    return rules + "\n".join(_capability(c) for c in capabilities_here(ready_here))
 
 
 BRIEFING: Final = briefing()
@@ -951,16 +1031,22 @@ def _system(text: str, model: BaseChatModel) -> SystemMessage:
 
 
 def read_front(text: str, request: AnswerRequest, chat_for: ChatFor) -> Front | ModelProblem:
-    """The rules' reading of `text` and the answer `answer_of` decides from it."""
+    """The rules' reading of `text` and the answer `answer_of` decides from it. A failure is
+    logged and noted with its kind (`call_failures`) and how long the call took."""
+    started = time.monotonic()
     try:
         model = chat_for(READ_TIMEOUT_SECONDS)
         messages = [_system(ANSWER_SYSTEM, model), HumanMessage(f"The request:\n{text}")]
         reply = cast(dict[str, Any], structured(model, TaskRead).invoke(messages))
     except Exception as error:
-        log.warning("ai_led: the reading failed: %s%s", type(error).__name__, _shape(error))
+        took = time.monotonic() - started
+        log.warning("ai_led: the reading failed: %s after %.1f s", _shape(error), took)
+        note(TaskRead.__name__, failure_of(error))
         return problem_for(error, runs_fall_back=False)
     read = reply.get("parsed")
     if not isinstance(read, TaskRead):
+        log.warning("ai_led: the reading did not parse")
+        note(TaskRead.__name__, "unusable_answer")
         return UNUSABLE
     return Front(read, answer_of(read, text, request.facts, request.changes_workflows))
 
@@ -968,6 +1054,7 @@ def read_front(text: str, request: AnswerRequest, chat_for: ChatFor) -> Front | 
 def _lead(
     messages: list[BaseMessage], chat_for: ChatFor, ready_here: Collection[str] = ()
 ) -> AIMessage | ModelProblem:
+    started = time.monotonic()
     try:
         model = chat_for(LEAD_TIMEOUT_SECONDS)
         tools = [offered(t) for t in TOOLS]
@@ -976,7 +1063,9 @@ def _lead(
         bound = model.bind_tools(tools, parallel_tool_calls=False)
         reply = bound.invoke([_system(briefing(ready_here), model), *messages])
     except Exception as error:
-        log.warning("ai_led: the model's turn failed: %s%s", type(error).__name__, _shape(error))
+        took = time.monotonic() - started
+        log.warning("ai_led: the model's turn failed: %s after %.1f s", _shape(error), took)
+        note(LEAD_CALL, failure_of(error))
         return problem_for(error, runs_fall_back=False)
     return reply
 
@@ -997,14 +1086,16 @@ the log: it can quote the request, and with it a key."""
 
 
 def _shape(error: Exception) -> str:
-    """The HTTP status and the provider's structured error type, when the type is a known one."""
+    """The kind of failure (`call_failures`) and the error's type, then the HTTP status and the
+    provider's structured error type, when the type is a known one."""
     status: object = getattr(error, "status_code", None)
     body: object = getattr(error, "body", None)
     found = cast(dict[str, object], body).get("error") if isinstance(body, dict) else None
     kind = cast(dict[str, object], found).get("type") if isinstance(found, dict) else None
     shown = [f"status {status}"] if isinstance(status, int) else []
     shown += [str(kind)] if kind in ERROR_TYPES else []
-    return f" ({', '.join(shown)})" if shown else ""
+    said = f"{failure_of(error)} ({type(error).__name__})"
+    return said + (f" ({', '.join(shown)})" if shown else "")
 
 
 def _told(message: AIMessage, why: str) -> list[BaseMessage]:
@@ -1028,6 +1119,14 @@ their refusal wins, and no tool draws the remove card or the explanation, as ADR
 rules build every card."""
 FIXED_REPLY: Final = "front_fixed_reply"
 """The name the eval reads for a fixed reply (`fixed_reply`), which stands after them too."""
+FOLLOWED_UP: Final = "front_follow_up"
+"""The name the eval reads for a follow-up code answers before the model (`followed_up_first`)."""
+WHICH_ONE: Final = "front_which_one"
+"""The name the eval reads for "the other one" or "the second one", which code answers from the
+workflows' stable ids before the model (`which_one_first`)."""
+OPEN_DRAFT: Final = "front_open_draft"
+"""The name the eval reads for a question about the draft open for a change, which goes straight
+to the read-only question lane (`about_the_open_draft`)."""
 
 
 def led(request: AnswerRequest, chat_for: ChatFor, verify_with: ChatFor | None = None) -> Led:
@@ -1039,6 +1138,15 @@ def led(request: AnswerRequest, chat_for: ChatFor, verify_with: ChatFor | None =
     explained = explained_first(request)
     if explained is not None:
         return Led(explained, (FRONT_STANDS[ExplainAnswer],))
+    followed = followed_up_first(request)
+    if followed is not None:
+        return Led(followed, (FOLLOWED_UP,))
+    which = which_one_first(request)
+    if which is not None:
+        return Led(which, (WHICH_ONE,))
+    drafted = about_the_open_draft(request, chat_for)
+    if drafted is not None:
+        return Led(drafted, (OPEN_DRAFT,) if isinstance(drafted, Answered) else ())
     asked: list[BaseMessage] = [HumanMessage(person_part(request))]
     with ThreadPoolExecutor(max_workers=1) as pool:
         reading = pool.submit(copy_context().run, read_front, request.task, request, chat_for)
@@ -1062,7 +1170,7 @@ def _with_the_task(outcome: Led, read: TaskRead, request: str) -> Led:
     """The answer with whether the rules' reading found a task (`asks_for_a_task`), as rules mode
     sends it, whichever tool the model led with."""
     result = outcome.result
-    if not isinstance(result, Answered):
+    if not isinstance(result, Answered) or result.request is not None:
         return outcome
     task = asks_for_a_task(read, request)
     return replace(outcome, result=result.model_copy(update={"asks_for_a_task": task}))

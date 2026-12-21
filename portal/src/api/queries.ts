@@ -1,6 +1,6 @@
 import { keepPreviousData, queryOptions, useMutation, useQueries, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ApiError, unwrap, type ApiClient } from './client'
-import { useApiClient, useCacheScope } from './context'
+import { pressedAs, useApiClient, useCacheScope } from './context'
 import type {
   AddSoftware,
   AddressDecisionIn,
@@ -349,13 +349,20 @@ export function withQuestion(approval: ApprovalView, question: QuestionView): Ap
   return { ...approval, questions }
 }
 
+/** The question a press answered with goes in the thread of whoever pressed (`pressedAs`), so a switch of account or Act as never sees it. */
+export function keepQuestionOptions(queryClient: QueryClient, user: string, approvalId: string) {
+  return {
+    ...pressedAs(user),
+    onSuccess: (question: QuestionView, _input?: unknown, pressed: string = user) =>
+      queryClient.setQueryData<ApprovalView>(keys.approval(pressed, approvalId), (old) => (old ? withQuestion(old, question) : old)),
+    onSettled: () => Promise.all(['approval', 'home'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+  }
+}
+
 function useKeepQuestion(approvalId: string) {
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  return {
-    onSuccess: (question: QuestionView) => queryClient.setQueryData<ApprovalView>(keys.approval(user, approvalId), (old) => (old ? withQuestion(old, question) : old)),
-    onSettled: () => Promise.all(['approval', 'home'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
-  }
+  return keepQuestionOptions(queryClient, user, approvalId)
 }
 
 export interface AskInput {
@@ -594,71 +601,92 @@ export function refreshAfterWatchlistChange(queryClient: QueryClient): Promise<u
   return Promise.all(['use-cases', 'home'].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
 }
 
+/** The watchlist of whoever pressed (`pressedAs`) read again, after the platform refused the press. */
+const rereadWatchlist = (queryClient: QueryClient, pressed: string): Promise<void> => queryClient.invalidateQueries({ queryKey: keys.watchlist(pressed) })
+
+/**
+ * What a press on a watched repository answered is the watchlist now. It is kept for whoever pressed (`pressedAs`), and the lists are
+ * read again, so an answer that lands after a switch of account or Act as never reaches the new identity's cache.
+ */
+function keepWatchlistOptions(queryClient: QueryClient, user: string) {
+  return {
+    ...pressedAs(user),
+    onSuccess: (view: WatchlistView, _variables?: unknown, pressed: string = user) => {
+      queryClient.setQueryData(keys.watchlist(pressed), view)
+      return refreshAfterWatchlistChange(queryClient)
+    },
+  }
+}
+
+export function addSoftwareOptions(client: ApiClient, queryClient: QueryClient, user: string) {
+  return {
+    mutationFn: async (body: AddSoftware) => unwrap(await client.POST('/api/v1/watchlist/software', { body })),
+    ...keepWatchlistOptions(queryClient, user),
+  }
+}
+
 export function useAddSoftware() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  return useMutation({
-    mutationFn: async (body: AddSoftware) => unwrap(await client.POST('/api/v1/watchlist/software', { body })),
-    onSuccess: (view) => {
-      queryClient.setQueryData(keys.watchlist(user), view)
-      return refreshAfterWatchlistChange(queryClient)
-    },
-  })
+  return useMutation(addSoftwareOptions(client, queryClient, user))
+}
+
+export function removeSoftwareOptions(client: ApiClient, queryClient: QueryClient, user: string) {
+  return {
+    mutationFn: async (softwareId: string) =>
+      unwrap(
+        await client.DELETE('/api/v1/watchlist/software/{software_id}', { params: { path: { software_id: softwareId } } }),
+      ),
+    ...keepWatchlistOptions(queryClient, user),
+    // Already removed: the watchlist is read again to show it.
+    onError: (error: Error, _softwareId?: unknown, pressed: string = user) => (isNotFound(error) ? rereadWatchlist(queryClient, pressed) : undefined),
+  }
 }
 
 export function useRemoveSoftware() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  const rereadIfAlreadyRemoved = (error: Error) => (isNotFound(error) ? queryClient.invalidateQueries({ queryKey: keys.watchlist(user) }) : undefined)
-  return useMutation({
+  return useMutation(removeSoftwareOptions(client, queryClient, user))
+}
+
+export function restoreSoftwareOptions(client: ApiClient, queryClient: QueryClient, user: string) {
+  return {
     mutationFn: async (softwareId: string) =>
       unwrap(
-        await client.DELETE('/api/v1/watchlist/software/{software_id}', { params: { path: { software_id: softwareId } } }),
+        await client.POST('/api/v1/watchlist/software/{software_id}/restore', { params: { path: { software_id: softwareId } } }),
       ),
-    onSuccess: (view) => {
-      queryClient.setQueryData(keys.watchlist(user), view)
-      return refreshAfterWatchlistChange(queryClient)
-    },
-    onError: rereadIfAlreadyRemoved,
-  })
+    ...keepWatchlistOptions(queryClient, user),
+    onError: (_error: Error, _softwareId?: unknown, pressed: string = user) => rereadWatchlist(queryClient, pressed),
+  }
 }
 
 export function useRestoreSoftware() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  return useMutation({
-    mutationFn: async (softwareId: string) =>
-      unwrap(
-        await client.POST('/api/v1/watchlist/software/{software_id}/restore', { params: { path: { software_id: softwareId } } }),
-      ),
-    onSuccess: (view) => {
-      queryClient.setQueryData(keys.watchlist(user), view)
-      return refreshAfterWatchlistChange(queryClient)
-    },
-    onError: () => queryClient.invalidateQueries({ queryKey: keys.watchlist(user) }),
-  })
+  return useMutation(restoreSoftwareOptions(client, queryClient, user))
 }
 
-function useSwitchAddress(tail: 'address' | 'address/undo') {
-  const client = useApiClient()
-  const queryClient = useQueryClient()
-  const user = useCacheScope()
-  return useMutation({
+export function switchAddressOptions(client: ApiClient, queryClient: QueryClient, user: string, tail: 'address' | 'address/undo') {
+  return {
     mutationFn: async ({ softwareId, repo }: { softwareId: string; repo: string }) =>
       unwrap(
         tail === 'address'
           ? await client.POST('/api/v1/watchlist/software/{software_id}/address', { params: { path: { software_id: softwareId } }, body: { repo } })
           : await client.POST('/api/v1/watchlist/software/{software_id}/address/undo', { params: { path: { software_id: softwareId } }, body: { repo } }),
       ),
-    onSuccess: (view) => {
-      queryClient.setQueryData(keys.watchlist(user), view)
-      return refreshAfterWatchlistChange(queryClient)
-    },
-    onError: () => queryClient.invalidateQueries({ queryKey: keys.watchlist(user) }),
-  })
+    ...keepWatchlistOptions(queryClient, user),
+    onError: (_error: Error, _switch?: unknown, pressed: string = user) => rereadWatchlist(queryClient, pressed),
+  }
+}
+
+function useSwitchAddress(tail: 'address' | 'address/undo') {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  const user = useCacheScope()
+  return useMutation(switchAddressOptions(client, queryClient, user, tail))
 }
 
 /** Replaces the saved repository with the one GitHub reported. */
@@ -670,16 +698,28 @@ export function usePutAddressBack() {
   return useSwitchAddress('address/undo')
 }
 
+/** The watchlist's schedule as a save or a turn off answered it, or on a refusal read again, for whoever pressed (`pressedAs`). */
+function keepScheduleOptions(queryClient: QueryClient, user: string) {
+  return {
+    ...pressedAs(user),
+    onSuccess: (view: WatchlistView, _variables?: unknown, pressed: string = user) => queryClient.setQueryData(keys.watchlist(pressed), view),
+    onError: (_error?: unknown, _variables?: unknown, pressed: string = user) => void rereadWatchlist(queryClient, pressed),
+  }
+}
+
 /** A save from a version of the watchlist no longer in use is a 409 and saves nothing, so the watchlist is read again to show the new one. */
+export function saveWatchlistScheduleOptions(client: ApiClient, queryClient: QueryClient, user: string) {
+  return {
+    mutationFn: async (body: ScheduleSaveIn) => unwrap(await client.PUT('/api/v1/watchlist/schedule', { body })),
+    ...keepScheduleOptions(queryClient, user),
+  }
+}
+
 export function useSaveSchedule() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  return useMutation({
-    mutationFn: async (body: ScheduleSaveIn) => unwrap(await client.PUT('/api/v1/watchlist/schedule', { body })),
-    onSuccess: (view) => queryClient.setQueryData(keys.watchlist(user), view),
-    onError: () => void queryClient.invalidateQueries({ queryKey: keys.watchlist(user) }),
-  })
+  return useMutation(saveWatchlistScheduleOptions(client, queryClient, user))
 }
 
 /**
@@ -690,8 +730,7 @@ export function turnOffScheduleOptions(client: ApiClient, queryClient: QueryClie
   return {
     mutationFn: async (expectedVersion: number) =>
       unwrap(await client.DELETE('/api/v1/watchlist/schedule', { params: { query: { expected_version: expectedVersion } } })),
-    onSuccess: (view: WatchlistView) => queryClient.setQueryData(keys.watchlist(user), view),
-    onError: () => void queryClient.invalidateQueries({ queryKey: keys.watchlist(user) }),
+    ...keepScheduleOptions(queryClient, user),
   }
 }
 

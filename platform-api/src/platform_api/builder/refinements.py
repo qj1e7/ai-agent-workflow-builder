@@ -331,7 +331,7 @@ class Refinements:
         if view is None:
             return NotFound()
         if revision != view.revision:
-            return Refused(NEWER_BELOW)
+            return Refused(NEWER_BELOW, newest=view.revision)
         offer = view.refinement
         if offer is None:
             return Refused(NOTHING_TO_REFINE)

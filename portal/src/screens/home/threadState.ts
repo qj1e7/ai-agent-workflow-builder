@@ -40,16 +40,25 @@ export type ThreadAction =
   /** `chat` names the chat the request went in. An answer for a chat they left, with New chat, is dropped, never shown under another request. */
   | { readonly type: 'answered'; readonly reply: PlannerReply; readonly typed: string; readonly chat?: string }
   /** `restore` goes back in the box and `problem` under it, only while the request's chat is still the one shown. */
-  | { readonly type: 'failed'; readonly chat?: string; readonly restore?: string | null; readonly problem?: string }
-  /** A version someone published in n8n, found while the chat is open. It comes with no message from the person before it. */
-  | { readonly type: 'arrived'; readonly reply: PlannerReply }
-  | { readonly type: 'resumed'; readonly start: CardStart }
-  | { readonly type: 'asked_behind'; readonly text: string }
-  /** A change they asked for was taken: their words, then the new revision's card. */
-  | { readonly type: 'changed'; readonly text: string; readonly draftedId: string; readonly revision: number }
-  /** A new card for a drafted workflow's newest revision, with no message of theirs before it, such as the one read back from n8n. */
-  | { readonly type: 'draft_card'; readonly draftedId: string; readonly revision: number }
-  | { readonly type: 'new_chat' }
+  | { readonly type: 'failed'; readonly chat?: string; readonly restore?: string | null; readonly problem?: string; readonly lost?: KeyedTurn }
+  /**
+   * A version someone published in n8n, found while the chat is open. It comes with no message from the person before it. Like every
+   * action that adds a message, it names the chat, which a chat with no id yet takes, so a card in the thread always knows its chat.
+   */
+  | { readonly type: 'arrived'; readonly reply: PlannerReply; readonly chat?: string }
+  | { readonly type: 'resumed'; readonly start: CardStart; readonly chat?: string }
+  | { readonly type: 'asked_behind'; readonly text: string; readonly chat?: string }
+  /** A change was sent from the box. A chat with no id yet takes `chat`, the id what the change answers names. */
+  | { readonly type: 'change_sent'; readonly chat: string }
+  /** A change they asked for was taken: their words, then the new revision's card. Dropped when `chat` is not the chat shown. */
+  | { readonly type: 'changed'; readonly text: string; readonly draftedId: string; readonly revision: number; readonly chat?: string }
+  /**
+   * A new card for a drafted workflow's newest revision, with no message of theirs before it, such as the one read back from n8n.
+   * `chat` is the chat it was asked from: another chat never shows it, and a chat with no id yet takes it.
+   */
+  | { readonly type: 'draft_card'; readonly draftedId: string; readonly revision: number; readonly chat?: string }
+  /** `chat` is the new chat's id, made with it, so nothing that answers an earlier chat ever lands in it. */
+  | { readonly type: 'new_chat'; readonly chat?: string }
 
 /** The thread lives only on the page. It is never saved: the chat is not the record. */
 export function threadReducer(state: Thread, action: ThreadAction): Thread {
@@ -63,33 +72,43 @@ export function threadReducer(state: Thread, action: ThreadAction): Thread {
       return { ...state, messages: state.messages.map((m) => (m.kind === 'thinking' ? { kind: 'reply', id: m.id, reply: action.reply, typed: action.typed, pressed: m.pressed } : m)) }
     case 'asked_behind': {
       const me = state.last + 1
-      return { ...state, messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'behind', id: me + 1 }], last: me + 1 }
+      return { ...state, messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'behind', id: me + 1 }], last: me + 1, chat: named(state, action.chat) }
     }
+    case 'change_sent':
+      return { ...state, chat: named(state, action.chat) }
     case 'changed': {
+      if (!sameChat(state, action.chat)) return state
       const me = state.last + 1
       return { ...state, messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'drafted', id: me + 1, draftedId: action.draftedId, revision: action.revision }], last: me + 1 }
     }
     case 'draft_card':
-      return { ...state, messages: [...state.messages, { kind: 'drafted', id: state.last + 1, draftedId: action.draftedId, revision: action.revision }], last: state.last + 1 }
+      if (state.chat !== null && !sameChat(state, action.chat)) return state
+      return { ...state, messages: [...state.messages, { kind: 'drafted', id: state.last + 1, draftedId: action.draftedId, revision: action.revision }], last: state.last + 1, chat: named(state, action.chat) }
     case 'arrived': {
       // A request still waiting for its answer stays last, so a failed send takes back only the request.
       const card: Message = { kind: 'reply', id: state.last + 1, reply: action.reply, typed: '', pressed: null }
       const waiting = isThinking(state) ? state.messages.slice(-2) : []
       const before = state.messages.slice(0, state.messages.length - waiting.length)
-      return { ...state, messages: [...before, card, ...waiting], last: state.last + 1 }
+      return { ...state, messages: [...before, card, ...waiting], last: state.last + 1, chat: named(state, action.chat) }
     }
     case 'failed':
       if (!sameChat(state, action.chat)) return state
       return { ...state, messages: state.messages.slice(0, -2) }
     case 'resumed':
-      return { ...state, messages: [...state.messages, { kind: 'card', id: state.last + 1, start: action.start }], last: state.last + 1 }
+      return { ...state, messages: [...state.messages, { kind: 'card', id: state.last + 1, start: action.start }], last: state.last + 1, chat: named(state, action.chat) }
     case 'new_chat':
-      return EMPTY
+      return action.chat === undefined ? EMPTY : { ...EMPTY, chat: action.chat }
   }
 }
 
 /** Whether a reply belongs to the chat shown: always, for a reply that names no chat. */
 export const sameChat = (state: Thread, chat: string | undefined): boolean => chat === undefined || state.chat === chat
+
+/** The chat's id: its own, or for a chat with none yet, the one the action names. */
+const named = (state: Thread, chat: string | undefined): string | null => state.chat ?? chat ?? null
+
+/** Whether a drafted workflow already has a card for this revision in the thread. */
+export const showsRevision = (state: Thread, draftedId: string, revision: number): boolean => state.messages.some((m) => m.kind === 'drafted' && m.draftedId === draftedId && m.revision === revision)
 
 /** The drafted workflow whose card a message is, or null for any other message. */
 export function draftedIn(message: Message): string | null {
@@ -99,6 +118,20 @@ export function draftedIn(message: Message): string | null {
 
 /** A message the Planner answered, however it was made. */
 export const isAnswer = (message: Message): boolean => message.kind === 'reply' || message.kind === 'behind' || message.kind === 'drafted'
+
+/** An offline answer to a read that was too slow or failed. The same words are worth trying again. The model’s own trouble needs Settings first. */
+export const readFailed = (reply: PlannerReply): boolean => reply.answer === 'offline' && (reply.why === 'too_slow' || reply.why === 'trouble')
+
+/**
+ * Whether the answer at `index` is a second failed read in a row of the same words (C16): the answer just before it failed to read
+ * them too. A thread is one chat, and New chat starts an empty one, so two chats never count as a row.
+ */
+export function failedAgain(messages: readonly Message[], index: number): boolean {
+  const now = messages[index]
+  if (now?.kind !== 'reply' || !readFailed(now.reply)) return false
+  const before = messages.slice(0, index).findLast((message) => message.kind !== 'me' && message.kind !== 'thinking')
+  return before?.kind === 'reply' && readFailed(before.reply) && before.typed.trim() === now.typed.trim()
+}
 
 export const isThinking = (thread: Thread): boolean => thread.messages.some((m) => m.kind === 'thinking')
 
@@ -112,6 +145,22 @@ export type PreviousTurn = NonNullable<PlannerAnswerIn['previous']>
 export function askOf(text: string, thread: Thread): PlannerAnswerIn {
   const previous = previousOf(thread)
   return previous === null ? { text } : { text, previous }
+}
+
+/** A turn sent to the Planner, with the Idempotency-Key it went with. */
+export interface KeyedTurn {
+  readonly chat: string
+  readonly text: string
+  readonly key: string
+}
+
+/**
+ * The key a turn goes with. Sending the same words in the same chat again, after the answer to them was lost, reuses that turn's
+ * key, so the platform finds the draft the turn made, however late, and never makes a second (C11). Any other turn gets a new key.
+ */
+export function keyForTurn(lost: KeyedTurn | null, chat: string, text: string, fresh: () => string = newIdempotencyKey): KeyedTurn {
+  if (lost !== null && lost.chat === chat && lost.text.trim() === text.trim()) return lost
+  return { chat, text, key: fresh() }
 }
 
 /** The chat a message to the Planner goes in: the thread's own, or a new one for its first message. */
@@ -142,12 +191,18 @@ export function softwareNamed(reply: PlannerReply): string | null {
   }
 }
 
+/**
+ * The turn before: the newest answer the Planner read. An offline answer read nothing, so it is passed over, and Try again, a
+ * changed request, or a second failure in a row all still follow the task and the question it answered (C10). New chat starts an
+ * empty thread, so a chat never follows another.
+ */
 export function previousOf(thread: Thread): PreviousTurn | null {
-  const last = thread.messages.findLast((m) => m.kind === 'reply')
-  if (last === undefined || last.kind !== 'reply' || last.reply.answer === 'offline') return null
+  const last = thread.messages.findLast((m) => m.kind === 'reply' && m.reply.answer !== 'offline')
+  if (last === undefined || last.kind !== 'reply') return null
   const { reply, typed } = last
   return {
-    request: typed,
+    // The whole request the Planner composed from the task before, when it did, so a second correction changes that (ADR 0083).
+    request: reply.request ?? typed,
     software: softwareNamed(reply),
     answer: reply.answer === 'question' || reply.answer === 'reply' ? reply.text : null,
     // The runtime refuses a second clarifying question in a row, and tells one from an answer by this word.

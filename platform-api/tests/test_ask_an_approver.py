@@ -491,6 +491,26 @@ async def test_a_retried_run_s_new_execution_gets_its_own_new_request(w: Writes)
     ]
 
 
+async def test_a_yes_to_another_request_of_the_run_never_moves_the_run_on(w: Writes):
+    """Planner plan step 1: a decision moves only the request it names. A run waits on one
+    request, and a yes to any other open request of the same run is recorded on that request
+    and leaves the run waiting, so a page showing one request can't carry on another."""
+    deployed_with(w, AskStep(1, (REMOVE,)))
+    await ask(w, "101")
+    waited_on = await w.approval_id()
+    async with w.h.db.transaction("orchestration") as uow:
+        request = await Store().load_approval(uow, waited_on)
+        assert request is not None
+        other = replace(request, id=ApprovalId("apr_other"))
+        await Store().insert_approval(uow, other)
+    decided = await w.orchestrator.decide(other.id, BOB, 0, Verdict.APPROVE, other.digest)
+    assert isinstance(decided, Decided)
+    await w.tick()
+    run = await w.run_of("101")
+    assert isinstance(run.state, AwaitingApproval) and run.state.approval_id == waited_on
+    assert w.waits.posts == []
+
+
 async def test_a_request_with_nothing_proposed_binds_the_steps_and_items_its_approvers_saw(
     w: Writes,
 ):

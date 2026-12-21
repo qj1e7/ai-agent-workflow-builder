@@ -12,7 +12,7 @@ import { useAsker } from '../home/asker'
 import { AskPlanner, useMainButton } from '../home/primary'
 import { deployLines, DISCARDED_WORDS, draftedPath, draftedTitle, inN8nWords, notDraftedWords, OPEN_THE_DRAFT, settledWords } from './drafted'
 import { CARD_ORDER } from './draftTabs'
-import { Elapsed, Foot, Head, NotChangedLine, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
+import { Elapsed, Foot, Head, LeftOutLine, NotChangedLine, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
 import styles from './Drafted.module.css'
 
 export { EditInN8n, InN8nActions } from './DraftParts'
@@ -24,6 +24,7 @@ function Revision({ view }: { view: DraftedWorkflowView }) {
   return (
     <Card title={draftedTitle(view)} pill={<Head view={view} revision={view.revision} life={work.life} />} status={statusOf(view, work)} actions={<Foot view={view} send={work.send} onProblem={work.setProblem} />}>
       <NotChangedLine view={view} />
+      <LeftOutLine view={view} />
       {CARD_ORDER.map((id) => (
         <Fragment key={id}>{pieces[id]}</Fragment>
       ))}

@@ -65,6 +65,14 @@ export function useCacheScope(): string {
   return useSyncExternalStore(session.subscribe, session.cacheScope, session.cacheScope)
 }
 
+/**
+ * The cache scope a press was made under, for a mutation's options. `onMutate` takes it at the press, and the mutation hands it to
+ * `onSuccess`, `onError` and `onSettled`, so an answer or a refusal that lands after the person switched account or Act as is kept
+ * or read again for whoever pressed, never in the cache the new identity reads (C15). React passes a waiting mutation the newest
+ * render's options, so a scope those callbacks read for themselves would be the new identity's.
+ */
+export const pressedAs = (scope: string) => ({ onMutate: (): string => scope })
+
 export function useSessionStatus(): SessionStatus {
   const session = useSession()
   return useSyncExternalStore(session.subscribe, session.status, session.status)

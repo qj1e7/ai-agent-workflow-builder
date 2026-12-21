@@ -887,12 +887,23 @@
             "uid": "prometheus"
           },
           "expr": "sum(increase(wab_planner_offline_answers_total{service=\"platform-api\"}[10m]))",
-          "legendFormat": "Fallback replies",
+          "legendFormat": "All fallback replies",
+          "instant": false,
+          "range": true
+        },
+        {
+          "refId": "B",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum by (kind) (increase(wab_planner_offline_answers_total{service=\"agent-runtime\"}[10m])) > 0",
+          "legendFormat": "Runtime: {{kind}}",
           "instant": false,
           "range": true
         }
       ],
-      "description": "Estimated number of Planner requests that returned an offline answer, including timeouts. These responses can have HTTP status 200. A gap means there are no samples."
+      "description": "Estimated number of Planner requests that returned an offline answer, including timeouts. These responses can have HTTP status 200. The Runtime lines split them by the kind of failure that ended the model's reading of the task, such as read_timeout, connect_timeout, gateway_timeout or rate_limited. Only the total counts platform-api's own 35 second limit, a runtime that does not answer and no model connected. A gap means there are no samples."
     }
   ]
 }

@@ -24,6 +24,18 @@
             "title": "Parts",
             "type": "array"
           },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
+          },
           "trace_id": {
             "anyOf": [
               {
@@ -1718,8 +1730,21 @@
                 "type": "null"
               }
             ],
-            "description": "The Portal's chat, a UUID it makes for each new chat. It groups the chat's turns into one session in the traces (ADR 0050).",
+            "description": "The Portal's chat, a UUID it makes for each new chat. It groups the chat's turns into one session in the traces (ADR 0050). With PLANNER_TASK_STATE on, the platform keeps the chat's task state under it, for the person signed in and the person they act as, for two hours after its last message, so a new chat starts empty. Typed words sent with no chat then follow on from nothing.",
             "title": "Chat"
+          },
+          "drafted_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With text: the drafted workflow open for a change in the chat, when code read the words as a question about it, as Who would approve this? The Planner answers from what the platform holds, that drafted workflow included, and only reads: nothing is drafted, changed, paused or deployed, and no revision is made (C04).",
+            "title": "Drafted Id"
           },
           "intent": {
             "anyOf": [
@@ -1741,7 +1766,7 @@
                 "type": "null"
               }
             ],
-            "description": "With text: the turn before it. Context for the question lane only: the Planner never builds request text from it."
+            "description": "With text: the turn before it. Context for the question lane, and, with PLANNER_TASK_STATE on in the agent runtime, the task a follow-up changes. With PLANNER_TASK_STATE on here too, the platform ignores it, but for trace_id, and follows the chat's task state it keeps (ADR 0083). Still accepted, so a Portal that sends it keeps working."
           },
           "text": {
             "anyOf": [
@@ -3600,7 +3625,7 @@
                 "type": "null"
               }
             ],
-            "description": "The request's words, unchanged, when the Workflow drafter may build it with any n8n block: for an Operator, on a card from our blocks, or on a can't when a part it can't do is not one the platform refuses (ADR 0051, ADR 0053). The card shows Build it with any n8n block, which sends these words. Null otherwise, and on an answer inside another answer.",
+            "description": "The request's words, unchanged, or the whole request the runtime composed for a follow-up (request), when the Workflow drafter may build it with any n8n block: for an Operator, on a card from our blocks, or on a can't when a part it can't do is not one the platform refuses (ADR 0051, ADR 0053). The card shows Build it with any n8n block, which sends these words. Null otherwise, and on an answer inside another answer.",
             "title": "Draft Words"
           },
           "parts": {
@@ -3610,6 +3635,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "trace_id": {
             "anyOf": [
@@ -5011,6 +5048,18 @@
             "title": "Parts",
             "type": "array"
           },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
+          },
           "trace_id": {
             "anyOf": [
               {
@@ -5895,6 +5944,34 @@
         "title": "ConnectionsView",
         "type": "object"
       },
+      "Constraint": {
+        "additionalProperties": false,
+        "description": "A constraint the person stated for the task, kept on the card (ADR 0083, decision 6).",
+        "properties": {
+          "note": {
+            "anyOf": [
+              {
+                "maxLength": 300,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "text": {
+            "maxLength": 200,
+            "title": "Text",
+            "type": "string"
+          }
+        },
+        "required": [
+          "text"
+        ],
+        "title": "Constraint",
+        "type": "object"
+      },
       "Container": {
         "additionalProperties": false,
         "description": "A box with a soft background and rounded corners: a card's panel of facts, or the label\nthat says where it stands.",
@@ -6150,6 +6227,18 @@
             "title": "Parts",
             "type": "array"
           },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
+          },
           "trace_id": {
             "anyOf": [
               {
@@ -6204,6 +6293,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "trace_id": {
             "anyOf": [
@@ -7478,6 +7579,18 @@
             "title": "Parts",
             "type": "array"
           },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
+          },
           "trace_id": {
             "anyOf": [
               {
@@ -7981,6 +8094,18 @@
             ],
             "description": "Why nothing was drafted, in words to show, such as a pasted key. Null when it started.",
             "title": "Refused"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "trace_id": {
             "anyOf": [
@@ -8568,6 +8693,14 @@
             "description": "When it wasn't drafted, a task the drafter could draft in its place, in the person's kind of words, for a chip that sends it to the Planner. Null when it named none.",
             "title": "Instead"
           },
+          "left_out": {
+            "description": "The parts of the request the Planner crossed before the drafter read it, in the person's own words, which the workflow keeps as its Left out once deployed (plan 4.6). The draft's card names them, so a part it can't do never reads as part of the draft once the chat is gone. Text for people to read: nothing runs from it.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
           "made_by": {
             "description": "How the newest revision was made: by the drafter, by code from an answer, by a person in n8n (read back by Done, or the start of Build it in the n8n), or refined on practice copies.",
             "enum": [
@@ -9001,6 +9134,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "software": {
             "anyOf": [
@@ -9472,6 +9617,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "trace_id": {
             "anyOf": [
@@ -12227,6 +12384,14 @@
             ],
             "description": "For cant only: the closest Ready capability. Null on a can't means the button is Ask the team. Always null for someone who isn't an Operator."
           },
+          "offered": {
+            "description": "The stable ids of the workflows the reply lists to pick from, in the order it shows them, set only by code when it asks which workflow to change, also when the Planner's model wrote the question and code found each workflow it lists by exact name. The Portal sends them back as previous.offered, so the second one means the second one shown.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Offered",
+            "type": "array"
+          },
           "parts": {
             "description": "Every clause of what the person typed, in order, with what happened to it (spec 6.5). None is dropped. Empty for a chip they tapped, for an answer inside another answer, and when no model read the request.",
             "items": {
@@ -12234,6 +12399,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "software": {
             "anyOf": [
@@ -12275,6 +12452,7 @@
           "offer",
           "looked_at",
           "about",
+          "offered",
           "software"
         ],
         "title": "FreeReply",
@@ -12796,6 +12974,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "trace_id": {
             "anyOf": [
@@ -14506,6 +14696,18 @@
             "title": "Parts",
             "type": "array"
           },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
+          },
           "said": {
             "title": "Said",
             "type": "string"
@@ -14548,6 +14750,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "trace_id": {
             "anyOf": [
@@ -14715,6 +14929,28 @@
           "questions"
         ],
         "title": "NewAgent",
+        "type": "object"
+      },
+      "NewerRevisionOut": {
+        "additionalProperties": false,
+        "description": "409 for a revision that is no longer the newest: nothing was changed.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The newest revision now. Read the drafted workflow to show it before the person asks again.",
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "detail",
+          "revision"
+        ],
+        "title": "NewerRevisionOut",
         "type": "object"
       },
       "NoProjectChecked": {
@@ -14940,7 +15176,20 @@
             "title": "Parts",
             "type": "array"
           },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
+          },
           "starters": {
+            "description": "Pages to start from while the AI model itself is the trouble. Empty for too_slow and trouble: the way on is the same words again, and the platform has no reading of the task to match a starter to.",
             "items": {
               "$ref": "#/components/schemas/StarterView"
             },
@@ -15043,6 +15292,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "trace_id": {
             "anyOf": [
@@ -15280,6 +15541,14 @@
             "title": "Cant",
             "type": "array"
           },
+          "constraints": {
+            "description": "The constraints the person stated for the task, in their own words, kept on the card and never crossed, as Never post to Teams (ADR 0083, decision 6). A note says what on the card needs what one rules out, as the Teams notice of an Ask an Approver step, so the person decides. Left out when there are none, as always unless PLANNER_TASK_STATE is on.",
+            "items": {
+              "$ref": "#/components/schemas/Constraint"
+            },
+            "title": "Constraints",
+            "type": "array"
+          },
           "draft_words": {
             "anyOf": [
               {
@@ -15289,7 +15558,7 @@
                 "type": "null"
               }
             ],
-            "description": "The request's words, unchanged, when the Workflow drafter may build it with any n8n block: for an Operator, on a card from our blocks, or on a can't when a part it can't do is not one the platform refuses (ADR 0051, ADR 0053). The card shows Build it with any n8n block, which sends these words. Null otherwise, and on an answer inside another answer.",
+            "description": "The request's words, unchanged, or the whole request the runtime composed for a follow-up (request), when the Workflow drafter may build it with any n8n block: for an Operator, on a card from our blocks, or on a can't when a part it can't do is not one the platform refuses (ADR 0051, ADR 0053). The card shows Build it with any n8n block, which sends these words. Null otherwise, and on an answer inside another answer.",
             "title": "Draft Words"
           },
           "name": {
@@ -15303,6 +15572,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "rows": {
             "items": {
@@ -15573,6 +15854,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "trace_id": {
             "anyOf": [
@@ -16617,6 +16910,7 @@
       },
       "PreviousIn": {
         "additionalProperties": false,
+        "description": "The turn before, as the Portal sends it. With PLANNER_TASK_STATE on, the platform builds\nthe turn before from the chat's task state it keeps instead, and reads only trace_id here\n(ADR 0083).",
         "properties": {
           "answer": {
             "anyOf": [
@@ -16644,7 +16938,19 @@
             "description": "The kind of answer it was, such as question or watchlist. It only decides whether a short follow-up applies.",
             "title": "Kind"
           },
+          "offered": {
+            "description": "The offered of its answer: the stable ids of the workflows it listed to pick from, in the order shown. The Planner looks each up among the person's own workflows, so the second one binds to the second one shown, never to a list's new order.",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Offered",
+            "type": "array"
+          },
           "request": {
+            "description": "What the person typed, or the chip's words. When the reply to it carried a request, the whole request the runtime composed, so the next follow-up changes that (ADR 0083).",
             "maxLength": 2000,
             "title": "Request",
             "type": "string"
@@ -17086,6 +17392,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "text": {
             "description": "The Planner's answer to a question about the person's own data, in its own words, from the facts read when the question arrived (ADR 0042).",
@@ -17845,6 +18163,18 @@
             "title": "Reason",
             "type": "string"
           },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
+          },
           "rest": {
             "description": "For own_work, the request without those words, to set up as usual. Empty when nothing can be offered, and for approval_switch.",
             "title": "Rest",
@@ -18132,6 +18462,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "software": {
             "description": "The name as the request wrote it.",
@@ -18585,6 +18927,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "trace_id": {
             "anyOf": [
@@ -20316,6 +20670,14 @@
             "title": "Ask Before Writes",
             "type": "boolean"
           },
+          "constraints": {
+            "description": "The constraints the person stated for the task, in their own words, kept on the card and never crossed, as Never post to Teams (ADR 0083, decision 6). A note says what on the card needs what one rules out, as the Teams notice of an Ask an Approver step, so the person decides. Left out when there are none, as always unless PLANNER_TASK_STATE is on.",
+            "items": {
+              "$ref": "#/components/schemas/Constraint"
+            },
+            "title": "Constraints",
+            "type": "array"
+          },
           "draft_words": {
             "anyOf": [
               {
@@ -20325,7 +20687,7 @@
                 "type": "null"
               }
             ],
-            "description": "The request's words, unchanged, when the Workflow drafter may build it with any n8n block: for an Operator, on a card from our blocks, or on a can't when a part it can't do is not one the platform refuses (ADR 0051, ADR 0053). The card shows Build it with any n8n block, which sends these words. Null otherwise, and on an answer inside another answer.",
+            "description": "The request's words, unchanged, or the whole request the runtime composed for a follow-up (request), when the Workflow drafter may build it with any n8n block: for an Operator, on a card from our blocks, or on a can't when a part it can't do is not one the platform refuses (ADR 0051, ADR 0053). The card shows Build it with any n8n block, which sends these words. Null otherwise, and on an answer inside another answer.",
             "title": "Draft Words"
           },
           "name": {
@@ -20339,6 +20701,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "rows": {
             "items": {
@@ -22247,7 +22621,8 @@
                 "enum": [
                   "posting",
                   "no_channel",
-                  "failed"
+                  "failed",
+                  "not_confirmed"
                 ],
                 "type": "string"
               },
@@ -22255,7 +22630,7 @@
                 "type": "null"
               }
             ],
-            "description": "`posting` while the card is still going out, so the answer is not final. `no_channel` when no Teams channel is set up. `failed` when Teams refused or did not answer. Null when it was posted.",
+            "description": "`posting` while the card is still going out, so the answer is not final. `no_channel` when no Teams channel is set up. `failed` when Teams refused it or could not be reached, so it never went. `not_confirmed` when it was sent and Teams gave no answer in time, so it may have reached the channel: it is never posted again. Null when it was posted.",
             "title": "Not Posted Because"
           },
           "note": {
@@ -24884,6 +25259,18 @@
             "title": "Parts",
             "type": "array"
           },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
+          },
           "software": {
             "anyOf": [
               {
@@ -25197,6 +25584,18 @@
             "title": "Parts",
             "type": "array"
           },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
+          },
           "trace_id": {
             "anyOf": [
               {
@@ -25239,6 +25638,18 @@
             },
             "title": "Parts",
             "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
           },
           "trace_id": {
             "anyOf": [
@@ -28990,7 +29401,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/answers": {
       "post": {
-        "description": "An answer to the drafted workflow's question, or a guessed setting changed: one of the question's choices, or what the person typed (ADR 0051, section 5). Code reads it and lays out the next revision, with no model. A run time, a Jira project, a channel, an address, the Approvers and a write key are never guessed: a typed one counts only when code reads it and finds it in the team's own data. 409, with the words the card shows, when code reads nothing in it, when it is shaped like a key, when the revision named is not the newest, or while it is open in n8n or isn't a draft. The person who answers becomes a party to its deploy.",
+        "description": "An answer to the drafted workflow's question, or a guessed setting changed: one of the question's choices, or what the person typed (ADR 0051, section 5). Code reads it and lays out the next revision, with no model. A run time, a Jira project, a channel, an address, the Approvers and a write key are never guessed: a typed one counts only when code reads it and finds it in the team's own data. 409, with the words the card shows, when code reads nothing in it, when it is shaped like a key, when the revision named is not the newest (with the newest revision's number), or while it is open in n8n or isn't a draft. The person who answers becomes a party to its deploy.",
         "operationId": "answer_drafted_api_v1_drafted_workflows__drafted_id__answers_post",
         "parameters": [
           {
@@ -29054,6 +29465,24 @@
             },
             "description": "No such drafted workflow"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NewerRevisionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Answer Drafted Api V1 Drafted Workflows  Drafted Id  Answers Post"
+                }
+              }
+            },
+            "description": "Refused, with the words the card shows, and nothing changed. When the revision named is not the newest, \u201cA newer revision is below.\u201d with the newest revision's number."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -29094,7 +29523,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/changes": {
       "post": {
-        "description": "A change asked for in the chat. The drafter gets the plan as it stands and these words, and its whole new plan becomes the next revision, drafting now. A setting with the same id and kind keeps its value unless the words change it. A deploy approval still waiting is replaced. Any Operator may ask for a change, and so becomes a party to its deploy. 409 when the revision named is not the newest, it is still drafting, or it is being deployed or is on Workflows. A deploy that ended with nothing live leaves it a draft to change.",
+        "description": "A change asked for in the chat. The drafter gets the plan as it stands and these words, and its whole new plan becomes the next revision, drafting now. A setting with the same id and kind keeps its value unless the words change it. A deploy approval still waiting is replaced. Any Operator may ask for a change, and so becomes a party to its deploy. 409 when the revision named is not the newest, with the newest revision's number, when it is still drafting, or when it is being deployed or is on Workflows. A deploy that ended with nothing live leaves it a draft to change. The same Idempotency-Key from the same person on this drafted workflow answers it as it is now, with the revision that key made, and makes no other.",
         "operationId": "change_drafted_api_v1_drafted_workflows__drafted_id__changes_post",
         "parameters": [
           {
@@ -29104,6 +29533,24 @@
             "schema": {
               "title": "Drafted Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -29158,6 +29605,24 @@
             },
             "description": "No such drafted workflow"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NewerRevisionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Change Drafted Api V1 Drafted Workflows  Drafted Id  Changes Post"
+                }
+              }
+            },
+            "description": "Refused, with the words the card shows, and nothing changed. When the revision named is not the newest, \u201cA newer revision is below.\u201d with the newest revision's number."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -29198,7 +29663,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/deploy": {
       "post": {
-        "description": "Deploy to live (ADR 0061): moves the newest revision into the platform's n8n, runs the real check, which writes nothing, and turns it on once the test passes. While approval is on, it first waits for any Approver who is not a party: the person who described it, everyone who changed it or answered its questions, and the person who pressed. The request goes to the Teams channel with a link to the approval page. With the switch off, it goes at once, and a request still waiting is withdrawn. Pressing again while a deploy is on its way answers that deploy, and tries again a step n8n didn't take. From the workflow's page, it names the digest of the version the page drew, and goes only with that version. 409, with the words the card shows, while any setting is still needed or the check found a flag.",
+        "description": "Deploy to live (ADR 0061): moves the newest revision into the platform's n8n, runs the real check, which writes nothing, and turns it on once the test passes. While approval is on, it first waits for any Approver who is not a party: the person who described it, everyone who changed it or answered its questions, and the person who pressed. The request goes to the Teams channel with a link to the approval page. With the switch off, it goes at once, and a request still waiting is withdrawn. Pressing again while a deploy is on its way answers that deploy, and tries again a step n8n didn't take. From the workflow's page, it names the digest of the version the page drew, and goes only with that version. 409, with the words the card shows, while any setting is still needed or the check found a flag, and with the newest revision's number when the revision named is not the newest.",
         "operationId": "deploy_drafted_api_v1_drafted_workflows__drafted_id__deploy_post",
         "parameters": [
           {
@@ -29261,6 +29726,24 @@
               }
             },
             "description": "No such drafted workflow"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NewerRevisionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Deploy Drafted Api V1 Drafted Workflows  Drafted Id  Deploy Post"
+                }
+              }
+            },
+            "description": "Refused, with the words the card shows, and nothing changed. When the revision named is not the newest, \u201cA newer revision is below.\u201d with the newest revision's number."
           },
           "422": {
             "content": {
@@ -29459,6 +29942,24 @@
               }
             },
             "description": "No such drafted workflow"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NewerRevisionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Edit Drafted In N8N Api V1 Drafted Workflows  Drafted Id  N8N Post"
+                }
+              }
+            },
+            "description": "Refused, with the words the card shows, and nothing changed. When the revision named is not the newest, \u201cA newer revision is below.\u201d with the newest revision's number."
           },
           "422": {
             "content": {
@@ -29752,6 +30253,24 @@
             },
             "description": "No such drafted workflow"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NewerRevisionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Refine Drafted Api V1 Drafted Workflows  Drafted Id  Refinements Post"
+                }
+              }
+            },
+            "description": "Refused, with the words the card shows, and nothing changed. When the revision named is not the newest, \u201cA newer revision is below.\u201d with the newest revision's number."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -29855,6 +30374,24 @@
               }
             },
             "description": "No such drafted workflow"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NewerRevisionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Simulate Drafted Again Api V1 Drafted Workflows  Drafted Id  Simulation Post"
+                }
+              }
+            },
+            "description": "Refused, with the words the card shows, and nothing changed. When the revision named is not the newest, \u201cA newer revision is below.\u201d with the newest revision's number."
           },
           "422": {
             "content": {
@@ -32435,8 +32972,28 @@
     },
     "/api/v1/planner/answer": {
       "post": {
-        "description": "The Planner's one answer to what a person types or taps on Home. A typed request is read by the AI model and answered as a set-up card, a part, a can't, a watchlist row, a question about software, a refusal, or one of the question kinds the Portal fills from its own routes. An intent chip never asks the model. Without a model, or after 35 seconds, or when the answer cannot be used, it answers `offline` with the starter workflows. Someone who isn't an Operator asks questions only (ADR 0043): they get the question kinds, `decided` for their own decisions and `decide` for an approve or decline, which goes to the request. Anything else answers `operators`, and a change beside a question is a part marked `operators`. Nothing is saved or written. One person may send typed words 20 times a minute; past that it answers 429 in plain words.",
+        "description": "The Planner's one answer to what a person types or taps on Home. A typed request is read by the AI model and answered as a set-up card, a part, a can't, a watchlist row, a question about software, a refusal, or one of the question kinds the Portal fills from its own routes. An intent chip never asks the model. Without a model, or after 35 seconds, or when the answer cannot be used, it answers `offline`, with the starter workflows only while the AI model itself is the trouble. Someone who isn't an Operator asks questions only (ADR 0043): they get the question kinds, `decided` for their own decisions and `decide` for an approve or decline, which goes to the request. Anything else answers `operators`, and a change beside a question is a part marked `operators`. One person may send typed words 20 times a minute; past that it answers 429 in plain words. A typed request that starts a drafted workflow is bound to its Idempotency-Key: the same key from the same person answers the drafted workflow it started, however late it comes, so a retry after a lost answer never makes a second one.",
         "operationId": "answer_api_v1_planner_answer_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
+            }
+          }
+        ],
         "requestBody": {
           "content": {
             "application/json": {

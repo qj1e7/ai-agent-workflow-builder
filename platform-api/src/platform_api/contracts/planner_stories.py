@@ -642,6 +642,7 @@ def planner_fixtures(root: Path) -> dict[str, WireModel]:
         ),
         "planner/answer.offline.json": offline("no_model"),
         "planner/answer.offline.too_slow.json": offline("too_slow"),
+        "planner/answer.offline.trouble.json": offline("trouble"),
         "planner/answer.offline.model_failing.json": model_failing(
             FAILING_MODEL, operator=True, admin=True
         ),

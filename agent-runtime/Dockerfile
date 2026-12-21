@@ -15,6 +15,8 @@ RUN uv sync --locked --no-install-project
 COPY src ./src
 COPY evals ./evals
 COPY tests ./tests
+# The tests run the measuring script that scripts/planner-latency.sh pipes into the runtime.
+COPY scripts ./scripts
 RUN uv sync --locked
 USER nobody
 CMD ["pytest", "-p", "no:cacheprovider"]

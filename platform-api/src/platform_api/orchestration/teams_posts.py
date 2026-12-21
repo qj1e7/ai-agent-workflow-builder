@@ -154,6 +154,9 @@ class TeamsRequests:
                 posting.url, webhook_message(request_card(notice))
             )
         except FlowDidNotAnswer as error:
+            if not error.before_send:
+                log.warning("A team request card may not have been posted (%s)", error)
+                return "not_confirmed"
             log.warning("A team request card was not posted (%s)", error)
             return "failed"
         if not 200 <= answer < 300:

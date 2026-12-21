@@ -1824,7 +1824,7 @@ test.describe('bob asks the Planner questions only', () => {
   })
 
   test('ROLE-panel and KEYS-ROLE: by keyboard bob asks, opens the request from the answer in the side panel, approves there, and his card follows', async ({ browser, backend }, info) => {
-    const { runId } = await backend.waitingRun('alice')
+    const { approvalId } = await backend.waitingRun('alice')
     const context = await devContext(browser, 'bob', { reducedMotion: true })
     const page = await context.newPage()
     await page.setViewportSize({ width: 1280, height: 900 })
@@ -1835,7 +1835,7 @@ test.describe('bob asks the Planner questions only', () => {
     await page.keyboard.type('What is waiting for my yes?')
     await page.keyboard.press('Enter')
     await expect(newest(page)).toHaveAttribute('data-answer', 'true')
-    const opener = newest(page).locator(`[data-opens="approval:${runId}"]`)
+    const opener = newest(page).locator(`[data-opens="approval:${approvalId}"]`)
     // With one request the sketch shows it beside the chat at once, and the card hides its button. Closed, the card offers it again.
     await expect(opener.or(panel(page)).first()).toBeVisible({ timeout: 20_000 })
     if (await panel(page).isVisible()) await panel(page).getByRole('button', { name: 'Close' }).click()
@@ -1850,7 +1850,7 @@ test.describe('bob asks the Planner questions only', () => {
     await expect(panel(page), 'the panel keeps the request, with its record').toContainText(/Approved by Bob (at|on \w+ \d{1,2} \w{3} at) \d{1,2}:\d{2}\. MOCK-\d+ created\./, { timeout: 30_000 })
     await panel(page).getByRole('button', { name: 'Close' }).click()
     if (cards) {
-      const card = newest(page).locator('section', { has: page.locator(`[data-opens="approval:${runId}"]`) })
+      const card = newest(page).locator('section', { has: page.locator(`[data-opens="approval:${approvalId}"]`) })
       await expect(card, 'his card stays and says what happened').toContainText(/Approved\. MOCK-\d+ created\./, { timeout: 20_000 })
       // Other requests left waiting by earlier tests keep their own Review and decide, so only his card is checked.
       await expect(card.getByRole('button', { name: 'Review and decide' }), 'and no longer asks him to decide').toHaveCount(0)

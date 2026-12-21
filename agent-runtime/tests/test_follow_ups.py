@@ -23,10 +23,12 @@ from agent_runtime.contract import (
     ReplyEnvelope,
     WatchlistAnswer,
     WhichSoftwareAnswer,
+    WhyStoppedAnswer,
+    WorkflowFact,
 )
 from agent_runtime.contracts import answer_request
 from agent_runtime.fixed_replies import didnt_follow
-from agent_runtime.follow_ups import follow_up_of
+from agent_runtime.follow_ups import follow_up_of, stays_with_the_stopped_run
 from agent_runtime.questions import QuestionReply
 from agent_runtime.reply_verifier import Verdict
 from agent_runtime.watch_words import watches_it, watches_them
@@ -743,3 +745,83 @@ def _read_once(task: str, named: AnswerRequest) -> float:
     carried(task, LONG_READING)
     watch_of_it(None, named)
     return time.perf_counter() - begun
+
+
+# C17: "Help me fix that." right after the stopped run was shown.
+
+AFTER_THE_STOPPED_RUN = PreviousTurn(request="Why did it stop?", kind="why_stopped")
+TWO_STOPPED = PlannerFacts(
+    workflows=[
+        WorkflowFact(name="Weekly bug list", state="on", last_run="Stopped", last_run_at=None),
+        WorkflowFact(name="Release check", state="on", last_run="Stopped", last_run_at=None),
+    ]
+)
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Help me fix that.",
+        "help me fix it",
+        "How do I fix it?",
+        "Can you fix that?",
+        "OK, can you sort that out?",
+        "Fix it please",
+        "How can we solve the problem?",
+    ],
+)
+def test_a_message_that_only_asks_to_fix_it_stays_with_the_stopped_run(task: str):
+    """It names nothing of its own, so it is the stopped run again, with no model call, every
+    part ticked and no task asked for: the run's card offers the ways to fix it."""
+    chat = ScriptedChat()
+    result = answer_task(request(task, AFTER_THE_STOPPED_RUN), lambda timeout: chat)
+
+    assert isinstance(result, Answered)
+    assert result.answer == WhyStoppedAnswer(workflow_words=None)
+    assert result.parts and all(p.mark == "will_do" for p in result.parts)
+    assert result.asks_for_a_task is False
+    assert chat.calls == []
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Help me fix that and add a Teams post.",
+        "Fix the Jira ticket summary",
+        "Help me set up a new workflow",
+        "Why did it stop?",
+        "Fix it by Friday",
+    ],
+)
+def test_anything_more_than_fix_it_is_read_as_before(task: str):
+    assert stays_with_the_stopped_run(request(task, AFTER_THE_STOPPED_RUN)) is None
+
+
+@pytest.mark.parametrize(
+    "previous",
+    [None, AFTER_A_QUESTION, PreviousTurn(request="Why did it stop?", kind="reply")],
+)
+def test_fix_it_follows_only_the_stopped_run(previous: PreviousTurn | None):
+    """With no stopped run shown just before, "Help me fix that." keeps the normal path."""
+    assert stays_with_the_stopped_run(request("Help me fix that.", previous)) is None
+
+
+def test_the_run_is_the_one_the_turn_before_named_by_a_workflow_the_platform_sent():
+    """A workflow's name, as the platform sent it, picks the run. Words the platform did not send
+    never become the answer's."""
+    named = PreviousTurn(request="Why did the weekly bug list stop?", kind="why_stopped")
+    unknown = PreviousTurn(request="Why did the nightly sync stop?", kind="why_stopped")
+
+    assert stays_with_the_stopped_run(
+        request("Help me fix that.", named, TWO_STOPPED)
+    ) == WhyStoppedAnswer(workflow_words="Weekly bug list")
+    assert stays_with_the_stopped_run(
+        request("Help me fix that.", unknown, TWO_STOPPED)
+    ) == WhyStoppedAnswer(workflow_words=None)
+
+
+def test_a_hostile_fix_request_at_the_limit_is_read_in_linear_time():
+    task = at_limit("help me ", " x")
+    begun = time.perf_counter()
+    assert stays_with_the_stopped_run(request(task, AFTER_THE_STOPPED_RUN)) is None
+    assert time.perf_counter() - begun < 0.1

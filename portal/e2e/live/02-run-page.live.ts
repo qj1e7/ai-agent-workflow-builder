@@ -507,7 +507,7 @@ for (const phone of [false, true]) {
     expect(made, 'one request for this run').toHaveLength(1)
     expect(made[0]?.kind).toBe('support')
     expect(made[0]?.note).toContain('Note from Alice: Seen on the Friday check.')
-    const delivery = made[0]?.posted_to_teams ? 'also posted in the team’s Teams channel' : /No Teams channel is set up|Teams did not take it|still going/
+    const delivery = made[0]?.posted_to_teams ? 'also posted in the team’s Teams channel' : /No Teams channel is set up|Teams did not take it|Teams did not answer in time|still going/
     await expect(sent).toContainText(delivery)
     const link = sent.getByRole('link', { name: 'Open it under Following up' })
     await expect(link).toHaveAttribute('href', `/workflows?request=${made[0]?.request_id}`)
@@ -811,7 +811,7 @@ for (const width of WIDTHS) {
 }
 
 test('KEYS-APPR: Ask, the decline reasons and Decline with the keyboard only, each with a visible focus', async ({ browser, backend }) => {
-  const { runId, approvalId } = await backend.waitingRun('alice')
+  const { approvalId } = await backend.waitingRun('alice')
   const { context, page } = await opened(browser, 'bob', 1280)
   await page.goto('/')
   await expect(heading(page)).toBeVisible()
@@ -824,7 +824,7 @@ test('KEYS-APPR: Ask, the decline reasons and Decline with the keyboard only, ea
   await tabTo(page, review, 40)
   expect(await ringShows(page), 'the request’s row on Home has a visible focus').toBe(true)
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`))
+  await expect(page).toHaveURL(new RegExp(`/approvals/${approvalId}$`))
   await expect(state(page)).toHaveText('Waiting for approval')
   await tabTo(page, page.getByRole('button', { name: 'Ask Alice', exact: true }))
   expect(await ringShows(page), 'Ask has a visible focus').toBe(true)
@@ -999,7 +999,7 @@ test.describe('what a run didn’t check', () => {
         await box(page).fill('What needs me?')
         await box(page).press('Enter')
         await expect(newest(page)).toHaveAttribute('data-answer', 'true')
-        await newest(page).locator(`[data-opens="approval:${run.runId}"]`).click()
+        await newest(page).locator(`[data-opens="approval:${run.approvalId}"]`).click()
         const panel = sidePanel(page)
         await expect(panel, 'what the run wants to do, then the whole ticket one click away').toContainText(/What will be written[\s\S]*Where[\s\S]*Summary[\s\S]*approve 1 change/)
         await expect(unchecked(panel), 'nothing was left unchecked, so the card has no row for it').toHaveCount(0)
@@ -1013,7 +1013,7 @@ test.describe('what a run didn’t check', () => {
   })
 
   test('KEYS-C: bob reviews a check with something not checked and approves it with the keyboard only', async ({ browser, backend }, info) => {
-    const { runId, approvalId } = await backend.waitingRunWithUnread('alice')
+    const { approvalId } = await backend.waitingRunWithUnread('alice')
     const { context, page } = await opened(browser, 'bob', 1280)
     await page.goto('/')
     await expect(heading(page)).toBeVisible()
@@ -1024,7 +1024,7 @@ test.describe('what a run didn’t check', () => {
     await tabTo(page, page.locator(`li[data-home-item="approval:${approvalId}"]`).getByRole('link'))
     expect(await ringShows(page), 'the request’s row on Home has a visible focus').toBe(true)
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`))
+    await expect(page).toHaveURL(new RegExp(`/approvals/${approvalId}$`))
     await tabTo(page, page.getByRole('button', APPROVE), 30)
     expect(await ringShows(page), 'Approve has a visible focus').toBe(true)
     await shot(page, info, 'r14-keys-c-approve-focused-1280')

@@ -7,8 +7,10 @@ person's workflows as an edit matches them (`name_runs`), else they are the word
 "explain" with the filler around them taken off. "explain why it stopped" and "explain what
 happened" stay the why-stopped answer. "what does my workflow do?" asks for the same thing, and
 is read only when the words between "what does" and "do" are my, our, this, that or the workflow,
-or a workflow's whole name, and the person has a workflow. Explaining changes nothing, so both
-roles may ask.
+or a workflow's whole name, and the person has a workflow. "Show me what would happen. Don't run
+it." asks for the same thing, a preview that runs nothing (C07): each sentence asks what it would
+do or says not to run it, by an allow-list, and the person has a workflow (`_preview`).
+Explaining changes nothing, so both roles may ask.
 
 The answer is the sentence the workflow's page shows, which the Portal builds, so a request only
 to explain one of the person's workflows is read before any model call
@@ -59,6 +61,30 @@ WHAT_IT_DOES: Final = re.compile(
 ONE_OF_THEIRS: Final = re.compile(r"(?:my|our|this|that|the)\s+workflow", re.IGNORECASE)
 """The words that point at one of the person's workflows, never "a workflow" or "workflows"."""
 LEADING: Final = re.compile(r"^(?:my|our|this|that|the)\s+", re.IGNORECASE)
+IT: Final = r"(?:it|this|that|(?:the|my|our)\s+workflow)"
+PREVIEW: Final = re.compile(
+    r"^(?:(?:ok|okay|so|first|just|please|can|could|would|will|you|u)\s+)*(?:"
+    r"(?:show|tell|walk)\s+(?:me|us)\s+(?:through\s+)?what\s+(?:" + IT + r"\s+)?"
+    r"(?:would|will)\s+(?:happen|do)"
+    r"|what\s+would\s+(?:happen|" + IT + r"\s+do)"
+    r"|(?:(?:show|give)\s+(?:me|us)\s+)?an?\s+(?:dry\s+run|preview)(?:\s+of\s+" + IT + r")?"
+    r"|preview\s+" + IT + r")"
+    r"(?:\s+if\s+(?:it|this|that)\s+ran)?(?:\s+(?:first|please|now))*$",
+    re.IGNORECASE,
+)
+"""A sentence that asks what a workflow would do, as "Show me what would happen" or "What would it
+do if it ran?", naming no workflow but the one in focus."""
+DONT_RUN: Final = re.compile(
+    r"^(?:(?:but|and|just|please|so)\s+)*(?:"
+    r"(?:don['’]?t|do\s+not|never)\s+(?:actually\s+|really\s+)?(?:run|start|trigger)"
+    r"(?:\s+(?:" + IT + r"|anything))?"
+    r"|without\s+(?:actually\s+|really\s+)?(?:running|starting|triggering)"
+    r"(?:\s+(?:" + IT + r"|anything))?)"
+    r"(?:\s+(?:yet|now|please|for\s+real))*$",
+    re.IGNORECASE,
+)
+"""A sentence that only says not to run it, as "Don't run it" or "without running it"."""
+SENTENCES: Final = re.compile(r"[.;:!?,]+|\s+(?:but|and)\s+", re.IGNORECASE)
 
 
 @dataclass(frozen=True)
@@ -97,7 +123,7 @@ def _names_an_approval_or_a_person(text: str) -> bool:
 def _read(text: str, facts: PlannerFacts | None) -> _Read | None:
     lead = LEAD.match(text)
     if lead is None:
-        explained = _what_it_does(text, facts)
+        explained = _what_it_does(text, facts) or _preview(text, facts)
         return None if explained is None else _Read(explained, whole=True)
     start, end = trim(text, lead.end(), len(text))
     found = _named(text, (start, end), facts)
@@ -136,6 +162,23 @@ def _what_it_does(text: str, facts: PlannerFacts | None) -> ExplainAnswer | None
         if _plain(name) in stored:
             return ExplainAnswer(workflow_words=stored[_plain(name)])
     return None
+
+
+def _preview(text: str, facts: PlannerFacts | None) -> ExplainAnswer | None:
+    """A request to see what the workflow in focus would do without running it, as "Show me what
+    would happen. Don't run it.": the explanation is that preview, and it runs, sends and changes
+    nothing (C07). Every sentence either asks what it would do (`PREVIEW`) or only says not to run
+    it (`DONT_RUN`), and one asks. Anything beside them, and anyone with no workflow, keeps the
+    lanes it had."""
+    if facts is None or facts.workflows_in_all() == 0:
+        return None
+    said = [" ".join(s.split()) for s in SENTENCES.split(text)]
+    said = [s for s in said if s]
+    if not any(PREVIEW.match(s) for s in said):
+        return None
+    if not all(PREVIEW.match(s) or DONT_RUN.match(s) for s in said):
+        return None
+    return ExplainAnswer(workflow_words=None)
 
 
 def _plain(name: str) -> str:

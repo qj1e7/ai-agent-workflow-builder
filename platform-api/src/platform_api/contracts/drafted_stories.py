@@ -46,12 +46,14 @@ from platform_api.builder.drafted_views import (
     DraftedItemView,
     DraftedListView,
     DraftedSandboxView,
+    NewerRevisionOut,
     PlaceChoicesOut,
 )
 from platform_api.builder.drafted_workflows import (
     COULDNT_DRAFT,
     DISCARDED,
     IN_N8N_NOW,
+    NEWER_BELOW,
     READ_BACK,
     STILL_DRAFTING,
     WHY_NOT,
@@ -749,6 +751,8 @@ def drafted_fixtures() -> dict[str, WireModel]:
             }
         ),
         "builder/drafted.ready.json": ready,
+        # A request with a part the Planner crossed before the drafter read it (C09).
+        "builder/drafted.left-out.json": ready.model_copy(update={"left_out": ["send a fax"]}),
         "builder/drafted.sandbox-built.json": ready,
         "builder/drafted.sandbox-open.json": ready.model_copy(
             update={
@@ -918,6 +922,9 @@ def drafted_fixtures() -> dict[str, WireModel]:
                 "not_changed": not_changed_words(COULDNT_DRAFT),
             }
         ),
+        # A change asked of revision 2 after someone else's change made revision 3: nothing was
+        # changed, and the answer names revision 3 for the chat to show first.
+        "builder/drafted.newer-revision.json": NewerRevisionOut(detail=NEWER_BELOW, revision=3),
         "builder/drafted.waiting.json": waiting,
         "builder/drafted.discarded.json": waiting.model_copy(
             update={

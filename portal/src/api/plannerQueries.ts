@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { ApiError, unwrap } from './client'
+import { ApiError, unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
-import type { CheckPartIn, DraftIn, PlanOut, PlannerAnswerIn } from './types'
-import { useRereadWorkflow } from './workflowQueries'
+import type { CheckPartIn, DraftIn, PlanOut, PlannerAnswerIn, PlannerReply } from './types'
+import { rereadWorkflow } from './workflowQueries'
 
 export const CAPABILITIES_STALE_MS = 60_000
 
@@ -20,17 +20,31 @@ export function useCapabilities({ enabled = true }: { enabled?: boolean } = {}) 
   })
 }
 
+/** A turn for the Planner, with its Idempotency-Key, which binds a drafted workflow the turn starts to it. */
+export interface PlannerTurn {
+  readonly body: PlannerAnswerIn
+  readonly key: string
+  /** The cache scope of the person who sent it, taken when it was sent, so an answer that lands after a switch is kept for them (C15). */
+  readonly scope?: string
+}
+
 /** A mutation, not a query: an answer is not cached, and asking again with the same words is a new question. */
+export function plannerAnswerOptions(client: ApiClient, queryClient: QueryClient, user: string) {
+  return {
+    mutationFn: async ({ body, key }: PlannerTurn) => unwrap(await client.POST('/api/v1/planner/answer', { params: { header: { 'Idempotency-Key': key } }, body })),
+    // A pause or a resume answer is the one answer that changed a workflow, so its views are read again, for whoever sent the turn.
+    // The scope comes with the turn rather than from `pressedAs`: an `onMutate` step here made Home show a drafted card twice (spec 27).
+    onSuccess: (reply: PlannerReply, turn: PlannerTurn) => {
+      if ((reply.answer === 'pause' || reply.answer === 'resume') && reply.use_case_id !== null) rereadWorkflow(queryClient, turn.scope ?? user, reply.use_case_id)
+    },
+  }
+}
+
 export function usePlannerAnswer() {
   const client = useApiClient()
-  const reread = useRereadWorkflow()
-  return useMutation({
-    mutationFn: async (body: PlannerAnswerIn) => unwrap(await client.POST('/api/v1/planner/answer', { body })),
-    // A pause or a resume answer is the one answer that changed a workflow, so its views are read again.
-    onSuccess: (reply) => {
-      if ((reply.answer === 'pause' || reply.answer === 'resume') && reply.use_case_id !== null) reread(reply.use_case_id)
-    },
-  })
+  const queryClient = useQueryClient()
+  const user = useCacheScope()
+  return useMutation(plannerAnswerOptions(client, queryClient, user))
 }
 
 /** The Planner’s check of one part the person changed, so a change can’t bring in something the platform can’t do. */

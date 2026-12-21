@@ -543,6 +543,7 @@ locals {
           JIRA_ISSUE_TYPE        = var.jira_issue_type
           WATCHLIST_JIRA_PROJECT = var.watchlist_jira_project
           TEAM_TIME_ZONE         = var.team_time_zone
+          PLANNER_TASK_STATE     = var.planner_task_state
         },
         var.oidc_jwks_url == "" ? {} : { OIDC_JWKS_URL = var.oidc_jwks_url },
         var.teams_channel == "" ? {} : { TEAMS_CHANNEL = var.teams_channel },
@@ -602,6 +603,7 @@ locals {
           CALLBACK_ALLOWED_ORIGINS = local.url["platform-api"]
           PLATFORM_JIRA_URL        = local.url["platform-api"]
           PLANNER_MODE             = var.planner_mode
+          PLANNER_TASK_STATE       = var.planner_task_state
         },
         local.langfuse_env,
         var.langfuse_enabled ? {

@@ -44,6 +44,7 @@ from agent_runtime.abilities import (
     without_the_phrase,
     words,
 )
+from agent_runtime.composed import composed_request
 from agent_runtime.contract import (
     SOFTWARE_LIMIT,
     AbilitiesAnswer,
@@ -55,6 +56,7 @@ from agent_runtime.contract import (
     CheckPartRequest,
     CheckPartResult,
     CheckWorkflowsAnswer,
+    Constraint,
     DidntFollowAnswer,
     EditAnswer,
     ExplainAnswer,
@@ -98,6 +100,7 @@ from agent_runtime.follow_ups import (
     named_before,
     named_when_asked,
     plain_software,
+    stays_with_the_stopped_run,
     watch_offer_of,
 )
 from agent_runtime.free_reply import dead_end, fallback_of, reply_to
@@ -108,6 +111,8 @@ from agent_runtime.parts import (
     OWN_TIME,
     OWN_WORK_NOTE,
     a_lone_write,
+    all_answered,
+    all_asked,
     asks_how_to_start,
     locate,
     only_about_the_app,
@@ -125,7 +130,12 @@ from agent_runtime.planner import (
     visible_words,
     whole_word_of,
 )
-from agent_runtime.questions import answer_question, is_fallback, question_messages
+from agent_runtime.questions import (
+    answer_question,
+    could_not_answer,
+    is_fallback,
+    question_messages,
+)
 from agent_runtime.reading import (
     BY_HAND,
     FILLED_IN,
@@ -168,6 +178,13 @@ from agent_runtime.reading import (
 )
 from agent_runtime.removals import name_key, removal_of
 from agent_runtime.summary import ChatFor
+from agent_runtime.task_state import (
+    TEAMS_NOTICE,
+    SaidConstraint,
+    constraints_in,
+    task_state_on,
+    title_in,
+)
 from agent_runtime.tools import tools_text
 from agent_runtime.watch_words import (
     A_WATCH_OF_IT,
@@ -177,6 +194,7 @@ from agent_runtime.watch_words import (
     watches_it,
     watches_them,
 )
+from agent_runtime.which_one import which_one, with_offered
 
 __all__ = [
     "SkipRead",
@@ -447,6 +465,11 @@ def _theirs(text: str, said: str | None) -> str | None:
 
 
 def _name_of(said: str | None, request: str) -> str:
+    """The card's name: the title the request gives, with the task state on, else the model's
+    guess, else the request's own words."""
+    title = title_in(request, clauses_of(request)) if task_state_on() else None
+    if title is not None:
+        return plain(title.title, NAME_LIMIT)
     return plain(said, NAME_LIMIT) or plain(request, NAME_LIMIT)
 
 
@@ -1496,8 +1519,46 @@ def _answer_of(
     if refused is not None:
         return refused
     asked = _asked_of_approval(read, text)
-    answer = _decided(read, text, facts, changes_workflows, list(asked.covered))
-    return _without_the_step(answer) if asked.no_step else answer
+    said = _constraints_said(read, text, asked.no_step) if task_state_on() else []
+    covered = [*asked.covered, *(c.span for c in said)]
+    if task_state_on() and (title := title_in(text, clauses_of(text))) is not None:
+        covered.append(title.span)
+    answer = _decided(read, text, facts, changes_workflows, covered)
+    answer = _without_the_step(answer) if asked.no_step else answer
+    return _with_constraints(answer, said) if said else answer
+
+
+def _constraints_said(read: TaskRead, text: str, no_step: bool) -> list[SaidConstraint]:
+    """The constraints the request states, which a card keeps (ADR 0083, decision 6): every rule
+    never to send something somewhere, and a request to ask before the write when the request
+    writes and asks for no approval besides. A request to ask beside words that skip the yes
+    keeps today's answer, which asks about it."""
+    found = constraints_in(text, clauses_of(text))
+    writes = _writes(read, text)
+    return [c for c in found if c.kind == "never" or (writes and not no_step)]
+
+
+def _with_constraints[A: PlannerAnswer](answer: A, said: list[SaidConstraint]) -> A:
+    """Each card in the answer with the constraints the request states. A constraint never to
+    send to Teams beside an Ask an Approver step, whose notice goes to Teams, says so: the
+    Planner drops neither."""
+    match answer:
+        case SetupCardAnswer() | PartAnswer():
+            kept = [_constraint(c, answer.ask_before_writes) for c in said]
+            also = answer.also if isinstance(answer, SetupCardAnswer) else None
+            update: dict[str, object] = {"constraints": kept}
+            if also is not None:
+                update["also"] = _with_constraints(also, said)
+            return answer.model_copy(update=update)
+        case CantAnswer(alternative=SetupCardAnswer() as card):
+            return answer.model_copy(update={"alternative": _with_constraints(card, said)})
+        case _:
+            return answer
+
+
+def _constraint(said: SaidConstraint, asks: bool) -> Constraint:
+    note = TEAMS_NOTICE if said.kind == "never" and said.place == "Teams" and asks else None
+    return Constraint(text=plain(said.said, TEXT_LIMIT), note=note)
 
 
 def _decided(
@@ -1970,9 +2031,21 @@ def answer_task(
     refused = word_rule_refusal(request.task)
     if refused is not None:
         return Answered(answer=refused, parts=parts_of(None, request.task, refused))
-    explained = explained_first(request)
+    explained = explained_first(request) or followed_up_first(request) or which_one_first(request)
     if explained is not None:
         return explained
+    drafted = about_the_open_draft(request, chat_for)
+    if drafted is not None:
+        return drafted
+    composed = composed_request(request) if task_state_on() else None
+    if composed is not None:
+        # The whole request code composed is answered as if typed whole, every check again.
+        whole = request.model_copy(update={"task": composed.request, "previous": None})
+        result = answer_task(whole, chat_for, free_reply, verify_with, read_timeout, sleep)
+        if isinstance(result, Answered):
+            changed = list(composed.changed)
+            return result.model_copy(update={"request": composed.request, "changed": changed})
+        return result
     read = ask_model(
         chat_for,
         ANSWER_SYSTEM,
@@ -1992,6 +2065,9 @@ def answer_task(
         answer = reply_to(request, gap, chat_for, verifier) if free_reply else DidntFollowAnswer()
         if isinstance(answer, FreeReplyAnswer):
             answer = with_software_named(answer, read, request.task)
+            if task_state_on():
+                # A model-written "which one?" carries the ids code finds by exact name (C06).
+                answer = with_offered(answer, request.facts)
         if isinstance(answer, DidntFollowAnswer):
             answer = fallback_of(gap, request)
         parts = parts_of(read, request.task, answer, request.facts)
@@ -2031,6 +2107,42 @@ def explained_first(request: AnswerRequest) -> Answered | None:
     if explained is None:
         return None
     return Answered(answer=explained, parts=parts_of(None, request.task, explained, request.facts))
+
+
+def about_the_open_draft(request: AnswerRequest, chat_for: ChatFor) -> AnswerResult | None:
+    """A question about the drafted workflow open for a change, which code in the Portal told
+    from a change (C04), goes straight to the read-only question lane with that draft in the
+    facts: no reading of a task, no card, no edit, and no task asked for, so nothing is drafted,
+    changed or deployed. Each part is ticked, as the answer is to the whole question. A refusal
+    and an explanation come first, as for any request."""
+    if request.facts is None or request.facts.open_draft is None:
+        return None
+    asked = answer_question(request, chat_for)
+    if isinstance(asked, ModelProblem):
+        return asked
+    answer = asked if asked is not None else could_not_answer()
+    return Answered(answer=answer, parts=all_answered(request.task), asks_for_a_task=False)
+
+
+def followed_up_first(request: AnswerRequest) -> Answered | None:
+    """A follow-up code answers with no model call: "Help me fix that." right after the stopped
+    run was shown stays with that run (`stays_with_the_stopped_run`), every part ticked, and asks
+    for no task, so the platform never drafts from those words."""
+    stopped = stays_with_the_stopped_run(request)
+    if stopped is None:
+        return None
+    return Answered(answer=stopped, parts=all_answered(request.task), asks_for_a_task=False)
+
+
+def which_one_first(request: AnswerRequest) -> Answered | None:
+    """Code's answer, with no model call, to "Change the other one." and "The second one."
+    (`which_one`): the workflows to pick from with their stable ids, or the one workflow a pick
+    binds to by id, and the question of what to change. Every part is that question, and no task
+    is asked for, so nothing is changed or drafted from those words (C06)."""
+    which = which_one(request)
+    if which is None:
+        return None
+    return Answered(answer=which, parts=all_asked(request.task), asks_for_a_task=False)
 
 
 def _answer(read: TaskRead, request: AnswerRequest, chat_for: ChatFor) -> PlannerAnswer:

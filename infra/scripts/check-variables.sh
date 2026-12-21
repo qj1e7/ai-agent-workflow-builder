@@ -79,6 +79,7 @@ expect accepted - "a Jira browse address and another project" \
 expect accepted - "another team time zone" -var team_time_zone=America/Argentina/Buenos_Aires
 expect accepted - "UTC as the team time zone" -var team_time_zone=UTC
 expect accepted - "the AI-led Planner" -var planner_mode=ai_led
+expect accepted - "the Planner's task state" -var planner_task_state=on
 
 expect refused oidc_issuer "issuer over http" -var oidc_issuer=http://mock-oidc:8080/default
 expect refused oidc_issuer "issuer with no host" -var oidc_issuer=https:///tenant/v2.0
@@ -106,6 +107,7 @@ expect refused teams_channel "Teams channel on two lines" -var "teams_channel=Op
 expect refused team_time_zone "a zone written as words" -var 'team_time_zone=Singapore Time'
 expect refused team_time_zone "a zone written as an offset" -var 'team_time_zone=+08:00'
 expect refused planner_mode "a Planner that doesn't exist" -var planner_mode=free
+expect refused planner_task_state "a task state that is neither on nor off" -var planner_task_state=yes
 expect refused oidc_audience "audience as the api:// URI" -var "oidc_audience=api://$AUDIENCE"
 
 expect refused oidc_client_id "client ID not set" -var oidc_client_id=

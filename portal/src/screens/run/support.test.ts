@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { TeamsPostOut } from '../../api/types'
-import { deliveryWords, failureText, NOTE_LIMIT, NOTE_ROOM, reportNote, teamRequestDestination } from './support'
+import { deliveryWords, failureText, NOTE_LIMIT, NOTE_ROOM, reportNote, TEAM_READS, teamRequestDestination } from './support'
 
 describe('the failure text', () => {
   it('drops the error type and keeps every sentence the platform wrote', () => {
@@ -40,12 +40,18 @@ describe('where the card went', () => {
     expect(deliveryWords({ posted_to_teams: true, not_posted_because: null })).toContain('posted in the team’s Teams channel')
     expect(deliveryWords({ posted_to_teams: false, not_posted_because: 'no_channel' })).toContain('No Teams channel is set up')
     expect(deliveryWords({ posted_to_teams: false, not_posted_because: 'failed' })).toContain('Teams did not take it')
+    expect(deliveryWords({ posted_to_teams: false, not_posted_because: 'not_confirmed' })).toContain('may or may not be in the team’s Teams channel')
+    expect(deliveryWords({ posted_to_teams: false, not_posted_because: 'not_confirmed' })).not.toBe(deliveryWords({ posted_to_teams: false, not_posted_because: 'failed' }))
     expect(deliveryWords({ posted_to_teams: false, not_posted_because: 'posting' })).toContain('still going')
     expect(deliveryWords({ posted_to_teams: false, not_posted_because: 'no_channel' })).not.toMatch(/was (also )?posted/)
   })
 })
 
 describe('where a team request goes, said before it is saved', () => {
+  it('says who reads it, by role and the list they find it in (C18)', () => {
+    expect(TEAM_READS).toBe('Every Operator and Approver sees this under Team requests on Workflows, and decides.')
+  })
+
   const row = (kind: TeamsPostOut['kind'], state: TeamsPostOut['state'], channel: string | null, falls_back = false): TeamsPostOut =>
     ({ kind, state, channel, falls_back, from_settings: true, flow: null, email_to: [], connected_by: null, connected_at: null, renewed_by: null, renewed_at: null })
 

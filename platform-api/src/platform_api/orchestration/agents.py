@@ -564,9 +564,13 @@ watchlist section. Past it the facts count the names left out, and the Planner s
 some."""
 
 type WorkflowName = Annotated[str, StringConstraints(max_length=80)]
+type WorkflowId = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+OFFERED_LIMIT: Final = 4
 
 
 class WorkflowFact(WireModel):
+    # The workflow's stable id, which the runtime binds a pick such as the second one to (C06).
+    id: WorkflowId | None = Field(default=None, exclude_if=lambda id: id is None)
     name: WorkflowName
     state: Literal["draft", "on", "paused", "turned_off"]
     last_run: str | None = Field(max_length=40)
@@ -597,6 +601,17 @@ class WatchlistScheduleFact(WireModel):
     at: str = Field(pattern=AT_PATTERN)
 
 
+class DraftFact(WireModel):
+    """The drafted workflow open for a change, sent only with a question about it (C04)."""
+
+    name: WorkflowName | None
+    state: str = Field(max_length=40)
+    revision: int = Field(ge=1)
+    live: bool
+    what_it_does: str | None = Field(default=None, max_length=600)
+    approval: str = Field(max_length=600)
+
+
 class PlannerFacts(WireModel):
     watchlist: list[WatchedFact] | None = Field(default=None, max_length=100)
     workflows: list[WorkflowFact] | None = Field(default=None, max_length=WORKFLOW_FACTS)
@@ -613,6 +628,7 @@ class PlannerFacts(WireModel):
     watchlist_project: str | None = Field(
         default=None, max_length=40, exclude_if=lambda project: project is None
     )
+    open_draft: DraftFact | None = Field(default=None, exclude_if=lambda draft: draft is None)
 
 
 class PreviousTurn(WireModel):
@@ -620,6 +636,12 @@ class PreviousTurn(WireModel):
     software: str | None = Field(default=None, max_length=80)
     answer: str | None = Field(default=None, max_length=600)
     kind: str | None = Field(default=None, max_length=40)
+    # The stable ids of the workflows the reply before listed to pick from, in the order shown.
+    offered: list[WorkflowId] = Field(
+        default_factory=list[str],
+        max_length=OFFERED_LIMIT,
+        exclude_if=lambda offered: not offered,
+    )
 
 
 class TurnTrace(WireModel):
@@ -660,6 +682,13 @@ class CantRow(WireModel):
     unsupported: bool = False
 
 
+class Constraint(WireModel):
+    """A constraint the person stated for the task, kept on the card (ADR 0083, decision 6)."""
+
+    text: str = Field(max_length=200)
+    note: str | None = Field(default=None, max_length=300)
+
+
 class SetupCardAnswer(WireModel):
     kind: Literal["setup_card"] = "setup_card"
     name: str = Field(min_length=1, max_length=60)
@@ -668,6 +697,12 @@ class SetupCardAnswer(WireModel):
         Annotated[SetupCardAnswer | PartAnswer | CantAnswer, Field(discriminator="kind")] | None
     ) = None
     ask_before_writes: bool = True
+    # Only with the runtime's task state on. Left out when empty, as the runtime sends it.
+    constraints: list[Constraint] = Field(
+        default_factory=list[Constraint],
+        max_length=8,
+        exclude_if=lambda constraints: not constraints,
+    )
 
 
 class PartAnswer(WireModel):
@@ -676,6 +711,11 @@ class PartAnswer(WireModel):
     rows: list[UnderstoodRow] = Field(min_length=4, max_length=8)
     cant: list[CantRow] = Field(min_length=1)
     ask_before_writes: bool = True
+    constraints: list[Constraint] = Field(
+        default_factory=list[Constraint],
+        max_length=8,
+        exclude_if=lambda constraints: not constraints,
+    )
 
 
 type Alternative = Annotated[SetupCardAnswer | WatchlistAnswer, Field(discriminator="kind")]
@@ -775,6 +815,12 @@ class FreeReplyAnswer(WireModel):
         default_factory=list[ReplyAbout],
         max_length=ABOUT_LIMIT,
         exclude_if=lambda about: not about,
+    )
+    # The stable ids of the workflows the reply lists to pick from, in the order it shows them.
+    offered: list[WorkflowId] = Field(
+        default_factory=list[str],
+        max_length=OFFERED_LIMIT,
+        exclude_if=lambda offered: not offered,
     )
     # The one software the request named, which the Portal sends back as previous.software.
     software: str | None = Field(
@@ -917,6 +963,11 @@ class RequestPart(WireModel):
     drafter_does: bool = Field(default=False, exclude_if=lambda does: not does)
 
 
+type TaskField = Literal[
+    "schedule", "by_hand", "title", "project", "destination", "look_for", "constraint"
+]
+
+
 class Answered(WireModel):
     status: Literal["answered"] = "answered"
     answer: PlannerAnswer
@@ -924,6 +975,16 @@ class Answered(WireModel):
     # Whether the runtime's reading found that the words ask for something to be done (ADR 0057).
     # Left out when false, as the runtime sends it.
     asks_for_a_task: bool = Field(default=False, exclude_if=lambda task: not task)
+    # The whole request the runtime composed from the task before and this follow-up (ADR 0083),
+    # which the platform drafts from. Left out when the answer was read from the message alone.
+    request: str | None = Field(
+        default=None, max_length=2000, exclude_if=lambda request: request is None
+    )
+    # With request, the names of the task's fields the follow-up changed, never their values,
+    # which the runtime records in the turn's trace (ADR 0083, decision 9). Left out when empty.
+    changed: list[TaskField] = Field(
+        default_factory=list[TaskField], max_length=7, exclude_if=lambda changed: not changed
+    )
 
 
 type AnswerResult = Annotated[Answered | ModelProblem, Field(discriminator="status")]

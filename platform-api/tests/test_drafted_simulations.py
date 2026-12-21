@@ -774,7 +774,9 @@ async def test_practice_systems_that_didn_t_answer_say_so_and_an_operator_can_tr
         assert (await bench.read(drafted_id, "bob"))["simulation"]["can_try_again"] is False
 
         assert (await bench.again(drafted_id, view["revision"], "bob")).status_code == 403
-        assert (await bench.again(drafted_id, view["revision"] - 1)).status_code == 409
+        older = await bench.again(drafted_id, view["revision"] - 1)
+        newest = {"detail": "A newer revision is below.", "revision": view["revision"]}
+        assert (older.status_code, older.json()) == (409, newest)
         driver.hold = asyncio.Event()
         r = await bench.again(drafted_id, view["revision"])
         assert r.status_code == 200, r.text

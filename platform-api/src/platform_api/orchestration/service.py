@@ -1368,7 +1368,13 @@ class Orchestrator:
         if isinstance(outcome, AlreadyRecorded):
             return Decided(approval_status(request, decisions), outcome.decision, True)
         decision = replace(outcome.decision, answered_in=answered_in)
-        if verdict is Verdict.APPROVE and isinstance(record.state, AwaitingApproval):
+        # Only the request the run waits on can move it. A decision on any other request of the
+        # run is recorded on that request alone, so a page showing one request never carries on
+        # another (Planner plan, step 1).
+        waits_on_it = (
+            isinstance(record.state, AwaitingApproval) and record.state.approval_id == request.id
+        )
+        if verdict is Verdict.APPROVE and waits_on_it:
             unchecked = await self._yes_to_check(uow, record, request.id, checked)
             if unchecked is not None:
                 return unchecked
@@ -1382,7 +1388,7 @@ class Orchestrator:
         status = approval_status(request, all_decisions)
         decider = person_actor(principal)
         decided = _decided(request, decision, decider)
-        if not isinstance(record.state, AwaitingApproval):
+        if not waits_on_it or not isinstance(record.state, AwaitingApproval):
             await self._activity.append(uow, record.run_id, [decided])
             return Decided(status, decision, False)
         if isinstance(status, Approved | Declined):

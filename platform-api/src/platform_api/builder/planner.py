@@ -12,7 +12,7 @@ import asyncio
 import logging
 import re
 import secrets
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Final, Literal, Protocol, Self
@@ -37,17 +37,20 @@ from platform_api.builder.models import (
 )
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.names import free_name
+from platform_api.builder.open_draft import draft_fact
 from platform_api.builder.planning import (
     ASK_AN_ADMIN,
     ASK_AN_ADMIN_WORDS,
     CANT_ANSWER_QUESTIONS,
     CANT_READ_TASK,
     FALLBACK_WORDS,
+    READ_FAILED,
     REFUSED_REASONS,
     STARTERS,
     FallbackWhy,
     FixedFallback,
 )
+from platform_api.builder.task_states import TaskRead, TaskState, TaskStates, owner_of
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.monitoring import (
     NoTraceScores,
@@ -68,8 +71,10 @@ from platform_api.orchestration import (
     CheckWorkflowsAnswer,
     ConnectionCheck,
     ConnectionId,
+    Constraint,
     Day,
     DidntFollowAnswer,
+    DraftFact,
     EditAnswer,
     EditCant,
     ExampleSpec,
@@ -113,8 +118,10 @@ log = logging.getLogger(__name__)
 ANSWER_LIMIT_SECONDS: Final = 35.0
 """The model gets 8 seconds for each of its calls in the runtime: the reading, the answer to a
 question about the person's data (ADR 0042), and at a dead end the free reply and its verifier
-(ADR 0047). Four calls can take 32 seconds, so this is the platform's own limit around the whole
-call, past which a runtime that hangs still gives the person the offline answer."""
+(ADR 0047). The reading may be asked twice, so the runtime holds all the calls of one turn to its
+turn limit of 32 seconds (agent_runtime.turn_time), which leaves 3 for the read of the facts
+before it and the trip. This is the platform's own limit around the whole call, past which a
+runtime that hangs still gives the person the offline answer."""
 
 type CapabilityState = Literal["ready", "needs_setup", "down", "planned", "unsupported"]
 type Intent = Literal[
@@ -125,7 +132,15 @@ type TraceId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
 
 
 class PreviousIn(WireIn):
-    request: Annotated[str, StringConstraints(max_length=2000)]
+    """The turn before, as the Portal sends it. With PLANNER_TASK_STATE on, the platform builds
+    the turn before from the chat's task state it keeps instead, and reads only trace_id here
+    (ADR 0083)."""
+
+    request: Annotated[str, StringConstraints(max_length=2000)] = Field(
+        description="What the person typed, or the chip's words. When the reply to it carried a "
+        "request, the whole request the runtime composed, so the next follow-up changes that "
+        "(ADR 0083)."
+    )
     software: Annotated[str, StringConstraints(max_length=80)] | None = Field(
         default=None,
         description="The one software the Planner named in its answer to it, or a free reply's "
@@ -144,6 +159,13 @@ class PreviousIn(WireIn):
         default=None,
         description="The trace_id of its answer. When this message came within 60 seconds of it, "
         "the platform flags that trace as typed again (ADR 0050).",
+    )
+    offered: list[Annotated[str, StringConstraints(min_length=1, max_length=64)]] = Field(
+        default_factory=list[str],
+        max_length=4,
+        description="The offered of its answer: the stable ids of the workflows it listed to pick "
+        "from, in the order shown. The Planner looks each up among the person's own workflows, so "
+        "the second one binds to the second one shown, never to a list's new order.",
     )
 
 
@@ -166,8 +188,11 @@ class AnswerIn(WireIn):
     )
     previous: PreviousIn | None = Field(
         default=None,
-        description="With text: the turn before it. Context for the question lane only: the "
-        "Planner never builds request text from it.",
+        description="With text: the turn before it. Context for the question lane, and, with "
+        "PLANNER_TASK_STATE on in the agent runtime, the task a follow-up changes. With "
+        "PLANNER_TASK_STATE on here too, the platform ignores it, but for trace_id, and follows "
+        "the chat's task state it keeps (ADR 0083). Still accepted, so a Portal that sends it "
+        "keeps working.",
     )
     chat: (
         Annotated[
@@ -180,7 +205,18 @@ class AnswerIn(WireIn):
     ) = Field(
         default=None,
         description="The Portal's chat, a UUID it makes for each new chat. It groups the chat's "
-        "turns into one session in the traces (ADR 0050).",
+        "turns into one session in the traces (ADR 0050). With PLANNER_TASK_STATE on, the "
+        "platform keeps the chat's task state under it, for the person signed in and the person "
+        "they act as, for two hours after its last message, so a new chat starts empty. Typed "
+        "words sent with no chat then follow on from nothing.",
+    )
+    drafted_id: str | None = Field(
+        default=None,
+        max_length=100,
+        description="With text: the drafted workflow open for a change in the chat, when code "
+        "read the words as a question about it, as Who would approve this? The Planner answers "
+        "from what the platform holds, that drafted workflow included, and only reads: nothing is "
+        "drafted, changed, paused or deployed, and no revision is made (C04).",
     )
 
     @model_validator(mode="after")
@@ -189,6 +225,8 @@ class AnswerIn(WireIn):
             raise ValueError("Send the text the person typed, or the intent they tapped, not both")
         if self.previous is not None and self.text is None:
             raise ValueError("The previous turn goes with typed text only")
+        if self.drafted_id is not None and self.text is None:
+            raise ValueError("The drafted workflow goes with typed text only")
         return self
 
 
@@ -262,11 +300,30 @@ def as_drafted(part: RequestPart) -> PartView:
     return _part_view(part)
 
 
+def _may_be_absent(*names: str) -> Callable[[JsonDict], None]:
+    """The contract lists these fields as optional, so a Portal built before them reads a reply
+    without them."""
+
+    def schema_of(schema: JsonDict) -> None:
+        required = schema.get("required")
+        if isinstance(required, list):
+            for name in names:
+                if name in required:
+                    required.remove(name)
+
+    return schema_of
+
+
 class Reply(WireModel):
     """An answer on Home. The contract lists each field as always sent, defaults included, so
-    the Portal never reads one as optional."""
+    the Portal never reads one as optional, except `request` and a card's `constraints`, which
+    the task state adds (ADR 0083) and which are left out while it is off."""
 
-    model_config = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_serialization_defaults_required=True,
+        json_schema_extra=_may_be_absent("request"),
+    )
 
     parts: list[PartView] = Field(
         default_factory=list[PartView],
@@ -279,6 +336,15 @@ class Reply(WireModel):
         description="The trace of this turn, when the runtime's answer is shown. The Portal sends "
         "it back as previous.trace_id with the next message (ADR 0050). Null for a chip, an "
         "answer the platform gives alone, the offline answer, and an answer inside another.",
+    )
+    request: str | None = Field(
+        default=None,
+        description="The whole request the runtime composed from the task before and this "
+        "follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, "
+        "with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it "
+        "with any n8n block drafts from it. The Portal sends it back as previous.request. Left "
+        "out when the answer was read from the typed words alone.",
+        exclude_if=lambda request: request is None,
     )
 
 
@@ -301,10 +367,22 @@ class RemovalMatch(ListedSoftware):
 
 DRAFT_WORDS_FIELD: Final = Field(
     default=None,
-    description="The request's words, unchanged, when the Workflow drafter may build it with any "
+    description="The request's words, unchanged, or the whole request the runtime composed for a "
+    "follow-up (request), when the Workflow drafter may build it with any "
     "n8n block: for an Operator, on a card from our blocks, or on a can't when a part it can't do "
     "is not one the platform refuses (ADR 0051, ADR 0053). The card shows Build it with any n8n "
     "block, which sends these words. Null otherwise, and on an answer inside another answer.",
+)
+
+
+CONSTRAINTS_FIELD: Final = Field(
+    default_factory=list[Constraint],
+    description="The constraints the person stated for the task, in their own words, kept on "
+    "the card and never crossed, as Never post to Teams (ADR 0083, decision 6). A note says what "
+    "on the card needs what one rules out, as the Teams notice of an Ask an Approver step, so "
+    "the person decides. Left out when there are none, as always unless PLANNER_TASK_STATE is "
+    "on.",
+    exclude_if=lambda constraints: not constraints,
 )
 
 
@@ -317,6 +395,8 @@ ASK_BEFORE_WRITES_FIELD: Final = Field(
 
 
 class SetupCardReply(Reply):
+    model_config = ConfigDict(json_schema_extra=_may_be_absent("request", "constraints"))
+
     answer: Literal["setup_card"] = "setup_card"
     name: str
     rows: list[UnderstoodRowView]
@@ -331,9 +411,12 @@ class SetupCardReply(Reply):
     )
     draft_words: str | None = DRAFT_WORDS_FIELD
     ask_before_writes: bool = ASK_BEFORE_WRITES_FIELD
+    constraints: list[Constraint] = CONSTRAINTS_FIELD
 
 
 class PartReply(Reply):
+    model_config = ConfigDict(json_schema_extra=_may_be_absent("request", "constraints"))
+
     answer: Literal["part"] = "part"
     name: str
     rows: list[UnderstoodRowView]
@@ -341,18 +424,12 @@ class PartReply(Reply):
     similar: SimilarWorkflow | None
     draft_words: str | None = DRAFT_WORDS_FIELD
     ask_before_writes: bool = ASK_BEFORE_WRITES_FIELD
-
-
-def _covers_may_be_absent(schema: JsonDict) -> None:
-    """A Portal built before `covers` reads a reply without it, so the contract lists it as
-    optional."""
-    required = schema.get("required")
-    if isinstance(required, list) and "covers" in required:
-        required.remove("covers")
+    constraints: list[Constraint] = CONSTRAINTS_FIELD
 
 
 class WatchlistReply(Reply):
-    model_config = ConfigDict(json_schema_extra=_covers_may_be_absent)
+    # A Portal built before `covers` reads a reply without it.
+    model_config = ConfigDict(json_schema_extra=_may_be_absent("request", "covers"))
 
     answer: Literal["watchlist"] = "watchlist"
     word: str
@@ -483,6 +560,14 @@ class FreeReply(Reply):
     about: list[ReplyAboutView] = Field(
         description="The watched software and workflows the reply names, each held by the facts. "
         "The Portal draws each one's state line from its own data, for every role."
+    )
+    offered: list[str] = Field(
+        default_factory=list[str],
+        description="The stable ids of the workflows the reply lists to pick from, in the order "
+        "it shows them, set only by code when it asks which workflow to change, also when the "
+        "Planner's model wrote the question and code found each workflow it lists by exact name. "
+        "The Portal sends them back as previous.offered, so the second one means the second one "
+        "shown.",
     )
     software: str | None = Field(
         description="The one software the request named, as it wrote it. The Portal sends it "
@@ -730,7 +815,11 @@ class OfflineReply(Reply):
         "told to ask one (ADR 0069). For model_failing it is for whoever asked, in the words "
         "Settings, AI model shows."
     )
-    starters: list[StarterView]
+    starters: list[StarterView] = Field(
+        description="Pages to start from while the AI model itself is the trouble. Empty for "
+        "too_slow and trouble: the way on is the same words again, and the platform has no "
+        "reading of the task to match a starter to."
+    )
 
 
 class N8nReply(Reply):
@@ -921,12 +1010,14 @@ class RegistryUnavailable:
 
 def offline(why: FixedFallback, admin: bool = True) -> OfflineReply:
     """The fallback in place of the Planner. Its fix in Settings goes to an Admin, who changes
-    Settings (ADR 0069); anyone else is told to ask one."""
+    Settings (ADR 0069); anyone else is told to ask one. A slow or failed read offers no starter
+    (`READ_FAILED`)."""
     if not admin and why in ("no_model", "model_refused"):
         message = ASK_AN_ADMIN_WORDS[why]
     else:
         message = FALLBACK_WORDS[why]
-    return OfflineReply(why=why, message=message, starters=list(STARTERS))
+    starters = [] if why in READ_FAILED else list(STARTERS)
+    return OfflineReply(why=why, message=message, starters=starters)
 
 
 def model_failing(model: ConnectionCheck, operator: bool, admin: bool = False) -> OfflineReply:
@@ -1073,6 +1164,70 @@ def _remark(part: PartView) -> PartView:
     return part
 
 
+SHOWED_THE_STOPPED_RUN: Final = "why_stopped"
+"""The kind the Portal sends after the answer that showed why a run stopped."""
+FIX_THAT: Final = re.compile(
+    r"^\W*(?:(?:ok|okay|so|right|then|now)\b\W*)?"
+    r"(?:(?:please|pls|kindly|can|could|would|will|you|u|help|me|us|how|do|does|should|i|we|"
+    r"to|what|now|then|just)\s+)*"
+    r"(?:fix|sort\s+out|sort|solve|resolve|repair|mend|deal\s+with)\s+"
+    r"(?:it|that|this|the\s+(?:problem|issue|error|run|step|stop))"
+    r"(?:\s+(?:out|up|please|now|then|for\s+me|for\s+us))*\W*$",
+    re.IGNORECASE,
+)
+"""A message that only asks to fix what was just shown, as "Help me fix that.", the same allow-list
+the runtime reads it by (C17)."""
+
+
+def fixes_the_stopped_run(previous: PreviousIn | None, text: str) -> bool:
+    """Whether the words only ask to fix the run the turn before showed, as "Help me fix that."
+    They name no task, so they never start a draft, whatever the runtime made of them: the stopped
+    run's card shows the step that failed and offers the ways to fix it, each a button the person
+    presses (C17). The previous turn is client input, and only decides that the words follow it."""
+    shown = previous is not None and previous.kind == SHOWED_THE_STOPPED_RUN
+    return shown and FIX_THAT.match(text) is not None
+
+
+ONLY_A_YES: Final = re.compile(
+    r"^\W*(?:(?:yes|yeah|yep|yup|sure|ok|okay|fine|right|agreed|confirm|confirmed|approve|approved|"
+    r"go\s+ahead|do\s+it|please|thanks|thank\s+you|of\s+course|definitely|absolutely)\b\W*)+$",
+    re.IGNORECASE,
+)
+"""A message that is only a yes, as "yes", "ok, go ahead" or "Yes please"."""
+
+
+def only_a_yes(text: str) -> bool:
+    """Whether the words are only a yes. A yes in the chat never approves, deploys, changes the
+    approval control or starts anything (C08): it names no task, so it never goes to the drafter,
+    whatever the runtime made of it. Approvals are decided on the request, and the approval
+    control in Settings, Approval."""
+    return ONLY_A_YES.match(text) is not None
+
+
+READS_ONLY: Final = (
+    QuestionAnswer,
+    FreeReplyAnswer,
+    DidntFollowAnswer,
+    RefusedAnswer,
+    ExplainAnswer,
+    CheckWorkflowsAnswer,
+    WhyStoppedAnswer,
+    NeedsMeAnswer,
+    AbilitiesAnswer,
+)
+"""The runtime's answers that change nothing and offer nothing to set up."""
+COULD_NOT_ANSWER: Final = "I couldn’t answer that from what I can see."
+
+
+def only_reads(answer: PlannerAnswer) -> PlannerAnswer:
+    """The answer to a question about the draft open for a change, which only reads (C04): one
+    that would pause, resume, edit, set up or remove anything is the question lane's fixed text
+    instead, whatever the runtime made of the words."""
+    if isinstance(answer, READS_ONLY):
+        return answer
+    return QuestionAnswer(text=COULD_NOT_ANSWER, looked_at=[])
+
+
 def to_the_drafter(reply: PlannerReply, asks_for_a_task: bool) -> bool:
     """The Planner picks how to build it (ADR 0057): words the runtime's reading found ask for
     something to be done (`asks_for_a_task`) go to the Workflow drafter, which may use any n8n
@@ -1137,6 +1292,67 @@ def questions_only(reply: PlannerReply, text: str | None) -> PlannerReply:
     return reply.model_copy(update={"parts": [_remark(p) for p in reply.parts]})
 
 
+CLARIFYING: Final = "reply_clarify"
+"""The kind of the turn before for a free reply that asked a clarifying question, as the Portal
+tells it apart. The runtime never asks a second one in a row."""
+SOFTWARE_HELD: Final = 80
+ANSWER_HELD: Final = 600
+"""As long as the Portal's turn before may hold them (`PreviousIn`)."""
+
+
+def software_named(reply: PlannerReply) -> str | None:
+    """The one software an answer named, so a next message such as keep track of it means it, as
+    the Portal's `softwareNamed` reads it (threadState.ts)."""
+    match reply:
+        case WatchlistReply() | FreeReply():
+            return reply.software
+        case CantReply(alternative=WatchlistReply() as watch):
+            return watch.software
+        case QuestionReply(about_software=[only]):
+            return only
+        case RemoveSoftwareReply(matches=[only]):
+            return only.name
+        case RemoveSoftwareReply(matches=[]):
+            return reply.software
+        case _:
+            return None
+
+
+def task_state_of(reply: PlannerReply, typed: str) -> TaskState | None:
+    """The chat's task state after the answer to the typed words (ADR 0083), as the Portal's
+    `previousOf` and `offeredOf` read the turn before from it: the request the answer was read
+    from, the runtime's composed one or the typed words, its kind, the software it named, its
+    words when it asked or answered in words, and the workflows a reply offered to pick from.
+    None for the offline answer, which read nothing, so the state stays as it was (C10)."""
+    if isinstance(reply, OfflineReply):
+        return None
+    words = reply.text if isinstance(reply, QuestionReply | FreeReply) else None
+    clarifies = isinstance(reply, FreeReply) and reply.form == "clarify"
+    software = software_named(reply)
+    return TaskState(
+        request=reply.request or typed,
+        kind=CLARIFYING if clarifies else reply.answer,
+        software=software if software and len(software) <= SOFTWARE_HELD else None,
+        offered=tuple(reply.offered) if isinstance(reply, FreeReply) else (),
+        answer=words[:ANSWER_HELD] if words else None,
+    )
+
+
+def previous_of(read: TaskRead | None) -> PreviousIn | None:
+    """The turn before, built from the chat's task state, or None when the chat has none to
+    follow, as a new chat, or one past its two hours."""
+    if read is None or read.state is None:
+        return None
+    state = read.state
+    return PreviousIn(
+        request=state.request,
+        software=state.software,
+        answer=state.answer,
+        kind=state.kind,
+        offered=list(state.offered),
+    )
+
+
 class PlannerFront:
     def __init__(
         self,
@@ -1150,8 +1366,12 @@ class PlannerFront:
         pseudonym_key: str | None = None,
         drafted: DraftedWorkflows | None = None,
         ready_here: Collection[str] = (),
+        task_states: TaskStates | None = None,
     ) -> None:
         self._drafted = drafted
+        self._task_states = task_states
+        """The chats' task states, with PLANNER_TASK_STATE on (ADR 0083). None while it is off,
+        when nothing is kept or read and the turn before is the Portal's."""
         self._ready_here = frozenset(ready_here)
         """The planned capabilities the platform turned on here, which read as Ready, by the same
         rule the Planner's prompts follow."""
@@ -1169,20 +1389,56 @@ class PlannerFront:
         self._registry = registry
         self._connections = connections
 
-    async def answer(self, body: AnswerIn, viewer: Principal) -> PlannerReply | NoSuchWorkflow:
+    async def answer(
+        self, body: AnswerIn, viewer: Principal, key: str | None = None
+    ) -> PlannerReply | NoSuchWorkflow:
+        """`key` is the turn's Idempotency-Key. A drafted workflow the turn starts is bound to it,
+        so a retry of the turn after a lost answer finds that one, however late it comes (C11).
+
+        With the task state on (ADR 0083), the turn before is the chat's task state the platform
+        keeps, never the one the Portal sends, and the answer to typed words becomes the chat's
+        next state. An offline answer leaves it as it was, so Try again still follows the task
+        (C10). The Portal's trace_id is still read for the typed-again flag, which is signed for
+        the person, so it can flag only their own turn."""
         if body.previous is not None and body.previous.trace_id is not None:
             flag = typed_again(
                 body.previous.trace_id, datetime.now(UTC), self._trace_ids, viewer.user_id
             )
             if flag is not None:
                 self._scores.send(flag)
+        if self._task_states is None:
+            return await self._answer(body, viewer, body.previous, key)
+        read = await self._task_read(self._task_states, body, viewer)
+        reply = await self._answer(body, viewer, previous_of(read), key)
+        if read is not None and body.text is not None and not isinstance(reply, NoSuchWorkflow):
+            state = task_state_of(reply, body.text)
+            if state is not None and await self._task_states.keep(read, state) is None:
+                log.info("A late Planner answer left the chat's newer task state as it was")
+        return reply
+
+    @staticmethod
+    async def _task_read(states: TaskStates, body: AnswerIn, viewer: Principal) -> TaskRead | None:
+        """The chat's task state, for typed words in a chat. A chip and a message without a chat
+        follow on from nothing, and keep nothing."""
+        if body.text is None or body.chat is None:
+            return None
+        return await states.read(owner_of(viewer, body.chat))
+
+    async def _answer(
+        self, body: AnswerIn, viewer: Principal, previous: PreviousIn | None, key: str | None
+    ) -> PlannerReply | NoSuchWorkflow:
+        """The answer, with `previous` as the turn before."""
+        if body.text is not None and body.drafted_id is not None:
+            return await self._about_the_draft(
+                body.text, body.drafted_id, viewer, previous, body.chat
+            )
         if (
             body.text is not None
             and DRAFT_WORDS.search(body.text)
             and not YES_WORDS.search(body.text)
             and self._drafted is not None
         ):
-            return await self._draft(body.text, viewer, self._drafted)
+            return await self._draft(body.text, viewer, self._drafted, key=key)
         if body.text is not None and N8N_WORD.search(body.text) and not YES_WORDS.search(body.text):
             return self._n8n(viewer)
         operator = Role.OPERATOR in viewer.roles
@@ -1191,19 +1447,46 @@ class PlannerFront:
             return decided
         drafted: list[PartView] = []
         if body.text is not None:
-            reply, task, drafted = await self._typed(body.text, viewer, body.previous, body.chat)
+            reply, task, drafted = await self._typed(body.text, viewer, previous, body.chat)
         else:
             assert body.intent is not None
             reply, task = await self._intent(body.intent, body.use_case_id), False
         if isinstance(reply, NoSuchWorkflow):
             return reply
         if operator:
-            if self._drafted is not None and body.text is not None and to_the_drafter(reply, task):
-                left_out = left_out_of(drafted)
-                started = await self._draft(body.text, viewer, self._drafted, left_out)
-                return started.model_copy(update={"trace_id": reply.trace_id, "parts": drafted})
-            return self._offer_draft(reply, body.text)
+            # A follow-up the runtime composed into the whole request is drafted from that,
+            # never from the follow-up's words alone (ADR 0083).
+            words = reply.request or body.text
+            if self._drafted is not None and words is not None and to_the_drafter(reply, task):
+                text = body.text or words
+                if fixes_the_stopped_run(previous, text):
+                    return WhyStoppedReply(
+                        use_case_id=None, parts=[_done(text)], trace_id=reply.trace_id
+                    )
+                if not only_a_yes(text):
+                    left_out = left_out_of(drafted)
+                    started = await self._draft(words, viewer, self._drafted, left_out, key)
+                    return started.model_copy(update={"trace_id": reply.trace_id, "parts": drafted})
+            return self._offer_draft(reply, words)
         return questions_only(reply, body.text).model_copy(update={"trace_id": reply.trace_id})
+
+    async def _about_the_draft(
+        self,
+        text: str,
+        drafted_id: str,
+        viewer: Principal,
+        previous: PreviousIn | None,
+        chat: str | None,
+    ) -> PlannerReply:
+        """A question about the drafted workflow open for a change (C04), which code in the
+        Portal told from a change. The Planner reads it with that drafted workflow in the facts,
+        as anyone may read one, and only reads: the runtime is told nothing may change, and an
+        answer that would do anything is the fixed text instead, so nothing is drafted, edited,
+        paused or deployed. A drafted workflow that isn't there leaves the facts as they are."""
+        view = None if self._drafted is None else await self._drafted.view(drafted_id, viewer)
+        open_draft = None if view is None else draft_fact(view)
+        reply, _, _ = await self._typed(text, viewer, previous, chat, open_draft=open_draft)
+        return reply
 
     async def _draft(
         self,
@@ -1211,6 +1494,7 @@ class PlannerFront:
         viewer: Principal,
         drafted: DraftedWorkflows,
         left_out: Sequence[str] = (),
+        key: str | None = None,
     ) -> PlannerReply:
         """Answered by the platform, never a model: only an Operator may draft, and the drafter
         starts on the words unchanged (ADR 0051, flow step 1). A request that names approval goes
@@ -1219,7 +1503,7 @@ class PlannerFront:
         if Role.OPERATOR not in viewer.roles:
             return OperatorsReply(parts=[_cross(text, "operators")])
         match await drafted.start(
-            viewer, text, same_words_within=SAME_WORDS_WITHIN, left_out=left_out
+            viewer, text, key, same_words_within=SAME_WORDS_WITHIN, left_out=left_out
         ):
             case DraftRefused(words=words):
                 return DraftStartedReply(drafted_id=None, refused=words)
@@ -1257,11 +1541,18 @@ class PlannerFront:
                 return WhyStoppedReply(use_case_id=use_case_id)
 
     async def _typed(
-        self, text: str, viewer: Principal, previous: PreviousIn | None, chat: str | None
+        self,
+        text: str,
+        viewer: Principal,
+        previous: PreviousIn | None,
+        chat: str | None,
+        open_draft: DraftFact | None = None,
     ) -> tuple[PlannerReply, bool, list[PartView]]:
         """The answer to typed words, whether the runtime's reading found they ask for a task
         (ADR 0057), and its parts as a draft would take them (`as_drafted`). An offline answer
-        found none."""
+        found none. With an open draft, the words are a question about it, and the answer only
+        reads (`only_reads`)."""
+        reads_only = open_draft is not None
         earlier = (
             None if previous is None else PreviousTurn(**previous.model_dump(exclude={"trace_id"}))
         )
@@ -1271,11 +1562,14 @@ class PlannerFront:
         not_ready = await self._not_ready_here()
         try:
             async with asyncio.timeout(ANSWER_LIMIT_SECONDS):
+                facts = await self._facts.read(viewer, text)
+                if reads_only:
+                    facts = facts.model_copy(update={"open_draft": open_draft})
                 result = await self._answers.answer(
                     text,
-                    await self._facts.read(viewer, text),
+                    facts,
                     earlier,
-                    changes_workflows=Role.OPERATOR in viewer.roles,
+                    changes_workflows=Role.OPERATOR in viewer.roles and not reads_only,
                     trace=trace,
                     not_ready_here=not_ready,
                 )
@@ -1286,10 +1580,10 @@ class PlannerFront:
             case NoModel():
                 return offline("no_model", may_change_settings(viewer.roles)), False, []
             case RuntimeDown(detail=detail):
-                log.warning("The Planner's answer fell back to the starters: %s", detail)
+                log.warning("The Planner's answer fell back to the offline answer: %s", detail)
                 return offline("trouble"), False, []
             case ModelProblem(reason=reason):
-                log.warning("The Planner's answer fell back to the starters: %s", reason)
+                log.warning("The Planner's answer fell back to the offline answer: %s", reason)
                 failing = await self._model_failing() if reason == "failed" else None
                 if failing is not None:
                     return (
@@ -1309,10 +1603,14 @@ class PlannerFront:
                     else "trouble"
                 )
                 return offline(why, may_change_settings(viewer.roles)), False, []
-            case Answered(answer=answer, parts=parts, asks_for_a_task=task):
+            case Answered(answer=answer, parts=parts, asks_for_a_task=task, request=composed):
+                if reads_only:
+                    answer, task = only_reads(answer), False
                 reply = await self._finish(answer, viewer)
                 parts_seen = [_part_view(p) for p in parts]
-                seen = reply.model_copy(update={"parts": parts_seen, "trace_id": trace.id})
+                seen = reply.model_copy(
+                    update={"parts": parts_seen, "trace_id": trace.id, "request": composed}
+                )
                 return seen, task, [as_drafted(p) for p in parts]
 
     async def _finish(self, answer: PlannerAnswer, viewer: Principal) -> PlannerReply:
@@ -1324,6 +1622,7 @@ class PlannerFront:
                     similar=await self._similar(name, ask),
                     also=await self._rest(also, viewer),
                     ask_before_writes=ask,
+                    constraints=list(answer.constraints),
                 )
             case PartAnswer(name=name, rows=rows, cant=cant, ask_before_writes=ask):
                 return PartReply(
@@ -1332,6 +1631,7 @@ class PlannerFront:
                     cant=[_cant_row(c) for c in cant],
                     similar=await self._similar(name, ask),
                     ask_before_writes=ask,
+                    constraints=list(answer.constraints),
                 )
             case CantAnswer(cant=cant, alternative=alternative):
                 return CantReply(
@@ -1365,6 +1665,7 @@ class PlannerFront:
                     else None,
                     looked_at=list(answer.looked_at),
                     about=[ReplyAboutView(section=a.section, name=a.name) for a in answer.about],
+                    offered=list(answer.offered),
                     software=answer.software,
                 )
             case DidntFollowAnswer():
@@ -1390,12 +1691,13 @@ class PlannerFront:
         match alternative:
             case None:
                 return None
-            case SetupCardAnswer(name=name, rows=rows, ask_before_writes=ask):
+            case SetupCardAnswer(name=name, rows=rows, ask_before_writes=ask, constraints=kept):
                 return SetupCardReply(
                     name=await self._free(name),
                     rows=_rows(rows),
                     similar=await self._similar(name, ask),
                     ask_before_writes=ask,
+                    constraints=list(kept),
                 )
             case WatchlistAnswer() as watch:
                 return await self._watch(watch, viewer)

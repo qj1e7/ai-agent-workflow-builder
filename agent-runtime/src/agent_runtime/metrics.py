@@ -10,6 +10,7 @@ from typing import Final
 import prometheus_client
 from prometheus_client import (
     CollectorRegistry,
+    Counter,
     GCCollector,
     Histogram,
     PlatformCollector,
@@ -20,6 +21,7 @@ from starlette.datastructures import Headers
 from starlette.responses import JSONResponse, Response
 from starlette.types import ASGIApp, Message, Receive, Scope, Send
 
+from agent_runtime.call_failures import CALL_FAILURES, CallFailure
 from agent_runtime.request_cause import Cause, recording
 
 METRICS_PORT: Final = 9464
@@ -55,6 +57,30 @@ class RequestTimes:
             status=f"{status // 100}xx",
             cause=cause,
         ).observe(own_seconds)
+
+
+class OfflineAnswers:
+    """`wab_planner_offline_answers_total`: the Planner's answers that came back as a model problem
+    because its reading failed, which platform-api shows as the offline answer, by the kind of
+    failure that ended the reading (`call_failures`). platform-api counts the offline answers it
+    shows under the same name, its own limit and a runtime that doesn't answer included, so the
+    two side by side say why. `kind` holds only CALL_FAILURES, so it names no person or task. It
+    is not the request's `cause` (ours or outside), which says whose fault a failed request was."""
+
+    def __init__(self, registry: CollectorRegistry) -> None:
+        self._count = Counter(
+            "wab_planner_offline_answers",
+            "Planner answers that came back as a model problem, by the kind of failure that ended "
+            "the reading.",
+            ("kind",),
+            registry=registry,
+        )
+        # Each kind starts at 0, so the first offline answer of a kind shows as an increase.
+        for kind in CALL_FAILURES:
+            self._count.labels(kind=kind)
+
+    def add(self, kind: CallFailure) -> None:
+        self._count.labels(kind=kind).inc()
 
 
 class CountRequests:

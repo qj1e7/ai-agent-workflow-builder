@@ -18,6 +18,7 @@ from agent_runtime.contract import (
 )
 from agent_runtime.fixed_replies import says_it_didnt_follow
 from agent_runtime.summary import ChatFor
+from agent_runtime.task_state import task_state_on
 
 type JobName = Literal[
     "agent-draft",
@@ -72,6 +73,22 @@ def code_flags(outcome: TurnOutcome) -> list[CodeFlag]:
 
 def answer_kind(result: AnswerResult) -> str:
     return result.answer.kind if isinstance(result, Answered) else result.reason
+
+
+COMPOSED: Final = "composed"
+NOT_COMPOSED: Final = "not_composed"
+
+
+def task_metadata(result: AnswerResult) -> dict[str, str]:
+    """What a turn's trace records of the task state while `PLANNER_TASK_STATE` is on (ADR 0083,
+    decision 9): whether code composed the request the answer was read from, and the names of
+    the fields the follow-up changed. Never a value: those stay in the answer, as before. Nothing
+    with the setting off, and nothing for a model problem, which read no request to the end."""
+    if not task_state_on() or not isinstance(result, Answered):
+        return {}
+    if result.request is None:
+        return {"task_action": NOT_COMPOSED}
+    return {"task_action": COMPOSED, "task_fields": ",".join(result.changed)}
 
 
 class Traced(Protocol):

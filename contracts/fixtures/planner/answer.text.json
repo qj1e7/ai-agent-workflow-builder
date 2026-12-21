@@ -3,5 +3,6 @@
   "intent": null,
   "use_case_id": null,
   "previous": null,
-  "chat": null
+  "chat": null,
+  "drafted_id": null
 }

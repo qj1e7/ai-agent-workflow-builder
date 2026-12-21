@@ -15,7 +15,7 @@ import { useAsker } from './asker'
 import { DraftedCard } from '../drafted/DraftedCard'
 import { RunCardMessage } from './RunCard'
 import { BehindAnswer, CheckWorkflowsAnswer, DecideAnswer, DecidedAnswer, IdeasSentence, NeedsMeAnswer, OperatorsAnswer, RequestsToOpen, useSaidOnce, type Say } from './StateAnswers'
-import { isAnswer, sayInRegion, type Message, type Said, type Thread as ThreadState } from './threadState'
+import { failedAgain, isAnswer, sayInRegion, type Message, type Said, type Thread as ThreadState } from './threadState'
 import { Waiting } from './Waiting'
 import styles from './Planner.module.css'
 
@@ -51,13 +51,13 @@ function focusBefore(messages: readonly Message[], index: number, panel: PanelIt
   return workflowInFocus(panel, replies)
 }
 
-function ReplyBody({ message, now, page, say, about, focus }: { message: Extract<Message, { kind: 'reply' }>; now: Date; page: Page; say: Say; about: string | null; focus: string | null }) {
+function ReplyBody({ message, now, page, say, about, focus, again }: { message: Extract<Message, { kind: 'reply' }>; now: Date; page: Page; say: Say; about: string | null; focus: string | null; again: boolean }) {
   const { reply } = message
   const asker = useAsker()
   const memory = useContext(CardMemoryContext)
   // The card says how many parts are open as it changes, so the line above it and its footer count the same.
   const open = useSyncExternalStore(memory.open.subscribe, memory.open.get, () => undefined)
-  const sentence = sayOf(reply, asker, open === undefined ? undefined : { plan: null, matches: [], open })
+  const sentence = sayOf(reply, asker, open === undefined ? undefined : { plan: null, matches: [], open }, again)
   useSaidOnce(readOut(reply, sentence), say)
   const words = wordsOnly(reply, asker)
   return (
@@ -79,7 +79,7 @@ function ReplyBody({ message, now, page, say, about, focus }: { message: Extract
       {reply.answer === 'decided' ? <DecidedAnswer only={reply.only} now={now} say={say} /> : null}
       {reply.answer === 'decide' ? <DecideAnswer say={say} /> : null}
       {reply.answer === 'reply' ? <AboutRows about={reply.about} now={now} /> : null}
-      <Answer reply={reply} typed={message.typed} page={page} focus={focus} pressed={message.pressed} />
+      <Answer reply={reply} typed={message.typed} page={page} focus={focus} pressed={message.pressed} again={again} />
       {reply.answer === 'refused' && asker === 'approver' ? <RequestsToOpen /> : null}
     </div>
   )
@@ -165,7 +165,7 @@ export function Thread({ thread, now, page, memory }: ThreadProps) {
                 ) : (
                   <NewestAnswer.Provider value={message.id === newest}>
                     <CardLive.Provider value={message.id === newest}>
-                      <ReplyBody message={message} now={now} page={page} say={message.id === newest ? sayFor(message.id) : () => undefined} about={aboutBefore(thread.messages, index, memory)} focus={focusBefore(thread.messages, index, panel)} />
+                      <ReplyBody message={message} now={now} page={page} say={message.id === newest ? sayFor(message.id) : () => undefined} about={aboutBefore(thread.messages, index, memory)} focus={focusBefore(thread.messages, index, panel)} again={failedAgain(thread.messages, index)} />
                     </CardLive.Provider>
                   </NewestAnswer.Provider>
                 )}

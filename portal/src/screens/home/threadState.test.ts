@@ -1,7 +1,8 @@
 import { describe, expect, it } from 'vitest'
 import type { CantRowView, PlannerReply, WatchlistReply } from '../../api/types'
+import setupCard from '@contracts/fixtures/planner/answer.setup_card.json'
 import { EMPTY_FORM } from './card'
-import { askOf, chatOf, EMPTY, isThinking, previousOf, sayInRegion, threadReducer } from './threadState'
+import { askOf, chatOf, EMPTY, failedAgain, isThinking, keyForTurn, previousOf, sayInRegion, threadReducer, type Thread as ThreadState } from './threadState'
 
 const REPLY: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: false, parts: [] }
 
@@ -42,6 +43,29 @@ describe('the thread', () => {
     expect(previousOf(ask({ trace_id: null, answer: 'offline', why: 'trouble', message: 'x', starters: [], parts: [] }, 'x'))).toBeNull()
   })
 
+  it('hands back the whole request the Planner composed, so a second correction changes the first one’s result (ADR 0083)', () => {
+    const composed = 'Fridays at 9 am Singapore time, list the open bugs in KAN in one new ticket in KAN.'
+    const card = { ...(setupCard as PlannerReply), request: composed } as PlannerReply
+    const thread = threadReducer(threadReducer(EMPTY, { type: 'sent', text: 'Actually, Fridays at 9 am Singapore time.', chat: 'c1' }), { type: 'answered', reply: card, typed: 'Actually, Fridays at 9 am Singapore time.' })
+    expect(previousOf(thread)?.request).toBe(composed)
+    const plain = threadReducer(threadReducer(EMPTY, { type: 'sent', text: 'List open bugs', chat: 'c1' }), { type: 'answered', reply: setupCard as PlannerReply, typed: 'List open bugs' })
+    expect(previousOf(plain)?.request, 'an answer read from the typed words alone hands back those words').toBe('List open bugs')
+  })
+
+  it('passes over offline answers, so a retry, a changed request or a second failure still follows the task (C10)', () => {
+    const offline: PlannerReply = { trace_id: null, answer: 'offline', why: 'too_slow', message: 'x', starters: [], parts: [] }
+    const asked: PlannerReply = { trace_id: 't1', answer: 'reply', form: 'clarify', text: 'Which day should it run?', choices: [], offer: null, looked_at: [], about: [], software: null, offered: [], parts: [] }
+    const turn = (thread: ThreadState, typed: string, reply: PlannerReply) => threadReducer(threadReducer(thread, { type: 'sent', text: typed, chat: 'c1' }), { type: 'answered', reply, typed, chat: 'c1' })
+    const task = turn(EMPTY, 'Schedule my Jira report for KAN', asked)
+    const before = previousOf(task)
+    expect(before).toMatchObject({ request: 'Schedule my Jira report for KAN', answer: 'Which day should it run?', kind: 'reply_clarify' })
+    const once = turn(task, 'Friday at 9 am', offline)
+    expect(previousOf(once)).toEqual(before)
+    expect(askOf('Friday at 9 am', once)).toEqual({ text: 'Friday at 9 am', previous: before })
+    expect(previousOf(turn(once, 'Friday at 9 am', offline)), 'a second failure in a row').toEqual(before)
+    expect(previousOf(threadReducer(once, { type: 'new_chat', chat: 'c2' })), 'New chat starts clean').toBeNull()
+  })
+
   it('hands over the one software any answer named, so “keep track of it” after it means that software', () => {
     const softwareAfter = (reply: PlannerReply) => previousOf(threadReducer(threadReducer(EMPTY, { type: 'sent', text: 'x', chat: 'c1' }), { type: 'answered', reply, typed: 'x' }))?.software
     const watch: WatchlistReply = { trace_id: null, answer: 'watchlist', word: 'add', software: 'Node Js', already_listed: null, also: null, covers: [], parts: [] }
@@ -68,7 +92,7 @@ describe('the thread', () => {
 
   it('sends tapped words with the turn before, so a choice after a clarifying question says so', () => {
     expect(askOf('Redis', EMPTY)).toEqual({ text: 'Redis' })
-    const clarify: PlannerReply = { trace_id: null, answer: 'reply', form: 'clarify', text: 'Which software?', choices: ['Redis', 'Kafka'], offer: null, looked_at: [], about: [], software: null, parts: [] }
+    const clarify: PlannerReply = { trace_id: null, answer: 'reply', form: 'clarify', text: 'Which software?', choices: ['Redis', 'Kafka'], offer: null, looked_at: [], about: [], offered: [], software: null, parts: [] }
     const asked = threadReducer(threadReducer(EMPTY, { type: 'sent', text: 'watch it', chat: 'c1' }), { type: 'answered', reply: clarify, typed: 'watch it' })
     expect(askOf('Redis', asked)).toEqual({ text: 'Redis', previous: { request: 'watch it', software: null, answer: 'Which software?', kind: 'reply_clarify', trace_id: null } })
   })
@@ -96,7 +120,7 @@ describe('the thread', () => {
 })
 
 describe('the turn before, for a free reply', () => {
-  const free = (form: 'answer' | 'clarify' | 'cant', text: string, software: string | null = null): PlannerReply => ({ trace_id: null, answer: 'reply', form, text, choices: form === 'clarify' ? ['a', 'b'] : [], offer: null, looked_at: [], about: [], software, parts: [] })
+  const free = (form: 'answer' | 'clarify' | 'cant', text: string, software: string | null = null): PlannerReply => ({ trace_id: null, answer: 'reply', form, text, choices: form === 'clarify' ? ['a', 'b'] : [], offer: null, looked_at: [], about: [], offered: [], software, parts: [] })
   const after = (reply: PlannerReply) => previousOf(threadReducer(threadReducer(EMPTY, { type: 'sent', text: 'hmm', chat: 'c1' }), { type: 'answered', reply, typed: 'hmm' }))
 
   it('sends the one software the reply’s request named, so “keep track of it” after it means that software', () => {
@@ -160,5 +184,58 @@ describe('the thread’s one polite region', () => {
     expect(counted?.text, 'the card counted its open parts').toBe('Here’s what I understood. Pick the 2 missing parts.')
     expect(sayInRegion(counted, 4, 'Here’s what I understood. Pick the 2 missing parts.'), 'the same words say nothing new').toBe(counted)
     expect(sayInRegion(counted, 6, 'Nothing needs you.'), 'a newer answer replaces it').toEqual({ id: 6, text: 'Nothing needs you.' })
+  })
+})
+
+describe('a second failed read in a row (C16)', () => {
+  const offline = (why: 'too_slow' | 'trouble' | 'no_model'): PlannerReply => ({ trace_id: null, answer: 'offline', why, message: 'x', starters: [], parts: [] })
+  const turn = (thread: ThreadState, typed: string, reply: PlannerReply) => threadReducer(threadReducer(thread, { type: 'sent', text: typed, chat: 'c1' }), { type: 'answered', reply, typed })
+  const againAt = (thread: ThreadState): boolean[] => thread.messages.map((_, index) => failedAgain(thread.messages, index))
+
+  it('counts only an answer whose answer before failed to read the same words', () => {
+    const twice = turn(turn(EMPTY, 'Sum up closed bugs', offline('too_slow')), ' Sum up closed bugs ', offline('trouble'))
+    expect(againAt(twice)).toEqual([false, false, false, true])
+    expect(againAt(turn(twice, 'Sum up closed bugs', offline('too_slow'))).at(-1), 'a third is again too').toBe(true)
+  })
+
+  it('never counts other words, an answer in between, or the AI model’s own trouble', () => {
+    expect(againAt(turn(turn(EMPTY, 'a', offline('too_slow')), 'b', offline('too_slow'))).at(-1)).toBe(false)
+    expect(againAt(turn(turn(turn(EMPTY, 'a', offline('too_slow')), 'b', REPLY), 'a', offline('too_slow'))).at(-1)).toBe(false)
+    expect(againAt(turn(turn(EMPTY, 'a', offline('no_model')), 'a', offline('too_slow'))).at(-1)).toBe(false)
+    expect(againAt(turn(turn(EMPTY, 'a', offline('too_slow')), 'a', offline('no_model'))).at(-1)).toBe(false)
+  })
+})
+
+describe('a card asked for from a chat', () => {
+  it('joins a chat with no id yet, which takes the id, and never another chat', () => {
+    const card = { type: 'draft_card', draftedId: 'dw_1', revision: 3, chat: 'c1' } as const
+    expect(threadReducer(EMPTY, card).chat).toBe('c1')
+    expect(threadReducer(EMPTY, card).messages).toHaveLength(1)
+    const elsewhere = threadReducer(EMPTY, { type: 'new_chat', chat: 'c2' })
+    expect(threadReducer(elsewhere, card)).toBe(elsewhere)
+  })
+
+  it('gives each card that joins the thread the chat’s id, so a card always knows its chat', () => {
+    expect(threadReducer(EMPTY, { type: 'arrived', reply: REPLY, chat: 'c1' }).chat).toBe('c1')
+    expect(threadReducer(EMPTY, { type: 'resumed', start: { form: EMPTY_FORM, plan: null, draftId: 'drf-1', similar: null }, chat: 'c1' }).chat).toBe('c1')
+    expect(threadReducer(EMPTY, { type: 'asked_behind', text: 'Which software is behind?', chat: 'c1' }).chat).toBe('c1')
+    expect(threadReducer(EMPTY, { type: 'change_sent', chat: 'c1' })).toEqual({ ...EMPTY, chat: 'c1' })
+  })
+})
+
+describe('the key a turn goes with (C11)', () => {
+  const counter = () => {
+    let n = 0
+    return () => `k${String((n += 1))}`
+  }
+
+  it('reuses a lost turn’s key only for the same words in the same chat', () => {
+    const fresh = counter()
+    const lost = keyForTurn(null, 'c1', 'Sum up closed bugs', fresh)
+    expect(lost).toEqual({ chat: 'c1', text: 'Sum up closed bugs', key: 'k1' })
+    expect(keyForTurn(lost, 'c1', ' Sum up closed bugs ', fresh)).toBe(lost)
+    expect(keyForTurn(lost, 'c1', 'Sum up open bugs', fresh).key, 'other words').toBe('k2')
+    expect(keyForTurn(lost, 'c2', 'Sum up closed bugs', fresh).key, 'another chat').toBe('k3')
+    expect(keyForTurn(null, 'c1', 'Sum up closed bugs', fresh).key, 'nothing was lost').toBe('k4')
   })
 })

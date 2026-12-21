@@ -6,14 +6,18 @@ reading always runs first. A name on the watchlist sends the typed words to the 
 lane. Any other plausible name becomes the offer to watch it, which the person must tap, only when
 the first reading names it as software. A message that only asks to watch "it", as "keep track of
 it", is the offer to watch the one software the turn before named, held to a plausible name, which
-the person must tap too. Everything else keeps the first answer."""
+the person must tap too. Everything else keeps the first answer.
+
+One follow-up is read before any model call: "Help me fix that." right after the stopped run was
+shown (C17). It asks for nothing of its own, so it stays with that run, whose card offers the
+ways to fix it (`stays_with_the_stopped_run`), and it is never handed on as a task."""
 
 import re
 from dataclasses import dataclass
 from typing import Final
 
 from agent_runtime.abilities import change_verbs_in, commands_a_change, software_name
-from agent_runtime.contract import AnswerRequest, PlannerAnswer, WatchlistAnswer
+from agent_runtime.contract import AnswerRequest, PlannerAnswer, WatchlistAnswer, WhyStoppedAnswer
 from agent_runtime.planner import visible_words
 
 FOLLOWS: Final = frozenset({"question", "watchlist"})
@@ -118,3 +122,36 @@ def plain_software(said: str) -> str | None:
     the platform uses or a change."""
     name = plausible_name(visible_words(said).strip())
     return None if name is None else software_name(name)
+
+
+SHOWED_THE_STOPPED_RUN: Final = "why_stopped"
+"""The kind the Portal sends after the answer that showed why a run stopped."""
+FIX_THAT: Final = re.compile(
+    r"^\W*(?:(?:ok|okay|so|right|then|now)\b\W*)?"
+    r"(?:(?:please|pls|kindly|can|could|would|will|you|u|help|me|us|how|do|does|should|i|we|"
+    r"to|what|now|then|just)\s+)*"
+    r"(?:fix|sort\s+out|sort|solve|resolve|repair|mend|deal\s+with)\s+"
+    r"(?:it|that|this|the\s+(?:problem|issue|error|run|step|stop))"
+    r"(?:\s+(?:out|up|please|now|then|for\s+me|for\s+us))*\W*$",
+    re.IGNORECASE,
+)
+"""A message that only asks to fix what was just shown, as "Help me fix that.", "How do I fix it?"
+or "Can you sort that out?". It names nothing of its own, by an allow-list of words."""
+
+
+def stays_with_the_stopped_run(request: AnswerRequest) -> WhyStoppedAnswer | None:
+    """The stopped run again, for a message that only asks to fix it right after the stopped run
+    was shown. That card shows the failed step and why, and offers the ways to fix it: change
+    the workflow, report it to support or run it again, each a button the person presses, so
+    nothing runs from these words. The previous turn only says the run was shown. The run is the
+    one a workflow's name, as the platform sent it, picks out of the turn before, else the one
+    the platform shows for "Why did it stop?", so no client words become the answer's."""
+    earlier = request.previous
+    if earlier is None or earlier.kind != SHOWED_THE_STOPPED_RUN:
+        return None
+    if FIX_THAT.match(visible_words(request.task)) is None:
+        return None
+    asked = " ".join(earlier.request.casefold().split())
+    names = request.facts.workflow_names() if request.facts is not None else []
+    named = {n for n in names if " ".join(n.casefold().split()) in asked}
+    return WhyStoppedAnswer(workflow_words=named.pop() if len(named) == 1 else None)

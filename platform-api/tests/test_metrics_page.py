@@ -169,7 +169,7 @@ def test_a_request_counts_under_its_route_s_pattern(client: TestClient):
 class _OfflineFront:
     """A Planner whose model was too slow, so every answer is the fallback."""
 
-    async def answer(self, body: object, viewer: object) -> OfflineReply:
+    async def answer(self, body: object, viewer: object, key: object = None) -> OfflineReply:
         return offline("too_slow")
 
 

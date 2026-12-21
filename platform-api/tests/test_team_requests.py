@@ -257,7 +257,7 @@ async def test_a_practice_request_is_kept_marked_and_its_card_says_practice_requ
     assert titles == ["Practice request", "New request for the team"]
 
 
-@pytest.mark.parametrize("post", ["no_channel", "failed"])
+@pytest.mark.parametrize("post", ["no_channel", "failed", "not_confirmed"])
 async def test_when_nothing_is_posted_the_request_is_still_kept_and_the_answer_says_so(
     lab: Lab, post: TeamsPost
 ):

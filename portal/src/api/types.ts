@@ -258,6 +258,8 @@ export type DraftedState = Schemas['DraftedState']
 export type DraftSettingView = Schemas['DraftSettingView']
 export type DraftChoiceView = Schemas['DraftChoiceView']
 export type DraftAnswerIn = Schemas['DraftAnswerIn']
+/** A 409 for a revision that is no longer the newest, naming the newest. */
+export type NewerRevisionOut = Schemas['NewerRevisionOut']
 export type CheckView = Schemas['CheckView']
 export type TeamDefaultOut = Schemas['TeamDefaultOut']
 export type TeamDefaultsOut = Schemas['TeamDefaultsOut']

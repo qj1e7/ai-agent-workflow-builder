@@ -17,6 +17,7 @@ from fastapi.testclient import TestClient
 
 from agent_runtime import serve
 from agent_runtime.api import Settings, SettingsError, create_app
+from agent_runtime.call_failures import CALL_FAILURES
 from tests.metrics_support import (
     KEYED,
     METRICS_KEY,
@@ -253,6 +254,7 @@ ALLOWED: dict[str, set[str]] = {
     "wab_http_request_duration_seconds_bucket": REQUEST | {"le"},
     "wab_http_request_duration_seconds_count": REQUEST,
     "wab_http_request_duration_seconds_sum": REQUEST,
+    "wab_planner_offline_answers_total": {"kind"},
     **SEEN_IN_PYTHON,
     **{name: set[str]() for name in PROCESS},
 }
@@ -267,6 +269,7 @@ def test_every_metric_and_label_on_the_page_is_on_the_list(app: FastAPI, client:
         "route": routes,
         "status": {"2xx", "3xx", "4xx", "5xx"},
         "cause": {"ours", "outside"},
+        "kind": set(CALL_FAILURES),
         "generation": {"0", "1", "2"},
         "le": {"0.05", "0.1", "0.25", "0.5", "1.0", "2.0", "5.0", "10.0", "+Inf"},
     }

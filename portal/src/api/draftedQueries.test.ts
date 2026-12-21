@@ -1,14 +1,17 @@
 import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
+import newerRevision from '../../../contracts/fixtures/builder/drafted.newer-revision.json'
+import readyDraft from '../../../contracts/fixtures/builder/drafted.ready.json'
 import deploying from '../../../contracts/fixtures/builder/planner-deploy.deploying.json'
 import on from '../../../contracts/fixtures/builder/planner-deploy.on.json'
 import ready from '../../../contracts/fixtures/builder/planner-deploy.ready.json'
 import testFailed from '../../../contracts/fixtures/builder/planner-deploy.test-failed.json'
 import waiting from '../../../contracts/fixtures/builder/planner-deploy.waiting.json'
-import type { ApiClient } from './client'
-import { deployPlannerOptions, plannerDeployKey, plannerMoving, readAgainOnceLive } from './draftedQueries'
+import { ApiError, type ApiClient } from './client'
+import { deployPlannerOptions, draftedKey, keepDraftedOptions, keyForChange, newestRevisionOf, plannerDeployKey, plannerMoving, readAgainOnceLive } from './draftedQueries'
 import { keys } from './queries'
-import type { PlannerDeployView } from './types'
+import { ALICE, AS_CAROL, pressedThenSwitched } from './testing'
+import type { DraftedWorkflowView, PlannerDeployView } from './types'
 
 const view = (fixture: unknown) => fixture as PlannerDeployView
 
@@ -72,5 +75,51 @@ describe('once a Planner layout goes live', () => {
     await readAgainOnceLive(queryClient)
 
     expect(read(queryClient)).toBe(true)
+  })
+})
+
+describe('the key a change goes with', () => {
+  const change = { draftedId: 'dw_1', words: 'Make it 10 am instead.', revision: 2 }
+  const fresh = (...made: string[]) => () => made.shift() ?? 'none left'
+
+  it('is the last one’s for the same words to the same revision, as a retry sends them, and a new one otherwise', () => {
+    const first = keyForChange(null, change, fresh('k1'))
+    expect(first).toEqual({ ...change, key: 'k1' })
+    expect(keyForChange(first, { ...change }, fresh('k2')).key).toBe('k1')
+    expect(keyForChange(first, { ...change, words: 'Make it 11 am instead.' }, fresh('k3')).key).toBe('k3')
+    expect(keyForChange(first, { ...change, revision: 3 }, fresh('k4')).key).toBe('k4')
+    expect(keyForChange(first, { ...change, draftedId: 'dw_2' }, fresh('k5')).key).toBe('k5')
+  })
+})
+
+describe('the newest revision a refusal names', () => {
+  it('is read from a 409 that says the revision named is older, and from nothing else', () => {
+    expect(newestRevisionOf(new ApiError(409, newerRevision))).toBe(3)
+    expect(newestRevisionOf(new ApiError(409, { detail: 'It’s still drafting.' }))).toBeNull()
+    expect(newestRevisionOf(new ApiError(404, { detail: 'No such drafted workflow', revision: 3 }))).toBeNull()
+    expect(newestRevisionOf(new TypeError('fetch failed'))).toBeNull()
+  })
+})
+
+describe('an answer that lands after a switch of account or Act as (C15)', () => {
+  const DRAFT = readyDraft as DraftedWorkflowView
+
+  it('keeps a drafted workflow’s change for the person who asked, never in the cache of the one they now act as', async () => {
+    const queryClient = new QueryClient()
+
+    await pressedThenSwitched(queryClient, (scope) => keepDraftedOptions(queryClient, scope), DRAFT)
+
+    expect(queryClient.getQueryData(draftedKey(ALICE, DRAFT.drafted_id))).toEqual(DRAFT)
+    expect(queryClient.getQueryData(draftedKey(AS_CAROL, DRAFT.drafted_id))).toBeUndefined()
+  })
+
+  it('keeps a Planner layout’s deploy for the person who pressed it', async () => {
+    const queryClient = new QueryClient()
+    const client = {} as ApiClient
+
+    await pressedThenSwitched(queryClient, (scope) => ({ ...deployPlannerOptions(client, queryClient, scope, 'uc_01JD0'), onSettled: undefined }), view(waiting))
+
+    expect(queryClient.getQueryData(plannerDeployKey(ALICE, 'uc_01JD0'))).toEqual(view(waiting))
+    expect(queryClient.getQueryData(plannerDeployKey(AS_CAROL, 'uc_01JD0'))).toBeUndefined()
   })
 })

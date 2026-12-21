@@ -289,9 +289,9 @@ test('a Retry in the chat’s run card that another Operator beat says who, in t
   await context.close()
 })
 
-async function openRequest(page: Page, runId: string): Promise<Locator> {
+async function openRequest(page: Page, approvalId: string): Promise<Locator> {
   await ask(page, 'What needs me?')
-  const opener = newest(page).locator(`[data-opens="approval:${runId}"]`)
+  const opener = newest(page).locator(`[data-opens="approval:${approvalId}"]`)
   await opener.click()
   return opener
 }
@@ -303,7 +303,7 @@ test('APPR-panel: Alice declines in the side panel, focus goes to its heading, t
   const watch = watchPage(page)
   await page.setViewportSize({ width: 1280, height: 900 })
   await page.goto('/')
-  await openRequest(page, runId)
+  await openRequest(page, await backend.approvalIdOf(runId))
   await expect(panel(page), 'exactly what will be written, from the request').toContainText(/What will be written[\s\S]*Where[\s\S]*Summary[\s\S]*approve 1 change/)
   await expect(heading(page), 'focus is on the heading once the request has loaded').toBeFocused()
   await expect(panel(page), 'and the AI’s words in a box of their own').toContainText('AI summary, to help you read')
@@ -318,7 +318,7 @@ test('APPR-panel: Alice declines in the side panel, focus goes to its heading, t
   await shot(page, info, 'r12-panel-declined-by-alice-1280')
   expect(await pageScroll(page), '#app has not scrolled').toEqual([0, 0, 0])
   await panel(page).getByRole('button', { name: 'Close' }).click()
-  await expect(newest(page).locator(`[data-opens="approval:${runId}"]`), 'the card in the chat no longer waits for a yes').toHaveCount(0, { timeout: 20_000 })
+  await expect(newest(page).locator(`[data-opens="approval:${await backend.approvalIdOf(runId)}"]`), 'the card in the chat no longer waits for a yes').toHaveCount(0, { timeout: 20_000 })
   assertClean(watch)
   await context.close()
 })
@@ -344,7 +344,7 @@ test('APPR-panel at 900 px: Alice approves in the full-window panel, and its rec
   const page = await context.newPage()
   await page.setViewportSize({ width: 900, height: 844 })
   await page.goto('/')
-  await openRequest(page, runId)
+  await openRequest(page, await backend.approvalIdOf(runId))
   await expectBesideOrCovering(page, 900)
   await expect(panel(page).getByRole('button', { name: /^Approve/ })).toBeVisible()
   await expect(heading(page), 'focus is on the heading in the dialog').toBeFocused()
@@ -634,7 +634,7 @@ for (const width of [1440, 390]) {
     const page = await context.newPage()
     await page.setViewportSize({ width, height: width > 900 ? 900 : 844 })
     await page.goto('/')
-    await openRequest(page, runId)
+    await openRequest(page, await backend.approvalIdOf(runId))
     await expect(panel(page)).toContainText('approve 1 change', { timeout: 20_000 })
     await expect(panel(page).getByRole('button', { name: 'Decline' })).toBeVisible()
     await shot(page, info, `c4-approval-${String(width)}`)
@@ -661,7 +661,7 @@ for (const width of [1440, 390]) {
     await expect(newest(page)).toHaveAttribute('data-answer', 'true')
     if (cards) await expect(newest(page).locator('p').first(), 'the sketch’s lead over the cards').toHaveText(/^(This needs|These need) your approval\.$/)
     else await expect(newest(page).getByRole('heading', { level: 3 }).first(), 'what needs him is his Home heading, as the card’s head').toHaveText(line)
-    const opener = newest(page).locator(`[data-opens="approval:${runId}"]`)
+    const opener = newest(page).locator(`[data-opens="approval:${approvalId}"]`)
     await expect(opener.or(panel(page)).first(), 'on a wide screen one request shows beside the chat by itself').toBeVisible({ timeout: 20_000 })
     if (!(await panel(page).isVisible())) await opener.click()
     const request = panel(page)
@@ -689,7 +689,7 @@ for (const width of [1440, 390]) {
     await shot(page, info, `c5-bob-declined-${String(width)}`)
     await panel(page).getByRole('button', { name: 'Close' }).click()
     if (cards) {
-      const card = newest(page).locator('section', { has: page.locator(`[data-opens="approval:${runId}"]`) })
+      const card = newest(page).locator('section', { has: page.locator(`[data-opens="approval:${approvalId}"]`) })
       await expect(card, 'the card stays in the chat, with what happened').toContainText(/Create 1 Jira ticket\s*Declined[\s\S]*Declined\. Nothing was written\./)
       await expect(card.getByRole('button', { name: 'Review and decide' })).toHaveCount(0)
     } else {

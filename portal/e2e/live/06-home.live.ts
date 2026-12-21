@@ -24,8 +24,8 @@ async function notReloaded(page: Page): Promise<boolean> {
   return page.evaluate(() => (window as unknown as { __homeNotReloaded?: boolean }).__homeNotReloaded === true)
 }
 
-test('bob sees the run alice started at the top of Home, and its row opens the run at the decision', async ({ browser, backend }, info) => {
-  const { runId, approvalId } = await backend.waitingRun('alice')
+test('bob sees the run alice started at the top of Home, and its row opens that request at the decision', async ({ browser, backend }, info) => {
+  const { approvalId } = await backend.waitingRun('alice')
   const context = await devContext(browser, 'bob')
   const page = await context.newPage()
   const watch = watchPage(page)
@@ -34,13 +34,13 @@ test('bob sees the run alice started at the top of Home, and its row opens the r
   await expect(first).toHaveAttribute('data-home-item', `approval:${approvalId}`)
   await expect(first).toContainText(/needs your approval/)
   await expect(first.getByRole('link')).toHaveCount(1)
-  await expect(first.getByRole('link')).toHaveAttribute('href', `/runs/${runId}`)
+  await expect(first.getByRole('link')).toHaveAttribute('href', `/approvals/${approvalId}`)
   await expect(page.getByRole('main').getByRole('button', { name: /^Approve/ }), 'nothing is decided on Home').toHaveCount(0)
   await shot(page, info, 'p11-06-bob-home')
 
   await first.getByRole('link').click()
-  await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`))
-  await expect(page.locator('#decision'), 'the run page lands on the decision').toBeFocused()
+  await expect(page).toHaveURL(new RegExp(`/approvals/${approvalId}$`))
+  await expect(page.locator('#decision'), 'the request’s page lands on the decision').toBeFocused()
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible()
   assertClean(watch)
   await context.close()
@@ -108,7 +108,7 @@ test('alice sees no Waiting on others on Home or Workflows, and the run she star
   const pill = page.locator('li[data-workflow-id]').filter({ hasText: 'Software watchlist' }).locator('[data-life]')
   expect((await pill.boundingBox())?.height ?? 99, 'the state column fits its longest pill on one line').toBeLessThan(34)
   await expect(waitingOnOthers(page)).toHaveCount(0)
-  await expect(page.locator(`a[href="/runs/${runId}"]`), 'Needs you offers alice no run she can’t decide').toHaveCount(0)
+  await expect(page.locator(`a[href="/runs/${runId}"], a[href="/approvals/${approvalId}"]`), 'Needs you offers alice no run she can’t decide').toHaveCount(0)
   await context.close()
 })
 

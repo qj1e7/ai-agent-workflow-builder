@@ -23,7 +23,9 @@ from platform_api.orchestration.teams import (
 logger = logging.getLogger(__name__)
 
 type RequestKind = Literal["ask_the_team", "support"]
-type TeamsPost = Literal["posted", "no_channel", "failed"]
+type TeamsPost = Literal["posted", "no_channel", "failed", "not_confirmed"]
+"""How a team request's card went: posted, no channel set up, refused or never sent (failed), or
+sent with no answer in time (not_confirmed), so it may have reached the channel."""
 
 FALLBACK = "A new request for the team is waiting in AI Workflow Builder."
 

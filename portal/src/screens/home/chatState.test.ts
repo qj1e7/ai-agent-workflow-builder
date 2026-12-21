@@ -207,3 +207,95 @@ describe('an example or a chip sent while words wait in the box (review F23)', (
     expect(deskOf(failed, 'alice')).toMatchObject({ text: 'my own request', problem: 'That didn’t send. Try again.' })
   })
 })
+
+describe('a change sent from one chat that answers after New chat (C12)', () => {
+  const changing = { draftedId: 'dw_1', name: 'Release check', revision: 2 }
+  const inChatA = run([
+    ['alice', { type: 'change_start', changing }],
+    ['alice', { type: 'typed', text: 'post at 10 instead' }],
+    ['alice', { type: 'change_sent', chat: 'chat-a' }],
+  ])
+  const inChatB = run(
+    [
+      ['alice', { type: 'new_chat', chat: 'chat-b' }],
+      ['alice', { type: 'typed', text: 'my next request' }],
+    ],
+    inChatA,
+  )
+  const late = (action: DeskAction) => deskOf(run([['alice', action]], inChatB), 'alice')
+
+  it('names the chat it was sent from, which a chat with no id yet takes', () => {
+    expect(deskOf(inChatA, 'alice').thread.chat).toBe('chat-a')
+    expect(deskOf(inChatB, 'alice').thread.chat).toBe('chat-b')
+  })
+
+  it('drops the saved change, its refusal and its new revision’s card, so chat B keeps its box, line and target', () => {
+    for (const action of [
+      { type: 'changed', chat: 'chat-a', text: 'post at 10 instead', draftedId: 'dw_1', revision: 3 },
+      { type: 'problem', chat: 'chat-a', problem: 'It’s still drafting.' },
+      { type: 'change_conflict', chat: 'chat-a', draftedId: 'dw_1', revision: 3, newest: 3, name: null, problem: 'The draft changed.' },
+      { type: 'draft_card', chat: 'chat-a', draftedId: 'dw_1', revision: 3 },
+    ] satisfies DeskAction[]) {
+      expect(late(action), action.type).toEqual(deskOf(inChatB, 'alice'))
+    }
+  })
+
+  it('lands in the chat it was sent from', () => {
+    const saved = deskOf(run([['alice', { type: 'changed', chat: 'chat-a', text: 'post at 10 instead', draftedId: 'dw_1', revision: 3 }]], inChatA), 'alice')
+    expect(saved).toMatchObject({ text: '', problem: null, changing: null })
+    expect(saved.thread.messages.map((m) => m.kind)).toEqual(['me', 'drafted'])
+  })
+})
+
+describe('a change of a revision that is no longer the newest (C13)', () => {
+  const changing = { draftedId: 'dw_1', name: 'Release check', revision: 2 }
+  const sent = run([
+    ['alice', { type: 'change_start', changing }],
+    ['alice', { type: 'typed', text: 'post at 10 instead' }],
+    ['alice', { type: 'change_sent', chat: 'chat-a' }],
+  ])
+  const conflict: DeskAction = { type: 'change_conflict', chat: 'chat-a', draftedId: 'dw_1', revision: 3, newest: 4, name: 'Release check v2', problem: 'The draft changed.' }
+
+  it('shows the newest revision’s card, keeps the words, and only then moves the target to that revision', () => {
+    const desk = deskOf(run([['alice', conflict]], sent), 'alice')
+    expect(desk.thread.messages).toEqual([{ kind: 'drafted', id: 1, draftedId: 'dw_1', revision: 3 }])
+    expect(desk).toMatchObject({ text: 'post at 10 instead', problem: 'The draft changed.', changing: { draftedId: 'dw_1', name: 'Release check v2', revision: 4 } })
+  })
+
+  it('shows a card already in the chat once, and leaves alone a target they moved to another draft', () => {
+    const twice = deskOf(run([['alice', conflict], ['alice', conflict]], sent), 'alice')
+    expect(twice.thread.messages).toHaveLength(1)
+    const other = { draftedId: 'dw_2', name: 'Leavers', revision: 1 }
+    const moved = deskOf(run([['alice', { type: 'change_start', changing: other }], ['alice', conflict]], sent), 'alice')
+    expect(moved.changing).toEqual(other)
+  })
+
+  it('clears the line under the box when the change is sent again', () => {
+    const again = deskOf(run([['alice', conflict], ['alice', { type: 'change_sent', chat: 'chat-a' }]], sent), 'alice')
+    expect(again.problem).toBeNull()
+  })
+})
+
+describe('the turn whose answer was lost (C11)', () => {
+  const lost = { chat: 'c1', text: 'Sum up closed bugs', key: 'k1' }
+  const failed = run([
+    ['alice', { type: 'sent', text: lost.text, chat: 'c1' }],
+    ['alice', { type: 'failed', chat: 'c1', restore: lost.text, problem: 'x', lost }],
+  ])
+
+  it('is kept for the person whose send failed, and nobody else', () => {
+    expect(deskOf(failed, 'alice').lost).toEqual(lost)
+    expect(deskOf(failed, 'bob').lost ?? null).toBeNull()
+  })
+
+  it('is forgotten once an answer in that chat arrives, and by New chat', () => {
+    const answered = run([['alice', { type: 'sent', text: lost.text, chat: 'c1' }], ['alice', { type: 'answered', reply: REPLY, typed: lost.text, chat: 'c1' }]], failed)
+    expect(deskOf(answered, 'alice').lost).toBeNull()
+    expect(deskOf(run([['alice', { type: 'new_chat', chat: 'c2' }]], failed), 'alice').lost).toBeNull()
+  })
+
+  it('stays when an answer for another chat arrives late', () => {
+    const late = run([['alice', { type: 'answered', reply: REPLY, typed: 'b', chat: 'c0' }]], failed)
+    expect(deskOf(late, 'alice').lost).toEqual(lost)
+  })
+})

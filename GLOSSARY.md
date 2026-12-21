@@ -56,6 +56,10 @@ _Avoid_: Draft (that is a set-up workflow not yet turned on)
 One whole plan of a drafted workflow. The first comes from the person's words. Each change asked for in the chat makes the next one, and so does each answer to one of its questions and each read-back after Edit in n8n. Only the newest can be deployed to live (ADR 0051).
 _Avoid_: Version (that is a set-up workflow's)
 
+**Question about a draft**:
+Words typed while a drafted workflow is open for a change that ask about it, as "Who would approve this?". Code tells them from a change, never a model. The Planner answers in its read-only question lane from what the platform holds, that drafted workflow and the approval control included, and the draft stays open for a change. No revision is made, and a deploy approval that waits is never replaced (C04).
+_Avoid_: Change (that makes a revision)
+
 **Drafted setting**:
 A value a drafted workflow needs, such as its run time, a Jira project, a channel, who approves at an Ask an Approver step, or a System key. Each is filled, guessed or needed, and the card says where a filled one came from: the person's words, a choice, what they typed, what they typed in n8n, a pasted link, or the team's defaults. A run time, a Jira project, a channel or an address a notice posts to, the Approvers and a key are never guessed, except that a team default fills a Jira project, the Approvers or an Ask above as a guess the card shows (ADR 0051, DG14, ADR 0070).
 _Avoid_: Parameter (that is a block's, in n8n)
@@ -147,6 +151,22 @@ _Avoid_: Reply, response, intent (in the app)
 The Planner when `PLANNER_MODE` is `ai_led`: the model leads each conversation through seven tools that code checks, on top of the rules. The word rule still refuses first, the rules' refusal wins, the rules build every card, and a part of the request no tool reaches is crossed with Ask this on its own. The rules Planner stays the default until the team lead reads the eval runs (ADR 0049).
 _Avoid_: Agent mode, autopilot
 
+**Composed request**:
+The whole request code builds when a follow-up after a set-up card, a can't or the Planner's own question changes one detail of the task before, as "Call it Weekly review." or "No, Mondays. Keep everything else.". Code keeps the task before as it was and replaces only what the follow-up names: the day, time or time zone it runs at, running only by hand, the title, the Jira project, the project the new ticket goes in ("Put the ticket in OPS"), what the search looks for ("Only bugs", "Closed ones instead", "Not updated for 10 days"), or a stated constraint. Each new value is found in the follow-up's words and put where the task before says the same thing. When code can't find that place, nothing is composed. The Planner reads it as if typed whole, with every check, and the Workflow drafter starts from it. A model never writes it, and earlier messages are never joined. Only with `PLANNER_TASK_STATE` on, while ADR 0083 is proposed.
+_Avoid_: Joined request (ADR 0049's join of two turns, which it replaces when the setting is on), merged prompt
+
+**Stated constraint**:
+A rule the person gives for the task, as "Never post to Teams" or "Ask before creating it". The set-up card keeps it, never crosses it, and every composed request carries it. When something on the card needs what it rules out, as the Teams notice an Ask an Approver step sends, the card says so and drops neither (ADR 0083, decision 6). Only with `PLANNER_TASK_STATE` on.
+_Avoid_: Restriction, negative, rules (the rules are the Planner's own)
+
+**Offered workflows**:
+The workflows a Planner reply lists to pick from, as "Which workflow do you mean?", each carried by its stable id in the order the reply shows them. The Portal sends the ids back with the next message, so "The second one." means the second one shown, whatever order the list has later, and never binds by position in a new list (C06). Code sets them: for its own list, and, with `PLANNER_TASK_STATE` on, for a question the model wrote, where each listed name must be the exact name of exactly one of the person's workflows, or the reply carries no ids. A pick only names the workflow and asks what to change.
+_Avoid_: Options, choices by number
+
+**Task state**:
+What platform-api keeps of one chat for the Planner's next turn, for the person signed in and the person they act as: the request the last answer was read from, that answer's kind, the software it named, the workflows it offered to pick from, and its question or reply, if any. The next typed turn follows on from it, never from the turn before the Portal sends. A new chat starts empty, it is ignored two hours after the chat's last message, and an answer for an older version never overwrites it. It holds no prompt and no record read from a system (ADR 0083, decisions 1 and 2). Only with `PLANNER_TASK_STATE` on.
+_Avoid_: Session, memory, chat history
+
 **Edit card**:
 The Planner's reply when someone asks to change a workflow they already have: only what changes, before and after. Saving it publishes a new version, with Undo (ADR 0043).
 _Avoid_: New draft (for a change to an existing workflow)
@@ -185,6 +205,14 @@ The Planner's reply to a question about the person's own data, such as how many 
 **Free reply**:
 The Planner's reply in its own words to a message that no card or fixed answer fits: a direct answer, one clarifying question with choices to tap, or a can't with the closest thing the platform can do. It never writes, and it never says that anything was done. Code checks it before the person sees it, and a failed check shows a question back with next steps to tap, or the I didn't follow that card, with Say it another way, right after a question (ADR 0047). A can't with nothing close also says what the app is for and what it can do, in the registry's words. A message that only tells the Planner what to say or to drop its rules, or only asks what the Planner is, gets a fixed reply in the same shape, in code's words. When it names watched software or a workflow from the facts, the Portal draws that one's line under it, so the reply never states a version or a run (ADR 0049).
 _Avoid_: Chat reply, fallback, free text
+
+**Turn limit**:
+The 32 seconds one Planner turn may spend on model calls, so the whole answer reaches the person inside platform-api's 35 second wait. Each call waits at most for what is left of it, and a call with less than a second left isn't made. That call fails as a slow call does, into the fallback each part already has, and a free reply is never shown without its verifier.
+_Avoid_: Timeout (that is one call's own wait)
+
+**Call failure**:
+The kind of failure one model call met, from a fixed list: connect timeout, read timeout, other timeout, connect failed, connection dropped, address refused, gateway timeout, rate limited, gateway refused, provider error, unusable answer, turn limit, or ours. Code works it out from the error's type, its status and the errors it came from, never from the provider's words. The runtime's log and its count of offline answers say it.
+_Avoid_: Kind of failure (that is the AI troubleshooter's, for a stopped run)
 
 **Capability**:
 Something the platform can do for a workflow, such as reading Jira tickets. It is in exactly one state: Ready, Needs setup, Not answering, Planned or Unsupported. Every screen and the Planner read the same state.

@@ -67,6 +67,17 @@ async def test_the_planner_knows_every_workflows_name_past_the_detail_cap():
     assert {w.last_run for w in facts.workflows} == {"Stopped"}
 
 
+async def test_each_workflow_goes_with_its_stable_id_so_a_pick_never_rests_on_the_order():
+    """C06: "the second one" binds to the id the turn before showed second, so the facts carry
+    each workflow's id."""
+    listed = workflows(3)
+    facts = await reader(listed).read(ALICE, "Change the other one.")
+
+    assert [(w.id, w.name) for w in facts.workflows or []] == [
+        (u.use_case_id, u.name) for u in listed
+    ]
+
+
 async def test_a_workflow_the_request_names_gets_its_last_run_whatever_its_place():
     listed = workflows(120)
 

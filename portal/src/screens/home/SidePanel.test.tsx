@@ -235,8 +235,8 @@ describe('the side panel’s views', () => {
     expect(text(draw({ kind: 'connection', id: 'github' }, { home: fixed }))).toContain('That connection doesn’t need anything from you now.')
   })
 
-  it('keeps today’s run content for an approval, titled Approval until its run is read, with no page until then', () => {
-    const html = draw({ kind: 'approval', id: 'run_01JBA' })
+  it('reads an approval by its own request, titled Approval until its run is read, with no page until then', () => {
+    const html = draw({ kind: 'approval', id: 'apr_01JBA' })
     expect(html).toMatch(/<h2[^>]*>Approval<\/h2>/)
     expect(html).toContain('data-panel="approval"')
     expect(text(html)).toContain('Loading the run')

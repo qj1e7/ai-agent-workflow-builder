@@ -8,7 +8,7 @@ import { AskTheTeam } from '../home/AskTheTeam'
 import { DISCARDED_WORDS, draftedPill, notDraftedWords, revisionWords } from './drafted'
 import { DraftPill } from '../home/Building'
 import { DRAFT_TABS, shownTab, tabsNeedingYou, type DraftTabId, type TabShown } from './draftTabs'
-import { Elapsed, Foot, NotChangedLine, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
+import { Elapsed, Foot, LeftOutLine, NotChangedLine, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
 import styles from './DraftPane.module.css'
 
 /** Said under the Checks tab while nothing has been tried and no fix is offered. */
@@ -41,6 +41,7 @@ function Workspace({ view, tab, onTab }: { view: DraftedWorkflowView; tab: Draft
           <span className={styles['version']}>{revisionWords(view.revision)}</span>
         </div>
         <NotChangedLine view={view} />
+        <LeftOutLine view={view} />
         <Tabs
           className={cx(styles['tabs'])}
           label="Draft sections"

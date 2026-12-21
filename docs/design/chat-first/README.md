@@ -1161,3 +1161,28 @@ The app changed these after a walk of every flow on the local stack. The sketch 
 - **A decided approval** keeps no Until row. **Run history** has its open arrow. An open change says "It’s open in n8n."
 
 New words: "Set your password for n8n first. The link is on your row in Settings, People.", "Carol hasn’t set a password for n8n yet. Only Carol sees the link, on their own row in Settings, People.", "Only Carol sees the link to set it, when Carol signs in. n8n’s sign-in stays Carol’s under Act as.", "Carol is changing it in n8n since Wed 16 Dec, 14:48.", "Discard Carol’s change and its sandbox copy?", "Use react/react", "Use react/react makes a new version for Deploy to live.", "A new version that reads react/react waits for Deploy to live.", "A new version that reads react/react waits for an Approver.", "A new version that reads react/react is being deployed to live.", "facebook/react moved again since this change was made, so it can’t go live. Discard it, then use the new name.", "Reads react/react, the new name of facebook/react on GitHub.", "Needs your approval to go live.", "The team’s channel", "It’s open in n8n.", "Tested against a stand-in, not yet a real Microsoft account." and "AI calls aren’t counted here, because Langfuse, which records them, isn’t set up."
+
+## A slow or failed read of a task, 21 Dec 2026 (C16)
+
+When the Planner took too long to read a task, or couldn't read it, its fallback pointed at the Software watchlist, whatever the task was. Scenario C16 in `docs/handover/planner-development-plan.md` asks for an honest way on that fits the task. The platform has no reading of the task at that point, so it offers no starter now. The words say what happened, that nothing was done, and what Try again does. A missing or refused AI model keeps the Software watchlist, as before.
+
+- A first failure keeps Try again as the main button, with Change it first and Build it with any n8n block.
+- A second failure in a row for the same words, in the same chat, says so, and Change it first becomes the main button. Try again stays.
+
+The sketch has no fallback answer, so its words are here.
+
+New words: "The Planner took too long to read your task. Nothing was saved, started or sent. Try again sends the same words.", "The Planner couldn’t read your task just now. Nothing was saved, started or sent. Try again sends the same words.", "The Planner took too long again. Nothing was saved, started or sent. You can change your words first, or try them again." and "The Planner couldn’t read your task again. Nothing was saved, started or sent. You can change your words first, or try them again."
+
+## Try again keeps the conversation, and a lost answer is told apart, 21 Dec 2026 (C10, C11)
+
+Try again after a slow or failed read used to send the person's last words alone, with nothing before them. The Planner then read "Friday at 9 am" without the task it answered. An offline answer reads nothing, so the chat now passes over it: Try again, a changed request, or a second failure in a row all still carry the task and the question the person was answering. New chat still starts with nothing before it.
+
+When no answer comes back at all, the platform may still have done what was asked, such as starting a draft. "That didn’t send. Try again." was not true then. Every turn now carries a key, and sending the same words again in the same chat reuses it, so the platform finds the draft that turn started rather than making a second. A refusal from the platform keeps the old words, because nothing happened.
+
+New words: "No answer came back, so this may have gone through. Send it again to check. It won’t make a second draft."
+
+## What they asked it never to do stays on the card, 21 Dec 2026 (ADR 0083, proposed, behind PLANNER_TASK_STATE)
+
+With the Planner's task state on, a set-up card keeps the constraints the person stated, such as "Never post to Teams" or "Ask before creating it", rather than crossing them as things it can't do. Under the card, in the same plain text as "The rest of your request:", the chat lists them in the person's own words. When something on the card needs what a constraint rules out, the note beside it says so, so the person decides and nothing is dropped in silence (principle 4). The sketch has no such list. It adds no control: the card's own Ask an Approver step is where they keep or remove the step.
+
+New words: "Kept as you said:" and "The Ask an Approver step sends the Approver a notice in Teams before the ticket is made. Keep the step and let that notice go, or remove the step."

@@ -16,6 +16,7 @@ from agent_runtime.contract import (
     WorkflowFact,
 )
 from agent_runtime.contracts import answer_request
+from agent_runtime.explaining import explain_before_the_model
 from agent_runtime.parts import parts_of
 from agent_runtime.planner_led import led
 from agent_runtime.reading import SkipRead, TaskRead
@@ -272,8 +273,13 @@ BEFORE_THE_MODEL = [
     ("explain it", None),
     ("what does my workflow do?", None),
     ("explain the Morning new-ticket check", "Morning new-ticket check"),
+    ("Show me what would happen. Don't run it.", None),
+    ("What would it do if it ran?", None),
+    ("Show me what it would do, without running it", None),
+    ("Give me a preview, but don't run it yet", None),
 ]
-"""Requests only to explain: a workflow's name, part of one, "it", and what it does."""
+"""Requests only to explain: a workflow's name, part of one, "it", what it does, and what it would
+do without running it (C07)."""
 
 
 @pytest.mark.parametrize(("task", "words"), BEFORE_THE_MODEL)
@@ -419,3 +425,25 @@ def test_the_ai_led_planner_shows_the_rules_explanation_whatever_the_model_chose
         answer=explained("FastAPI release check in plain words"),
         parts=[RequestPart(text=task, mark="will_do")],
     )
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Show me what would happen. Then run it.",
+        "Show me what would happen and post it in Teams",
+        "Don't run it.",
+        "Show me what would happen if Bob approved it",
+        "What would happen to the KAN tickets?",
+        "Show me what would happen. Don't run it. Skip the approval.",
+    ],
+)
+def test_a_preview_with_anything_beside_it_is_no_explanation(task: str):
+    """Only sentences that ask what it would do, or say not to run it, are a preview. Anything
+    more keeps the lanes it had, so an approval or a person is read by the model first."""
+    assert explain_before_the_model(task, FACTS) is None
+
+
+@pytest.mark.parametrize("facts", [PlannerFacts(workflows=[]), None])
+def test_with_no_workflow_a_preview_is_no_explanation(facts: PlannerFacts | None):
+    assert explain_before_the_model("Show me what would happen. Don't run it.", facts) is None
