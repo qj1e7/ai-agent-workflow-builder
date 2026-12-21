@@ -1,5 +1,7 @@
 # Planner baseline against the 18 acceptance scenarios, 21 Dec 2026
 
+Where a row says "Fixed since", the change is on branch `feat/planner-conversation`, and `docs/handover/planner-development-progress.md` gives the result for every scenario. The counts below are the baseline's.
+
 Step 1 of `docs/handover/planner-development-plan.md` asks for a baseline before any change: what the Planner and the chat do today in each of the scenarios C01 to C18. This is that baseline, taken on main at `ea356d16` with fakes and a fixed clock. It covers behavior only. Timings with a real model are not in it yet (see the last section).
 
 **Result.** Of 73 checks, 37 hold today and 36 fail as the scenarios expect. Every failing check is marked as an expected failure that states the required result, so it turns red as "passed unexpectedly" once the behavior is built, and then becomes an ordinary test. The approval check found two gaps, both fixed in #646.
@@ -31,13 +33,13 @@ Step 1 of `docs/handover/planner-development-plan.md` asks for a baseline before
 | C07 | Nothing runs or writes. Fixed since: in both modes, code reads it before any model call as a request to explain the workflow in focus, which shows what it would do, and ticks both parts. | |
 | C08 | The word rule answers before any model call, and "yes" afterwards changes nothing in either mode. Fixed since: platform-api never drafts from a yes alone, even when the runtime misreads it, and a test proves no approval, deploy, run or change to the approval control follows. | |
 | C09 | The fax part is crossed and the rest is kept apart. Nothing reads as done. Fixed since: the drafted workflow, read again, names the part left out, and its card says so. | |
-| C10 | Try again sends the same words in the same chat. A card that answers the retried follow-up offers to draft the whole request the runtime composed, never the follow-up alone. | After an offline answer, the Portal's retry carries no earlier turn, so the task and its answers are lost. |
-| C11 | Within 2 minutes, a retry finds the draft it made. | After 2 minutes it makes a second draft. A lost answer says "That didn't send" even when a draft was made. The Planner request carries no operation id. |
-| C12 | A late Planner answer or failure for chat A stays in chat A. | A late change, a late refusal or a new revision card for chat A lands in chat B. |
-| C13 | A stale edit overwrites nothing, and the typed change stays in the box. | The 409 doesn't name the newest revision, the chat doesn't show it, and Send again repeats the stale revision. |
+| C10 | Try again sends the same words in the same chat. Fixed since: an offline answer is passed over, so Try again carries the task and the question it answers, also after a second failure, and a Chrome spec checks the request bodies. A card that answers the retried follow-up offers to draft the whole request the runtime composed, never the follow-up alone. | |
+| C11 | Within 2 minutes, a retry finds the draft it made. Fixed since: every Planner request carries an Idempotency-Key that a resend of the same words reuses, so a retry after any delay finds the one draft. A lost answer says it may have gone through and offers to send again to check. | |
+| C12 | A late Planner answer or failure for chat A stays in chat A. Fixed since: every change result names its chat, so a late change, refusal or revision card for chat A never lands in chat B. | |
+| C13 | A stale edit overwrites nothing, and the typed change stays in the box. Fixed since: the 409 names the newest revision, the chat shows its card before the target moves, and a change carries an Idempotency-Key. | |
 | C14 | See below. | Fixed in #646. |
 | C15 | A draft made while acting as Carol stays Carol's. A late answer lands only with the person who asked. A trace can't be flagged by another person. Fixed since: a draft's answer that lands after the switch is kept for the identity that pressed. | |
-| C16 | A timeout says so each time, keeps the words and starts nothing. | Every timeout points to the Software watchlist and offers its starter, whatever the task was. |
+| C16 | A timeout says so each time, keeps the words and starts nothing. Fixed since: a slow or failed read offers no starter, says nothing was saved, started or sent, and leads with Change it first on a second failure. | |
 | C17 | "Why did it stop?" shows the stopped run, and nothing runs. Fixed since: "Help me fix that." right after it stays with that run, whose card shows the failed step and the next step to press, and platform-api never drafts from those words. | |
 | C18 | A card Teams took and one it refused read differently. Fixed since: a post that timed out, and may have gone, reads as not confirmed, apart from a refusal, and the box names who reads a request before it is saved. | |
 
