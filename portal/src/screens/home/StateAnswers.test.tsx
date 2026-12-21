@@ -166,7 +166,7 @@ describe('the requests an approve is sent to (approve the upgrade tickets)', () 
     const html = draw(answered(decide as PlannerReply), { me: BOB })
     const opens = [...html.matchAll(/data-opens="([^"]+)"/g)].map((match) => match[1])
     expect(opens.length).toBeGreaterThan(0)
-    expect(opens).toEqual((bobHome as HomeOut).approvals.slice(0, opens.length).map((request) => `approval:${request.run_id}`))
+    expect(opens).toEqual((bobHome as HomeOut).approvals.slice(0, opens.length).map((request) => `approval:${request.approval_id}`))
   })
 })
 
@@ -174,7 +174,7 @@ describe('a request that waits for someone else’s yes (approve, asked by the p
   it('shows Alice their own request as its card, led by who it waits for, with Open and no way to decide', () => {
     const html = draw(answered(decide as PlannerReply), { me: ALICE })
     expect(text(html)).toContain('This waits for Bob. Create 1 Jira ticket Waiting for approval Upgrade LangGraph from 1.2.14 to 1.2.16 Open')
-    expect(html).toMatch(/<button[^>]*data-opens="approval:run_01JB8"[^>]*>Open<\/button>/)
+    expect(html).toMatch(/<button[^>]*data-opens="approval:apr_01JB8"[^>]*>Open<\/button>/)
     expect(text(html)).not.toMatch(/Review and decide|\bApprove\b|Nothing is waiting/)
   })
 

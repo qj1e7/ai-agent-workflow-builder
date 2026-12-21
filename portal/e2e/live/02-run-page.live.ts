@@ -811,7 +811,7 @@ for (const width of WIDTHS) {
 }
 
 test('KEYS-APPR: Ask, the decline reasons and Decline with the keyboard only, each with a visible focus', async ({ browser, backend }) => {
-  const { runId, approvalId } = await backend.waitingRun('alice')
+  const { approvalId } = await backend.waitingRun('alice')
   const { context, page } = await opened(browser, 'bob', 1280)
   await page.goto('/')
   await expect(heading(page)).toBeVisible()
@@ -824,7 +824,7 @@ test('KEYS-APPR: Ask, the decline reasons and Decline with the keyboard only, ea
   await tabTo(page, review, 40)
   expect(await ringShows(page), 'the request’s row on Home has a visible focus').toBe(true)
   await page.keyboard.press('Enter')
-  await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`))
+  await expect(page).toHaveURL(new RegExp(`/approvals/${approvalId}$`))
   await expect(state(page)).toHaveText('Waiting for approval')
   await tabTo(page, page.getByRole('button', { name: 'Ask Alice', exact: true }))
   expect(await ringShows(page), 'Ask has a visible focus').toBe(true)
@@ -1013,7 +1013,7 @@ test.describe('what a run didn’t check', () => {
   })
 
   test('KEYS-C: bob reviews a check with something not checked and approves it with the keyboard only', async ({ browser, backend }, info) => {
-    const { runId, approvalId } = await backend.waitingRunWithUnread('alice')
+    const { approvalId } = await backend.waitingRunWithUnread('alice')
     const { context, page } = await opened(browser, 'bob', 1280)
     await page.goto('/')
     await expect(heading(page)).toBeVisible()
@@ -1024,7 +1024,7 @@ test.describe('what a run didn’t check', () => {
     await tabTo(page, page.locator(`li[data-home-item="approval:${approvalId}"]`).getByRole('link'))
     expect(await ringShows(page), 'the request’s row on Home has a visible focus').toBe(true)
     await page.keyboard.press('Enter')
-    await expect(page).toHaveURL(new RegExp(`/runs/${runId}$`))
+    await expect(page).toHaveURL(new RegExp(`/approvals/${approvalId}$`))
     await tabTo(page, page.getByRole('button', APPROVE), 30)
     expect(await ringShows(page), 'Approve has a visible focus').toBe(true)
     await shot(page, info, 'r14-keys-c-approve-focused-1280')

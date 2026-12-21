@@ -1,7 +1,7 @@
 import { lazy, Suspense, useCallback, useEffect, useRef, type ReactNode } from 'react'
 import { useHome } from '../../api/homeQueries'
 import { useDrafted } from '../../api/draftedQueries'
-import { useRun, useUseCase, useWatchlist } from '../../api/queries'
+import { useApproval, useRun, useUseCase, useWatchlist } from '../../api/queries'
 import { Segmented } from '../../ui/Segmented'
 import { Button, ButtonLink } from '../../ui/Button'
 import { escapeIsFree } from '../../ui/escape'
@@ -39,7 +39,8 @@ const ApprovalPanel = lazy(() => import('../run/RunPanel').then((module) => ({ d
  */
 function useHead(item: PanelItem): PanelHead {
   const useCase = useUseCase(item.kind === 'workflow' || item.kind === 'build' ? item.id : '')
-  const run = useRun(item.kind === 'run' || item.kind === 'approval' ? item.id : '')
+  const approval = useApproval(item.kind === 'approval' ? item.id : '', { enabled: item.kind === 'approval' })
+  const run = useRun(item.kind === 'run' ? item.id : item.kind === 'approval' ? (approval.data?.run_id ?? '') : '')
   const watchlist = useWatchlist({ enabled: item.kind === 'software' || item.kind === 'watchlist' })
   const home = useHome({ enabled: item.kind === 'connection' })
   const draft = useDrafted(item.kind === 'draft' ? item.id : '')
@@ -61,7 +62,8 @@ function useHead(item: PanelItem): PanelHead {
     case 'run':
     case 'approval': {
       const shown = run.isError ? undefined : run.data
-      return shown ? { title: shown.use_case_name, page: `/runs/${shown.run_id}` } : { title: item.kind === 'run' ? 'Run' : 'Approval', page: null }
+      if (!shown) return { title: item.kind === 'run' ? 'Run' : 'Approval', page: null }
+      return { title: shown.use_case_name, page: item.kind === 'run' ? `/runs/${shown.run_id}` : `/approvals/${item.id}` }
     }
     case 'software': {
       const row = watchlist.data?.software.find((software) => software.id === item.id)

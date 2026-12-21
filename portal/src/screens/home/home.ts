@@ -580,8 +580,9 @@ export type Action =
   | { readonly kind: 'n8n'; readonly label: string; readonly useCaseId: string }
   | { readonly kind: 'rename'; readonly label: string; readonly useCaseId: string }
 
-const runItem = (runId: string): PanelItem => ({ kind: 'run', id: runId })
-export const approvalItem = (runId: string): PanelItem => ({ kind: 'approval', id: runId })
+export const runItem = (runId: string): PanelItem => ({ kind: 'run', id: runId })
+/** A request opened in the side panel, by its own id, so the panel shows that request and never a later one on the same run (review F01). */
+export const approvalItem = (approvalId: string): PanelItem => ({ kind: 'approval', id: approvalId })
 
 /**
  * The buttons of an item. `moved` names the press for a workflow turned off because a system it uses moved, as `movedPress` reads
@@ -593,7 +594,7 @@ export function actionsOf(need: Need, modelOff = false, moved: string = TURN_IT_
     case 'live_check':
       return need.item.live_check.fix_by === 'n8n_copy' && mayOpenN8n ? [{ kind: 'n8n', label: OPEN_IN_N8N, useCaseId: need.item.use_case_id }] : []
     case 'approval':
-      return [{ kind: 'open', label: 'Review and decide', to: `/runs/${need.item.run_id}`, item: approvalItem(need.item.run_id) }]
+      return [{ kind: 'open', label: 'Review and decide', to: `/approvals/${need.item.approval_id}`, item: approvalItem(need.item.approval_id) }]
     case 'deploy':
       return [{ kind: 'open', label: 'Review and decide', to: need.item.link }]
     case 'connection':
@@ -641,7 +642,7 @@ export function openPathOf(need: Need): string {
 export function panelItemOf(need: Need): PanelItem | null {
   switch (need.kind) {
     case 'approval':
-      return approvalItem(need.item.run_id)
+      return approvalItem(need.item.approval_id)
     case 'stopped':
     case 'declined':
     case 'question':
