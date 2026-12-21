@@ -51,7 +51,7 @@ from agent_runtime.answers import (
     word_rule_refusal,
 )
 from agent_runtime.call_failures import failure_of, note
-from agent_runtime.composed import composed_request
+from agent_runtime.composed import Composed, composed_request
 from agent_runtime.contract import (
     CLOCK_PATTERN,
     AbilitiesAnswer,
@@ -76,6 +76,7 @@ from agent_runtime.contract import (
     ResumeAnswer,
     ScheduleChange,
     SetupCardAnswer,
+    TaskField,
     WatchDay,
     WatchlistAnswer,
     WhichSoftwareAnswer,
@@ -389,16 +390,17 @@ CARD_KINDS: Final = (SetupCardAnswer, PartAnswer, CantAnswer, WatchlistAnswer, R
 RELEASE_CHECKS: Final = (SetupCardAnswer, PartAnswer, CantAnswer)
 
 
-def joined_request(request: AnswerRequest) -> str | Invalid:
+def joined_request(request: AnswerRequest) -> Composed | Invalid:
     """The turn before's typed request followed by the message, unchanged, as one request
     (decision 5). Code builds it: the model only asks for it. A full stop keeps the two turns'
     clauses apart. With the task state on, it is the composed request instead (ADR 0083), the
-    task before with only the fields the message changes, and raw turns are never joined."""
+    task before with only the fields the message changes, with their names, and raw turns are
+    never joined."""
     if task_state_on():
         composed = composed_request(request)
         if composed is None:
             return Invalid(NOT_COMPOSED)
-        return composed.request
+        return composed
     earlier = request.previous
     if earlier is None or earlier.kind not in JOINABLE:
         return Invalid(
@@ -409,7 +411,7 @@ def joined_request(request: AnswerRequest) -> str | Invalid:
     joined = f"{before} {now}" if re.search(r"[.!?,;:]$", before) else f"{before}. {now}"
     if len(joined) > TASK_LIMIT:
         return Invalid("The two turns are too long for one request. Use reply to ask again.")
-    return joined
+    return Composed(joined, ())
 
 
 NOT_COMPOSED: Final = (
@@ -424,17 +426,19 @@ def _set_up(raw: Mapping[str, Any], turn: Turn) -> Acted:
     args = SetUpWorkflow.model_validate(raw)
     if not turn.request.changes_workflows:
         return Invalid(APPROVER_CANT)
+    changed: list[TaskField] = []
     if not args.join_before:
         front, text = turn.front, turn.request.task
     else:
-        joined = joined_request(turn.request)
-        if isinstance(joined, Invalid):
-            return joined
+        whole = joined_request(turn.request)
+        if isinstance(whole, Invalid):
+            return whole
+        joined, changed = whole.request, list(whole.changed)
         refused = word_rule_refusal(joined)
         if refused is not None:
             parts = parts_of(None, joined, refused)
-            whole = joined if task_state_on() else None
-            answered = Answered(answer=refused, parts=parts, request=whole)
+            said = joined if task_state_on() else None
+            answered = Answered(answer=refused, parts=parts, request=said, changed=changed)
             return Shown(answered, visible_words(joined))
         read = read_front(joined, turn.request, turn.chat_for)
         if isinstance(read, ModelProblem):
@@ -457,8 +461,10 @@ def _set_up(raw: Mapping[str, Any], turn: Turn) -> Acted:
         # The composed request is what was read, so the answer carries it, with whether it
         # asks for a task, for the platform to draft from it and the Portal to send it back.
         task = asks_for_a_task(front.read, text)
-        whole = Answered(answer=answer, parts=parts, asks_for_a_task=task, request=text)
-        return Shown(whole, visible_words(text))
+        read_whole = Answered(
+            answer=answer, parts=parts, asks_for_a_task=task, request=text, changed=changed
+        )
+        return Shown(read_whole, visible_words(text))
     return Shown(Answered(answer=answer, parts=parts), visible_words(text))
 
 

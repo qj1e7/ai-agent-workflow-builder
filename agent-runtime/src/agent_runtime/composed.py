@@ -14,13 +14,15 @@ verdict and the coverage check. A follow-up that holds anything else, as a new t
 question, is not composed, and gets today's answer.
 
 The task before is `previous.request`: the composed request of the turn before when it had one,
-which the Portal sends back, or what was typed."""
+or what was typed. With the same setting on, platform-api builds `previous` from the task state
+it keeps for the chat, so a client can't forge it. The answer names the fields that changed
+(`Answered.changed`), never their values, for the turn's trace (decision 9)."""
 
 import re
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
-from agent_runtime.contract import AnswerRequest
+from agent_runtime.contract import AnswerRequest, TaskField
 from agent_runtime.planner import visible_words
 from agent_runtime.reading import BY_HAND, NOT_BY_HAND, schedule_phrases
 from agent_runtime.task_state import ASK_FIRST, MANUAL, NEVER, TITLE, ZONE, title_in
@@ -35,7 +37,7 @@ NEEDS_A_TASK_BEFORE: Final = frozenset({"cant", "reply_clarify"})
 """Answers that may follow a question rather than a task, so the request before must not be one
 itself."""
 
-type FieldName = Literal["schedule", "by_hand", "title", "project", "constraint"]
+type FieldName = TaskField
 
 QUESTION: Final = re.compile(
     r"\?\s*$|^\s*(?:which|what|what's|how|is|are|do|does|did|when|why|who|whose|can|could|"

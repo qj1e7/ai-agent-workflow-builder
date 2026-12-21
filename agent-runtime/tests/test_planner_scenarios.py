@@ -306,6 +306,7 @@ def test_c02_call_it_weekly_review_renames_the_draft_and_keeps_the_rest(
     assert crossed(result) == []
     assert [c.text for c in card.constraints] == ["Ask before creating it", "Never post to Teams"]
     assert result.request == C02_COMPOSED
+    assert result.changed == ["title"], "the answer names the field it changed, not its value"
 
 
 @pytest.mark.parametrize("mode", modes())
@@ -387,6 +388,7 @@ def test_c03_actually_fridays_at_9am_singapore_time_replaces_only_the_trigger(
     assert row(card, "where").text == "Jira project KAN"
     assert crossed(result) == []
     assert result.request == C03_FRIDAYS
+    assert result.changed == ["schedule"]
 
 
 @pytest.mark.parametrize("mode", modes())
@@ -403,6 +405,7 @@ def test_c03_no_mondays_keep_everything_else_changes_only_the_day(mode: PlannerM
     assert row(card, "where").text == "Jira project KAN"
     assert crossed(result) == []
     assert result.request == C03_MONDAYS
+    assert result.changed == ["schedule"]
 
 
 # C05. With a draft set to Monday at 9 am: "Who would approve this?" / "Make it 10 am instead."

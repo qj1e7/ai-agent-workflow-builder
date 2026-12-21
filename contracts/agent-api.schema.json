@@ -619,6 +619,14 @@
           "title": "Asks For A Task",
           "type": "boolean"
         },
+        "changed": {
+          "description": "With request, the names of the task's fields the follow-up changed, never their values: schedule (its day, time or time zone), by_hand, title, project or constraint (ADR 0083, decision 9). The turn's trace records them. Empty, and left out, when the answer was read from the message alone.",
+          "items": {
+            "$ref": "#/$defs/TaskField"
+          },
+          "title": "Changed",
+          "type": "array"
+        },
         "parts": {
           "description": "Every clause of the request, in order, with what happened to it. None is dropped. Thanks and please get no part.",
           "items": {
@@ -638,7 +646,7 @@
             }
           ],
           "default": null,
-          "description": "The composed request this answer was read from, when code built it from the task before and this message, a follow-up that answers or changes it (ADR 0083, decision 5). The parts mark it, and the platform drafts from it, never from the follow-up's words alone. The Portal sends it back as previous.request. Null, and left out, when the answer was read from the message alone.",
+          "description": "The composed request this answer was read from, when code built it from the task before and this message, a follow-up that answers or changes it (ADR 0083, decision 5). The parts mark it, and the platform drafts from it, never from the follow-up's words alone. It is the next turn's previous.request: the Portal sends it back, or, with PLANNER_TASK_STATE on, platform-api keeps it in the chat's task state. Null, and left out, when the answer was read from the message alone.",
           "title": "Request"
         },
         "status": {
@@ -3848,7 +3856,7 @@
     },
     "PreviousTurn": {
       "additionalProperties": false,
-      "description": "The turn before the one being answered, sent by the Portal with the next typed request.",
+      "description": "The turn before the one being answered, sent by the Portal with the next typed request.\nWith PLANNER_TASK_STATE on, platform-api builds it from the task state it keeps for the chat\ninstead, and the Portal's copy is ignored (ADR 0083).",
       "properties": {
         "answer": {
           "anyOf": [
@@ -5251,6 +5259,16 @@
       ],
       "title": "TaskFailed",
       "type": "object"
+    },
+    "TaskField": {
+      "enum": [
+        "schedule",
+        "by_hand",
+        "title",
+        "project",
+        "constraint"
+      ],
+      "type": "string"
     },
     "TaskFinished": {
       "additionalProperties": false,

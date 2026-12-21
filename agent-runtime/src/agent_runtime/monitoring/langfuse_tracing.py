@@ -34,6 +34,7 @@ from agent_runtime.monitoring.tracing import (
     answer_kind,
     code_flags,
     fell_back_notes,
+    task_metadata,
 )
 from agent_runtime.summary import ChatFor
 
@@ -332,7 +333,7 @@ class LangfuseTracing:
                 outcome = TurnOutcome(result, time.monotonic() - started, why)
                 flags = code_flags(outcome)
                 kind = answer_kind(result)
-                metadata = {"answer_kind": kind}
+                metadata = {"answer_kind": kind, **task_metadata(result)}
                 if outcome.fell_back is not None:
                     metadata["fell_back"] = outcome.fell_back
                 if flags:
