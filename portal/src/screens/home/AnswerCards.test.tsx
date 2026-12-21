@@ -8,6 +8,8 @@ import ownTime from '../../../../contracts/fixtures/planner/answer.watchlist.own
 import statuses from '../../../../contracts/fixtures/watchlist/statuses.json'
 import heldSchedule from '../../../../contracts/fixtures/watchlist/schedule.held.json'
 import offline from '../../../../contracts/fixtures/planner/answer.offline.json'
+import offlineTooSlow from '../../../../contracts/fixtures/planner/answer.offline.too_slow.json'
+import offlineTrouble from '../../../../contracts/fixtures/planner/answer.offline.trouble.json'
 import modelFailing from '../../../../contracts/fixtures/planner/answer.offline.model_failing.json'
 import modelFailingBob from '../../../../contracts/fixtures/planner/answer.offline.model_failing.bob.json'
 import part from '../../../../contracts/fixtures/planner/answer.part.json'
@@ -669,12 +671,19 @@ describe('the offline answer', () => {
     const refused = draw({ ...(offline as OfflineReply), why: 'model_refused' })
     expect(buttons(refused)).toEqual(['Open the Software watchlist', 'Check the AI model'])
     expect(refused).toMatch(/<a[^>]*href="\/settings\?tab=model"[^>]*>Check the AI model<\/a>/)
-    for (const why of ['too_slow', 'trouble'] as const) expect(buttons(draw({ ...(offline as OfflineReply), why }))).toEqual(['Try again', 'Change it first', 'Open the Software watchlist'])
+  })
+
+  it('after a slow or failed read, offers their words again and no starter, as nothing ties one to their task (C16)', () => {
+    for (const reply of [offlineTooSlow, offlineTrouble] as OfflineReply[]) {
+      const html = draw(reply)
+      expect(buttons(html), reply.why).toEqual(['Try again', 'Change it first'])
+      expect(html, 'no empty list of starters').not.toContain('<ul')
+    }
   })
 
   it('after a timeout, offers their exact words again, sent as they were or put back in the box to change (review F30)', () => {
     const typed = 'Raise a Jira ticket in KAN after an Approver says yes, when I press Run now'
-    const html = draw({ ...(offline as OfflineReply), why: 'too_slow' }, { typed })
+    const html = draw(offlineTooSlow as OfflineReply, { typed })
     expect(buttons(html).slice(0, 2)).toEqual(['Try again', 'Change it first'])
     expect(html.match(/class="[^"]*_primary_[^"]*"/g) ?? [], 'one main button, Try again').toHaveLength(1)
     for (const why of ['no_model', 'model_refused', 'model_failing'] as const) expect(buttons(draw({ ...(offline as OfflineReply), why }, { typed }))).not.toContain('Try again')

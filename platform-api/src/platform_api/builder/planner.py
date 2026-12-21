@@ -43,6 +43,7 @@ from platform_api.builder.planning import (
     CANT_ANSWER_QUESTIONS,
     CANT_READ_TASK,
     FALLBACK_WORDS,
+    READ_FAILED,
     REFUSED_REASONS,
     STARTERS,
     FallbackWhy,
@@ -730,7 +731,11 @@ class OfflineReply(Reply):
         "told to ask one (ADR 0069). For model_failing it is for whoever asked, in the words "
         "Settings, AI model shows."
     )
-    starters: list[StarterView]
+    starters: list[StarterView] = Field(
+        description="Pages to start from while the AI model itself is the trouble. Empty for "
+        "too_slow and trouble: the way on is the same words again, and the platform has no "
+        "reading of the task to match a starter to."
+    )
 
 
 class N8nReply(Reply):
@@ -921,12 +926,14 @@ class RegistryUnavailable:
 
 def offline(why: FixedFallback, admin: bool = True) -> OfflineReply:
     """The fallback in place of the Planner. Its fix in Settings goes to an Admin, who changes
-    Settings (ADR 0069); anyone else is told to ask one."""
+    Settings (ADR 0069); anyone else is told to ask one. A slow or failed read offers no starter
+    (`READ_FAILED`)."""
     if not admin and why in ("no_model", "model_refused"):
         message = ASK_AN_ADMIN_WORDS[why]
     else:
         message = FALLBACK_WORDS[why]
-    return OfflineReply(why=why, message=message, starters=list(STARTERS))
+    starters = [] if why in READ_FAILED else list(STARTERS)
+    return OfflineReply(why=why, message=message, starters=starters)
 
 
 def model_failing(model: ConnectionCheck, operator: bool, admin: bool = False) -> OfflineReply:
@@ -1286,10 +1293,10 @@ class PlannerFront:
             case NoModel():
                 return offline("no_model", may_change_settings(viewer.roles)), False, []
             case RuntimeDown(detail=detail):
-                log.warning("The Planner's answer fell back to the starters: %s", detail)
+                log.warning("The Planner's answer fell back to the offline answer: %s", detail)
                 return offline("trouble"), False, []
             case ModelProblem(reason=reason):
-                log.warning("The Planner's answer fell back to the starters: %s", reason)
+                log.warning("The Planner's answer fell back to the offline answer: %s", reason)
                 failing = await self._model_failing() if reason == "failed" else None
                 if failing is not None:
                     return (

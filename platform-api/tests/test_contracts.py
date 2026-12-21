@@ -295,6 +295,7 @@ PARSERS: dict[str, TypeAdapter[Any]] = {
     "planner/answer.edit.how_often.json": TypeAdapter(PlannerReply),
     "planner/answer.offline.json": TypeAdapter(PlannerReply),
     "planner/answer.offline.too_slow.json": TypeAdapter(PlannerReply),
+    "planner/answer.offline.trouble.json": TypeAdapter(PlannerReply),
     "planner/answer.offline.model_failing.json": TypeAdapter(PlannerReply),
     "planner/answer.offline.model_failing.bob.json": TypeAdapter(PlannerReply),
     "planner/check-part.in.json": TypeAdapter(CheckPartIn),

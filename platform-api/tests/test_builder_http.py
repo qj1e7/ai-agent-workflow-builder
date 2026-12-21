@@ -1092,6 +1092,9 @@ async def test_a_broken_answer_is_the_offline_answer_never_a_guess(
     assert (reply["answer"], reply["why"]) == ("offline", why)
     assert set(reply) == {"parts", "trace_id", "answer", "why", "message", "starters"}
     assert reply["trace_id"] is None
+    # A slow or failed read is retried with the same words, so no starter stands in for the task.
+    offered = [s["name"] for s in cast(list[dict[str, str]], reply["starters"])]
+    assert offered == ([] if why in ("too_slow", "trouble") else ["Keep our software up to date"])
 
 
 async def test_a_model_that_refused_the_call_says_so_and_where_to_look(front: Front):
@@ -1214,8 +1217,8 @@ async def test_the_planner_says_calls_fail_only_once_settings_does(
     reply = await say(front)
     assert (reply["why"], reply["message"]) == (
         "trouble",
-        "The Planner couldn’t read your task just now. Try again, or start from the Software "
-        "watchlist.",
+        "The Planner couldn’t read your task just now. Nothing was saved, started or sent. "
+        "Try again sends the same words.",
     )
 
 

@@ -26,6 +26,7 @@ import { ExplainAnswer } from '../explain/ExplainAnswer'
 import { RemoveSoftwareAnswer } from './RemoveSoftware'
 import { AnyBlockLink } from '../drafted/AnyBlockLink'
 import { HandsOver } from './handOver'
+import { readFailed } from './threadState'
 import { DraftedCard } from '../drafted/DraftedCard'
 import partsStyles from './PartsList.module.css'
 import styles from './Planner.module.css'
@@ -528,44 +529,56 @@ const STARTER_PAGES: Readonly<Record<OfflineReply['starters'][number]['opens'], 
  */
 const MODEL_BUTTON: Partial<Record<OfflineReply['why'], string>> = { no_model: 'Connect a model', model_refused: 'Check the AI model', model_failing: 'Check the AI model' }
 
-/** A slow or a failed answer is worth trying again as it was. The model's own trouble needs Settings first. */
-const RETRIES: ReadonlySet<OfflineReply['why']> = new Set(['too_slow', 'trouble'])
 export const TRY_AGAIN = 'Try again'
 export const EDIT_FIRST = 'Change it first'
 
 /**
  * The Planner's fallback. When it was slow or failed, Try again sends their exact words again, Change it first puts them back in the
- * box, and the drafter can take the same words, so a timeout never leaves them retyping a long request (review F30).
+ * box, and the drafter can take the same words, so a timeout never leaves them retyping a long request (review F30). The platform
+ * offers no starter then, as nothing ties one to their task (C16). When the same words failed just before, Change it first leads.
  */
-export function OfflineAnswer({ reply, typed = '', page = null }: { reply: OfflineReply; typed?: string; page?: Page | null }) {
+export function OfflineAnswer({ reply, typed = '', page = null, again = false }: { reply: OfflineReply; typed?: string; page?: Page | null; again?: boolean }) {
   const main = useMainButton()
   const admin = canChangeSettings(useMe().data)
   const button = admin ? MODEL_BUTTON[reply.why] : undefined
-  const retry = page !== null && typed.trim() !== '' && RETRIES.has(reply.why)
+  const retry = page !== null && typed.trim() !== '' && readFailed(reply)
   return (
     <>
       {retry ? (
         <>
           <div className={styles['buttons']}>
-            <Button variant={main} onClick={() => page.ask(typed)}>
-              {TRY_AGAIN}
-            </Button>
-            <Button onClick={() => page.edit(typed)}>{EDIT_FIRST}</Button>
+            {again ? (
+              <>
+                <Button variant={main} onClick={() => page.edit(typed)}>
+                  {EDIT_FIRST}
+                </Button>
+                <Button onClick={() => page.ask(typed)}>{TRY_AGAIN}</Button>
+              </>
+            ) : (
+              <>
+                <Button variant={main} onClick={() => page.ask(typed)}>
+                  {TRY_AGAIN}
+                </Button>
+                <Button onClick={() => page.edit(typed)}>{EDIT_FIRST}</Button>
+              </>
+            )}
           </div>
           <AnyBlockLink words={typed} />
         </>
       ) : null}
-      <ul className={styles['starters']}>
-        {reply.starters.map((starter) => (
-          <li key={starter.name} className={styles['starter']}>
-            <div>
-              <b>{starter.name}</b>
-              <span className={styles['note']}>{starter.what}</span>
-            </div>
-            <ButtonLink to={STARTER_PAGES[starter.opens].to}>{STARTER_PAGES[starter.opens].label}</ButtonLink>
-          </li>
-        ))}
-      </ul>
+      {reply.starters.length > 0 ? (
+        <ul className={styles['starters']}>
+          {reply.starters.map((starter) => (
+            <li key={starter.name} className={styles['starter']}>
+              <div>
+                <b>{starter.name}</b>
+                <span className={styles['note']}>{starter.what}</span>
+              </div>
+              <ButtonLink to={STARTER_PAGES[starter.opens].to}>{STARTER_PAGES[starter.opens].label}</ButtonLink>
+            </li>
+          ))}
+        </ul>
+      ) : null}
       {button ? (
         <div className={styles['buttons']}>
           <ButtonLink variant={main} to="/settings?tab=model">
@@ -662,10 +675,12 @@ interface AnswerProps {
   readonly focus?: string | null
   /** When the person sent what this answers, so a draft it started counts its time from the press. */
   readonly pressed?: number | null
+  /** Whether it is a second failed read in a row of the same words (failedAgain in threadState). */
+  readonly again?: boolean
 }
 
 /** The body of one Planner answer, past its sentence. The state answers are in StateAnswers, and the edit card draws its own sentence. */
-export function Answer({ reply, typed, page, focus = null, pressed = null }: AnswerProps) {
+export function Answer({ reply, typed, page, focus = null, pressed = null, again = false }: AnswerProps) {
   const asker = useAsker()
   switch (reply.answer) {
     case 'setup_card':
@@ -707,7 +722,7 @@ export function Answer({ reply, typed, page, focus = null, pressed = null }: Ans
     case 'ideas':
       return <IdeasAnswer page={page} />
     case 'offline':
-      return asker === 'operator' ? <OfflineAnswer reply={reply} typed={typed} page={page} /> : null
+      return asker === 'operator' ? <OfflineAnswer reply={reply} typed={typed} page={page} again={again} /> : null
     case 'question': {
       const names = questionActions(reply, asker)
       if (names.length === 0) return <LookedAt sections={reply.looked_at} />

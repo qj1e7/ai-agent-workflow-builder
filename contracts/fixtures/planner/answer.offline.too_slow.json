@@ -3,12 +3,6 @@
   "trace_id": null,
   "answer": "offline",
   "why": "too_slow",
-  "message": "The Planner took too long to read your task. Try again, or start from the Software watchlist.",
-  "starters": [
-    {
-      "name": "Keep our software up to date",
-      "what": "Add the software your team runs. The Software watchlist checks each one for new releases, with one approval for all the upgrade tickets.",
-      "opens": "software_watchlist"
-    }
-  ]
+  "message": "The Planner took too long to read your task. Nothing was saved, started or sent. Try again sends the same words.",
+  "starters": []
 }

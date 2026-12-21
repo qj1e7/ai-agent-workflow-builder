@@ -100,6 +100,20 @@ export function draftedIn(message: Message): string | null {
 /** A message the Planner answered, however it was made. */
 export const isAnswer = (message: Message): boolean => message.kind === 'reply' || message.kind === 'behind' || message.kind === 'drafted'
 
+/** An offline answer to a read that was too slow or failed. The same words are worth trying again. The model’s own trouble needs Settings first. */
+export const readFailed = (reply: PlannerReply): boolean => reply.answer === 'offline' && (reply.why === 'too_slow' || reply.why === 'trouble')
+
+/**
+ * Whether the answer at `index` is a second failed read in a row of the same words (C16): the answer just before it failed to read
+ * them too. A thread is one chat, and New chat starts an empty one, so two chats never count as a row.
+ */
+export function failedAgain(messages: readonly Message[], index: number): boolean {
+  const now = messages[index]
+  if (now?.kind !== 'reply' || !readFailed(now.reply)) return false
+  const before = messages.slice(0, index).findLast((message) => message.kind !== 'me' && message.kind !== 'thinking')
+  return before?.kind === 'reply' && readFailed(before.reply) && before.typed.trim() === now.typed.trim()
+}
+
 export const isThinking = (thread: Thread): boolean => thread.messages.some((m) => m.kind === 'thinking')
 
 /** The turn the next typed request may follow on from: what the person asked, the software the Planner named, and the words it answered with. */
