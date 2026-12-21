@@ -667,6 +667,20 @@ async def test_c18_a_card_teams_took_and_one_it_refused_read_differently(team: T
     )
 
 
+async def test_c18_a_post_that_never_left_reads_as_not_posted(team: TeamLab):
+    """A flow that couldn't be reached never got the card, so it reads as a refusal does, never
+    as one that may have gone."""
+    posts = await requests_flow(team)
+    posts.flow.status = 400
+    refused = (await team.send(ASK, key="refused")).json()
+    posts.flow.status = 202
+    posts.flow.error = httpx.ConnectError("cannot reach the flow")
+
+    never_left = (await team.send(ASK, key="never-left")).json()
+
+    assert never_left["not_posted_because"] == refused["not_posted_because"]
+
+
 async def test_c18_a_post_that_timed_out_is_told_apart_from_a_refusal(team: TeamLab):
     """A post with no answer within the time limit may still have reached Teams, so it is
     reported apart from one Teams refused, and never as posted."""

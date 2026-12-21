@@ -88,17 +88,11 @@ _history = ConfirmationStore()
 
 
 class FlowDidNotAnswer(Exception):
-    """The post may or may not have gone. Its message names no address, only why. `maybe_sent`
-    is False only when the post surely never left, as when the flow's host could not be reached,
-    and True once it may have, as when the flow took it and then gave no answer in time."""
+    """The post may or may not have gone. Its message names no address, only why."""
 
-    def __init__(self, why: str, maybe_sent: bool = True) -> None:
+    def __init__(self, why: str, *, before_send: bool = False) -> None:
         super().__init__(why)
-        self.maybe_sent = maybe_sent
-
-
-NEVER_SENT: Final = (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
-"""Failures that come before any byte of the post leaves, so it surely never reached the flow."""
+        self.before_send = before_send
 
 
 class FlowPoster:
@@ -126,10 +120,10 @@ class FlowPoster:
                 record.call_answered(response.status_code)
                 await response.aclose()
         except Exception as error:
-            maybe_sent = isinstance(error, httpx.TransportError) and not isinstance(
-                error, NEVER_SENT
+            before = isinstance(
+                error, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
             )
-            raise FlowDidNotAnswer(type(error).__name__, maybe_sent) from None
+            raise FlowDidNotAnswer(type(error).__name__, before_send=before) from None
         return response.status_code
 
     async def close(self) -> None:
