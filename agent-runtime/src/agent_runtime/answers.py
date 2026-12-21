@@ -110,6 +110,7 @@ from agent_runtime.parts import (
     OWN_WORK_NOTE,
     a_lone_write,
     all_answered,
+    all_asked,
     asks_how_to_start,
     locate,
     only_about_the_app,
@@ -184,6 +185,7 @@ from agent_runtime.watch_words import (
     watches_it,
     watches_them,
 )
+from agent_runtime.which_one import which_one
 
 __all__ = [
     "SkipRead",
@@ -1977,7 +1979,7 @@ def answer_task(
     refused = word_rule_refusal(request.task)
     if refused is not None:
         return Answered(answer=refused, parts=parts_of(None, request.task, refused))
-    explained = explained_first(request) or followed_up_first(request)
+    explained = explained_first(request) or followed_up_first(request) or which_one_first(request)
     if explained is not None:
         return explained
     drafted = about_the_open_draft(request, chat_for)
@@ -2066,6 +2068,17 @@ def followed_up_first(request: AnswerRequest) -> Answered | None:
     if stopped is None:
         return None
     return Answered(answer=stopped, parts=all_answered(request.task), asks_for_a_task=False)
+
+
+def which_one_first(request: AnswerRequest) -> Answered | None:
+    """Code's answer, with no model call, to "Change the other one." and "The second one."
+    (`which_one`): the workflows to pick from with their stable ids, or the one workflow a pick
+    binds to by id, and the question of what to change. Every part is that question, and no task
+    is asked for, so nothing is changed or drafted from those words (C06)."""
+    which = which_one(request)
+    if which is None:
+        return None
+    return Answered(answer=which, parts=all_asked(request.task), asks_for_a_task=False)
 
 
 def _answer(read: TaskRead, request: AnswerRequest, chat_for: ChatFor) -> PlannerAnswer:

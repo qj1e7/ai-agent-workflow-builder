@@ -991,7 +991,18 @@ some."""
 type WorkflowName = Annotated[str, StringConstraints(max_length=80)]
 
 
+type WorkflowId = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+"""A workflow's stable id on the platform, which a rename or a new order of the list never moves."""
+OFFERED_LIMIT: Final = 4
+
+
 class WorkflowFact(WireModel):
+    id: WorkflowId | None = Field(
+        default=None,
+        description="The workflow's stable id. Code binds a pick such as the second one to it, "
+        "never to where the workflow sits in this list. Left out when the platform sent none.",
+        exclude_if=lambda id: id is None,
+    )
     name: WorkflowName
     state: Literal["draft", "on", "paused", "turned_off"] = Field(
         description="turned_off: the platform turned it off, because a system it uses moved or "
@@ -1158,6 +1169,14 @@ class PreviousTurn(WireModel):
         max_length=40,
         description="The kind of answer the Planner gave, such as question or watchlist. Client "
         "input: it only decides whether a follow-up applies.",
+    )
+    offered: list[WorkflowId] = Field(
+        default_factory=list[str],
+        max_length=OFFERED_LIMIT,
+        description="The stable ids of the workflows the Planner's reply listed to pick from, in "
+        "the order it showed them (its offered). Client input: code looks each up in the facts, "
+        "so an id that isn't there binds to nothing. Left out when the reply listed none.",
+        exclude_if=lambda offered: not offered,
     )
 
 
@@ -1520,6 +1539,15 @@ class FreeReplyAnswer(WireModel):
         "facts hold it. The Portal draws each one's state line. Left out when empty, so a reply "
         "that names none reads as it did before ADR 0049.",
         exclude_if=lambda about: not about,
+    )
+    offered: list[WorkflowId] = Field(
+        default_factory=list[str],
+        max_length=OFFERED_LIMIT,
+        description="The stable ids of the workflows the reply lists to pick from, in the order "
+        "it shows them. Only code sets them, for a reply that asks which workflow to change. The "
+        "Portal sends them back as previous.offered, so the second one means the second one "
+        "shown, whatever order the facts list them in next. Left out when the reply lists none.",
+        exclude_if=lambda offered: not offered,
     )
     software: str | None = Field(
         default=None,

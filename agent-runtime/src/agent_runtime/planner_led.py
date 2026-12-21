@@ -45,6 +45,7 @@ from agent_runtime.answers import (
     followed_up_first,
     one_software_check,
     watch_of_it,
+    which_one_first,
     with_software_named,
     word_rule_refusal,
 )
@@ -1029,12 +1030,15 @@ FRONT_STANDS: Final[Mapping[type[BaseModel], str]] = {
 their refusal wins, and no tool draws the remove card or the explanation, as ADR 0049 has the
 rules build every card."""
 FIXED_REPLY: Final = "front_fixed_reply"
+"""The name the eval reads for a fixed reply (`fixed_reply`), which stands after them too."""
 FOLLOWED_UP: Final = "front_follow_up"
 """The name the eval reads for a follow-up code answers before the model (`followed_up_first`)."""
+WHICH_ONE: Final = "front_which_one"
+"""The name the eval reads for "the other one" or "the second one", which code answers from the
+workflows' stable ids before the model (`which_one_first`)."""
 OPEN_DRAFT: Final = "front_open_draft"
 """The name the eval reads for a question about the draft open for a change, which goes straight
 to the read-only question lane (`about_the_open_draft`)."""
-"""The name the eval reads for a fixed reply (`fixed_reply`), which stands after them too."""
 
 
 def led(request: AnswerRequest, chat_for: ChatFor, verify_with: ChatFor | None = None) -> Led:
@@ -1049,6 +1053,9 @@ def led(request: AnswerRequest, chat_for: ChatFor, verify_with: ChatFor | None =
     followed = followed_up_first(request)
     if followed is not None:
         return Led(followed, (FOLLOWED_UP,))
+    which = which_one_first(request)
+    if which is not None:
+        return Led(which, (WHICH_ONE,))
     drafted = about_the_open_draft(request, chat_for)
     if drafted is not None:
         return Led(drafted, (OPEN_DRAFT,) if isinstance(drafted, Answered) else ())

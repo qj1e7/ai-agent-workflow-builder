@@ -148,6 +148,13 @@ class PreviousIn(WireIn):
         description="The trace_id of its answer. When this message came within 60 seconds of it, "
         "the platform flags that trace as typed again (ADR 0050).",
     )
+    offered: list[Annotated[str, StringConstraints(min_length=1, max_length=64)]] = Field(
+        default_factory=list[str],
+        max_length=4,
+        description="The offered of its answer: the stable ids of the workflows it listed to pick "
+        "from, in the order shown. The Planner looks each up among the person's own workflows, so "
+        "the second one binds to the second one shown, never to a list's new order.",
+    )
 
 
 class AnswerIn(WireIn):
@@ -496,6 +503,12 @@ class FreeReply(Reply):
     about: list[ReplyAboutView] = Field(
         description="The watched software and workflows the reply names, each held by the facts. "
         "The Portal draws each one's state line from its own data, for every role."
+    )
+    offered: list[str] = Field(
+        default_factory=list[str],
+        description="The stable ids of the workflows the reply lists to pick from, in the order "
+        "it shows them, set only by code when it asks which workflow to change. The Portal sends "
+        "them back as previous.offered, so the second one means the second one shown.",
     )
     software: str | None = Field(
         description="The one software the request named, as it wrote it. The Portal sends it "
@@ -1482,6 +1495,7 @@ class PlannerFront:
                     else None,
                     looked_at=list(answer.looked_at),
                     about=[ReplyAboutView(section=a.section, name=a.name) for a in answer.about],
+                    offered=list(answer.offered),
                     software=answer.software,
                 )
             case DidntFollowAnswer():

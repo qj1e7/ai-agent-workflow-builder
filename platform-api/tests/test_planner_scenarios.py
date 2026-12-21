@@ -361,7 +361,7 @@ async def test_c09_the_drafted_workflow_read_again_names_the_part_left_out(chat:
 TASK = "Draft one Jira ticket for KAN. Manual only. Ask before creating it. Never post to Teams."
 QUESTION = "What should the ticket be called?"
 FOLLOW_UP = "Call it Weekly review."
-EARLIER = {"request": TASK, "answer": QUESTION, "kind": "reply_clarify"}
+EARLIER: dict[str, Any] = {"request": TASK, "answer": QUESTION, "kind": "reply_clarify"}
 """The turn before the one that went offline, as the Portal sends it back with a retry."""
 KAN_CARD = SetupCardAnswer(
     name="Weekly review",
@@ -575,7 +575,7 @@ async def test_c16_a_jira_task_that_times_out_is_not_pointed_at_the_software_wat
 
 WHY = "Why did it stop?"
 FIX = "Help me fix that."
-AFTER_WHY = {"request": WHY, "kind": "why_stopped"}
+AFTER_WHY: dict[str, Any] = {"request": WHY, "kind": "why_stopped"}
 
 
 def fix_cant() -> Answered:

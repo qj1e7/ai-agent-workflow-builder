@@ -114,6 +114,7 @@ def _says_whole(request: str, name: str) -> bool:
 def _fact(u: UseCaseView) -> WorkflowFact:
     """A workflow the platform turned off reads turned off, as its page says. Nobody paused it."""
     return WorkflowFact(
+        id=u.use_case_id,
         name=u.name,
         state="turned_off" if u.state == "changed_outside" else u.state,
         last_run=None if u.last_run is None else RUN_WORDS[u.last_run.state],

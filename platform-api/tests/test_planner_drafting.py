@@ -547,3 +547,30 @@ async def test_the_same_words_sent_twice_in_a_row_start_one_draft(chat: Chat):
 
     assert first["drafted_id"] == again["drafted_id"]
     assert len(chat.drafter.asked) == 1
+
+
+async def test_the_offered_ids_go_to_the_runtime_and_come_back_to_the_portal(chat: Chat):
+    """C06: a reply's offered reaches the Portal, and the Portal's previous.offered reaches the
+    runtime as it was sent, for the runtime to look up in the facts."""
+    which = "Which workflow do you mean? Tap one, then say what to change."
+    chat.answers.result = Answered(
+        answer=FreeReplyAnswer(
+            form="clarify",
+            text=which,
+            choices=["Weekly KAN bug list", "Weekly OPS bug list"],
+            offered=["uc_kan", "uc_ops"],
+        )
+    )
+    reply = await chat.say("carol", "Change the other one.")
+    assert (reply["answer"], reply["offered"]) == ("reply", ["uc_kan", "uc_ops"])
+
+    offered = ["uc_kan", "uc_ops"]
+    previous = {"request": "Change the other one.", "kind": "reply_clarify", "offered": offered}
+    r = await chat.client.post(
+        ANSWER,
+        json={"text": "The second one.", "previous": previous},
+        headers={"X-Dev-User": "carol"},
+    )
+    assert r.status_code == 200, r.text
+    sent = chat.answers.previous[-1]
+    assert sent is not None and sent.offered == ["uc_kan", "uc_ops"]

@@ -12237,6 +12237,14 @@
             ],
             "description": "For cant only: the closest Ready capability. Null on a can't means the button is Ask the team. Always null for someone who isn't an Operator."
           },
+          "offered": {
+            "description": "The stable ids of the workflows the reply lists to pick from, in the order it shows them, set only by code when it asks which workflow to change. The Portal sends them back as previous.offered, so the second one means the second one shown.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Offered",
+            "type": "array"
+          },
           "parts": {
             "description": "Every clause of what the person typed, in order, with what happened to it (spec 6.5). None is dropped. Empty for a chip they tapped, for an answer inside another answer, and when no model read the request.",
             "items": {
@@ -12285,6 +12293,7 @@
           "offer",
           "looked_at",
           "about",
+          "offered",
           "software"
         ],
         "title": "FreeReply",
@@ -16655,6 +16664,17 @@
             ],
             "description": "The kind of answer it was, such as question or watchlist. It only decides whether a short follow-up applies.",
             "title": "Kind"
+          },
+          "offered": {
+            "description": "The offered of its answer: the stable ids of the workflows it listed to pick from, in the order shown. The Planner looks each up among the person's own workflows, so the second one binds to the second one shown, never to a list's new order.",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Offered",
+            "type": "array"
           },
           "request": {
             "maxLength": 2000,

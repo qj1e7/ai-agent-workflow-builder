@@ -564,9 +564,13 @@ watchlist section. Past it the facts count the names left out, and the Planner s
 some."""
 
 type WorkflowName = Annotated[str, StringConstraints(max_length=80)]
+type WorkflowId = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+OFFERED_LIMIT: Final = 4
 
 
 class WorkflowFact(WireModel):
+    # The workflow's stable id, which the runtime binds a pick such as the second one to (C06).
+    id: WorkflowId | None = Field(default=None, exclude_if=lambda id: id is None)
     name: WorkflowName
     state: Literal["draft", "on", "paused", "turned_off"]
     last_run: str | None = Field(max_length=40)
@@ -632,6 +636,12 @@ class PreviousTurn(WireModel):
     software: str | None = Field(default=None, max_length=80)
     answer: str | None = Field(default=None, max_length=600)
     kind: str | None = Field(default=None, max_length=40)
+    # The stable ids of the workflows the reply before listed to pick from, in the order shown.
+    offered: list[WorkflowId] = Field(
+        default_factory=list[str],
+        max_length=OFFERED_LIMIT,
+        exclude_if=lambda offered: not offered,
+    )
 
 
 class TurnTrace(WireModel):
@@ -787,6 +797,12 @@ class FreeReplyAnswer(WireModel):
         default_factory=list[ReplyAbout],
         max_length=ABOUT_LIMIT,
         exclude_if=lambda about: not about,
+    )
+    # The stable ids of the workflows the reply lists to pick from, in the order it shows them.
+    offered: list[WorkflowId] = Field(
+        default_factory=list[str],
+        max_length=OFFERED_LIMIT,
+        exclude_if=lambda offered: not offered,
     )
     # The one software the request named, which the Portal sends back as previous.software.
     software: str | None = Field(

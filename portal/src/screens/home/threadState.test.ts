@@ -68,7 +68,7 @@ describe('the thread', () => {
 
   it('sends tapped words with the turn before, so a choice after a clarifying question says so', () => {
     expect(askOf('Redis', EMPTY)).toEqual({ text: 'Redis' })
-    const clarify: PlannerReply = { trace_id: null, answer: 'reply', form: 'clarify', text: 'Which software?', choices: ['Redis', 'Kafka'], offer: null, looked_at: [], about: [], software: null, parts: [] }
+    const clarify: PlannerReply = { trace_id: null, answer: 'reply', form: 'clarify', text: 'Which software?', choices: ['Redis', 'Kafka'], offer: null, looked_at: [], about: [], offered: [], software: null, parts: [] }
     const asked = threadReducer(threadReducer(EMPTY, { type: 'sent', text: 'watch it', chat: 'c1' }), { type: 'answered', reply: clarify, typed: 'watch it' })
     expect(askOf('Redis', asked)).toEqual({ text: 'Redis', previous: { request: 'watch it', software: null, answer: 'Which software?', kind: 'reply_clarify', trace_id: null } })
   })
@@ -96,7 +96,7 @@ describe('the thread', () => {
 })
 
 describe('the turn before, for a free reply', () => {
-  const free = (form: 'answer' | 'clarify' | 'cant', text: string, software: string | null = null): PlannerReply => ({ trace_id: null, answer: 'reply', form, text, choices: form === 'clarify' ? ['a', 'b'] : [], offer: null, looked_at: [], about: [], software, parts: [] })
+  const free = (form: 'answer' | 'clarify' | 'cant', text: string, software: string | null = null): PlannerReply => ({ trace_id: null, answer: 'reply', form, text, choices: form === 'clarify' ? ['a', 'b'] : [], offer: null, looked_at: [], about: [], offered: [], software, parts: [] })
   const after = (reply: PlannerReply) => previousOf(threadReducer(threadReducer(EMPTY, { type: 'sent', text: 'hmm', chat: 'c1' }), { type: 'answered', reply, typed: 'hmm' }))
 
   it('sends the one software the reply’s request named, so “keep track of it” after it means that software', () => {

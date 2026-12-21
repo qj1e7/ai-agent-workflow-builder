@@ -2701,6 +2701,15 @@
           "default": null,
           "description": "For cant only. None on a can't means the button is Ask the team."
         },
+        "offered": {
+          "description": "The stable ids of the workflows the reply lists to pick from, in the order it shows them. Only code sets them, for a reply that asks which workflow to change. The Portal sends them back as previous.offered, so the second one means the second one shown, whatever order the facts list them in next. Left out when the reply lists none.",
+          "items": {
+            "$ref": "#/$defs/WorkflowId"
+          },
+          "maxItems": 4,
+          "title": "Offered",
+          "type": "array"
+        },
         "software": {
           "anyOf": [
             {
@@ -3814,6 +3823,15 @@
           "default": null,
           "description": "The kind of answer the Planner gave, such as question or watchlist. Client input: it only decides whether a follow-up applies.",
           "title": "Kind"
+        },
+        "offered": {
+          "description": "The stable ids of the workflows the Planner's reply listed to pick from, in the order it showed them (its offered). Client input: code looks each up in the facts, so an id that isn't there binds to nothing. Left out when the reply listed none.",
+          "items": {
+            "$ref": "#/$defs/WorkflowId"
+          },
+          "maxItems": 4,
+          "title": "Offered",
+          "type": "array"
         },
         "request": {
           "description": "What the person typed, or the chip's words.",
@@ -6018,6 +6036,18 @@
     "WorkflowFact": {
       "additionalProperties": false,
       "properties": {
+        "id": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkflowId"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The workflow's stable id. Code binds a pick such as the second one to it, never to where the workflow sits in this list. Left out when the platform sent none."
+        },
         "last_run": {
           "anyOf": [
             {
@@ -6066,6 +6096,11 @@
       ],
       "title": "WorkflowFact",
       "type": "object"
+    },
+    "WorkflowId": {
+      "maxLength": 64,
+      "minLength": 1,
+      "type": "string"
     },
     "WorkflowName": {
       "maxLength": 80,
