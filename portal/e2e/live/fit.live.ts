@@ -156,6 +156,7 @@ interface PanelFacts {
   readonly workflow: string
   readonly stopped: { readonly name: string; readonly runId: string }
   readonly request: string
+  readonly approval: string
 }
 
 let panelFacts: PanelFacts | undefined
@@ -183,7 +184,7 @@ async function panelSetup(backend: Backend): Promise<PanelFacts> {
   const request = await backend.checkNow('carol', await agentWorkflow(backend, 'carol', `Fit request ${tag}`))
   await backend.waitForState(request, ['awaiting_approval'])
   await backend.freshWatchlist('alice')
-  return { workflow, stopped: { name: stoppedName, runId: stopped }, request }
+  return { workflow, stopped: { name: stoppedName, runId: stopped }, request, approval: await backend.approvalIdOf(request) }
 }
 
 const SHOT_WIDTHS: ReadonlySet<number> = new Set([1920, 1280, 1050, 900, 390])
@@ -208,7 +209,7 @@ for (const width of [1920, 1440, 1280, 1050, 901, 900, 390] as const) {
       [
         'approval',
         'What needs me?',
-        () => newest.locator(`[data-opens="approval:${facts.request}"]`),
+        () => newest.locator(`[data-opens="approval:${facts.approval}"]`),
         () => [panel.getByRole('button', { name: 'Decline' }), panel.getByText('Who decides', { exact: true })],
       ],
       ['run', `Why did ${facts.stopped.name} stop?`, () => newest.locator(`[data-opens="run:${facts.stopped.runId}"]`), () => [panel.getByText(/retry/i).first()]],
@@ -255,7 +256,7 @@ for (const width of [1920, 1440, 1280, 1050, 901, 900, 390] as const) {
     // opens beside the chat by itself on a wide screen, and its card then has none.
     panelFacts ??= await panelSetup(backend)
     // His own request, the newest waiting for his yes, so the answer's few newest requests hold it however many earlier specs left.
-    const { runId: request } = await backend.waitingRun('alice')
+    const { approvalId } = await backend.waitingRun('alice')
     const context = await devContext(browser, 'bob', { reducedMotion: true })
     const page = await context.newPage()
     await page.setViewportSize({ width, height: width > 900 ? 1000 : 844 })
@@ -286,7 +287,7 @@ for (const width of [1920, 1440, 1280, 1050, 901, 900, 390] as const) {
         await expect(newest).toHaveAttribute('data-answer', 'true')
         await check(state)
       }
-      const opener = newest.locator(`[data-opens="approval:${request}"]`)
+      const opener = newest.locator(`[data-opens="approval:${approvalId}"]`)
       await expect(opener, 'the answer offers his own request, as the approval it is').toBeVisible()
       await opener.click({ timeout: 5_000 })
       await expect(panel.getByRole('button', { name: 'Decline' })).toBeVisible({ timeout: 20_000 })

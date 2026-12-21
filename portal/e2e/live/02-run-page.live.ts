@@ -999,7 +999,7 @@ test.describe('what a run didn’t check', () => {
         await box(page).fill('What needs me?')
         await box(page).press('Enter')
         await expect(newest(page)).toHaveAttribute('data-answer', 'true')
-        await newest(page).locator(`[data-opens="approval:${run.runId}"]`).click()
+        await newest(page).locator(`[data-opens="approval:${run.approvalId}"]`).click()
         const panel = sidePanel(page)
         await expect(panel, 'what the run wants to do, then the whole ticket one click away').toContainText(/What will be written[\s\S]*Where[\s\S]*Summary[\s\S]*approve 1 change/)
         await expect(unchecked(panel), 'nothing was left unchecked, so the card has no row for it').toHaveCount(0)
