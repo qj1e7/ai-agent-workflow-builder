@@ -481,6 +481,8 @@ class Refused:
     """409, with the words the card shows."""
 
     words: str
+    newest: int | None = None
+    """The newest revision, when the one named is older, so the client can show it first."""
 
 
 @dataclass(frozen=True)
@@ -1319,11 +1321,18 @@ class DraftedWorkflows:
         return await self._viewed(drafted_id, owner)
 
     async def change(
-        self, drafted_id: str, asker: Principal, revision: int, words: str
+        self,
+        drafted_id: str,
+        asker: Principal,
+        revision: int,
+        words: str,
+        idempotency_key: str | None = None,
     ) -> DraftedWorkflowView | Refused | NotFound:
         """A change asked for in the chat: the drafter gets the plan as it stands and the words,
         and its whole new plan is the next revision. A deploy approval still waiting is replaced.
-        """
+        The same key from the same person on this drafted workflow answers it as it is now, with
+        the revision that key made, and makes no other. A change of an older revision is refused
+        with the newest revision's number."""
         if PASTED_KEY.search(words):
             return Refused(KEY_PASTED)
         async with self._db.transaction("builder") as uow:
@@ -1331,20 +1340,27 @@ class DraftedWorkflows:
             kept = await _kept(uow.conn, drafted_id)
             if kept is None:
                 return NotFound()
-            if kept.set_up_at is not None and await _held_revision(uow.conn, kept) is None:
-                return Refused(SET_UP_ALREADY)
-            if kept.discarded_at is not None:
-                return Refused(DISCARDED)
-            if revision != kept.newest.number:
-                return Refused(NEWER_BELOW)
-            if self._drafting_now(kept.newest):
-                return Refused(STILL_DRAFTING)
-            if kept.in_n8n is not None:
-                return Refused(IN_N8N_NOW)
-            if _lived(await self._going(kept)) == "deploying":
-                return Refused(SETTING_UP)
-            number = kept.newest.number + 1
-            await _begin(uow.conn, drafted_id, number, asker.user_id, words, uow.now)
+            number: int | None = None
+            if not await _made_with(uow.conn, drafted_id, asker.user_id, idempotency_key):
+                if kept.set_up_at is not None and await _held_revision(uow.conn, kept) is None:
+                    return Refused(SET_UP_ALREADY)
+                if kept.discarded_at is not None:
+                    return Refused(DISCARDED)
+                if revision != kept.newest.number:
+                    return Refused(NEWER_BELOW, newest=kept.newest.number)
+                if self._drafting_now(kept.newest):
+                    return Refused(STILL_DRAFTING)
+                if kept.in_n8n is not None:
+                    return Refused(IN_N8N_NOW)
+                if _lived(await self._going(kept)) == "deploying":
+                    return Refused(SETTING_UP)
+                number = kept.newest.number + 1
+                await _begin(
+                    uow.conn, drafted_id, number, asker.user_id, words, uow.now, idempotency_key
+                )
+        if number is None:
+            # The key made its revision before. Viewed once the transaction ends, as start's is.
+            return await self._viewed(drafted_id, asker)
         await self._approvals.replace_waiting(drafted_id)
         if self._deploys is not None:
             await self._deploys.follow(kept.use_case_id)
@@ -1530,7 +1546,7 @@ class DraftedWorkflows:
                 return Refused(NO_DEPLOYS)
             view = await self._view(kept, person, writes)
             if revision != kept.newest.number:
-                return Refused(NEWER_BELOW)
+                return Refused(NEWER_BELOW, newest=kept.newest.number)
             if not view.can_deploy:
                 return Refused(view.why_not_deploy or _not_now(view.state) or COULDNT_DRAFT)
             newest = kept.newest
@@ -1960,7 +1976,7 @@ class DraftedWorkflows:
             names = await self._approvals.names([held.by])
             return Refused(opened_by(names[held.by], held.since, self._zone))
         if revision != kept.newest.number:
-            return Refused(NEWER_BELOW)
+            return Refused(NEWER_BELOW, newest=kept.newest.number)
         # Only its state is read, under the caller's lock, so its writes aren't asked about.
         view = await self._view(kept, person, NOTHING_READ)
         if view.state != "draft":
@@ -3655,13 +3671,36 @@ def _held_by_today(checked: Checked) -> str | None:
 
 
 async def _begin(
-    conn: Connection, drafted_id: str, number: int, asked_by: UserId, words: str, now: datetime
+    conn: Connection,
+    drafted_id: str,
+    number: int,
+    asked_by: UserId,
+    words: str,
+    now: datetime,
+    idempotency_key: str | None = None,
 ) -> None:
     await conn.execute(
         "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
-        " started_at, state) VALUES (%s, %s, %s, %s, %s, 'drafting')",
-        (drafted_id, number, asked_by, words, now),
+        " started_at, state, idempotency_key) VALUES (%s, %s, %s, %s, %s, 'drafting', %s)",
+        (drafted_id, number, asked_by, words, now, idempotency_key),
     )
+
+
+async def _made_with(
+    conn: Connection, drafted_id: str, asked_by: UserId, idempotency_key: str | None
+) -> bool:
+    """Whether this person's change with this key made a revision of this drafted workflow. A key
+    is never matched across people or drafted workflows."""
+    if idempotency_key is None:
+        return False
+    row = await (
+        await conn.execute(
+            "SELECT 1 FROM builder.drafted_revisions"
+            " WHERE drafted_id = %s AND asked_by = %s AND idempotency_key = %s",
+            (drafted_id, asked_by, idempotency_key),
+        )
+    ).fetchone()
+    return row is not None
 
 
 async def _insert_revision(

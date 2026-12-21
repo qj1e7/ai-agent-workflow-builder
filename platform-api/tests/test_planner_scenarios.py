@@ -374,10 +374,6 @@ async def test_c13_an_edit_of_an_older_revision_overwrites_nothing(drafts: Draft
     assert MY_CHANGE not in [words for words, _, _ in drafts.drafter.asked]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="C13: the 409 says only that a newer revision is below, not which one",
-)
 async def test_c13_the_conflict_names_the_newest_revision(drafts: DraftsLab):
     """The conflict tells the client the newest revision, so the person sees it before applying
     their change again."""

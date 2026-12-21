@@ -41,15 +41,24 @@ export type ThreadAction =
   | { readonly type: 'answered'; readonly reply: PlannerReply; readonly typed: string; readonly chat?: string }
   /** `restore` goes back in the box and `problem` under it, only while the request's chat is still the one shown. */
   | { readonly type: 'failed'; readonly chat?: string; readonly restore?: string | null; readonly problem?: string }
-  /** A version someone published in n8n, found while the chat is open. It comes with no message from the person before it. */
-  | { readonly type: 'arrived'; readonly reply: PlannerReply }
-  | { readonly type: 'resumed'; readonly start: CardStart }
-  | { readonly type: 'asked_behind'; readonly text: string }
-  /** A change they asked for was taken: their words, then the new revision's card. */
-  | { readonly type: 'changed'; readonly text: string; readonly draftedId: string; readonly revision: number }
-  /** A new card for a drafted workflow's newest revision, with no message of theirs before it, such as the one read back from n8n. */
-  | { readonly type: 'draft_card'; readonly draftedId: string; readonly revision: number }
-  | { readonly type: 'new_chat' }
+  /**
+   * A version someone published in n8n, found while the chat is open. It comes with no message from the person before it. Like every
+   * action that adds a message, it names the chat, which a chat with no id yet takes, so a card in the thread always knows its chat.
+   */
+  | { readonly type: 'arrived'; readonly reply: PlannerReply; readonly chat?: string }
+  | { readonly type: 'resumed'; readonly start: CardStart; readonly chat?: string }
+  | { readonly type: 'asked_behind'; readonly text: string; readonly chat?: string }
+  /** A change was sent from the box. A chat with no id yet takes `chat`, the id what the change answers names. */
+  | { readonly type: 'change_sent'; readonly chat: string }
+  /** A change they asked for was taken: their words, then the new revision's card. Dropped when `chat` is not the chat shown. */
+  | { readonly type: 'changed'; readonly text: string; readonly draftedId: string; readonly revision: number; readonly chat?: string }
+  /**
+   * A new card for a drafted workflow's newest revision, with no message of theirs before it, such as the one read back from n8n.
+   * `chat` is the chat it was asked from: another chat never shows it, and a chat with no id yet takes it.
+   */
+  | { readonly type: 'draft_card'; readonly draftedId: string; readonly revision: number; readonly chat?: string }
+  /** `chat` is the new chat's id, made with it, so nothing that answers an earlier chat ever lands in it. */
+  | { readonly type: 'new_chat'; readonly chat?: string }
 
 /** The thread lives only on the page. It is never saved: the chat is not the record. */
 export function threadReducer(state: Thread, action: ThreadAction): Thread {
@@ -63,33 +72,43 @@ export function threadReducer(state: Thread, action: ThreadAction): Thread {
       return { ...state, messages: state.messages.map((m) => (m.kind === 'thinking' ? { kind: 'reply', id: m.id, reply: action.reply, typed: action.typed, pressed: m.pressed } : m)) }
     case 'asked_behind': {
       const me = state.last + 1
-      return { ...state, messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'behind', id: me + 1 }], last: me + 1 }
+      return { ...state, messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'behind', id: me + 1 }], last: me + 1, chat: named(state, action.chat) }
     }
+    case 'change_sent':
+      return { ...state, chat: named(state, action.chat) }
     case 'changed': {
+      if (!sameChat(state, action.chat)) return state
       const me = state.last + 1
       return { ...state, messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'drafted', id: me + 1, draftedId: action.draftedId, revision: action.revision }], last: me + 1 }
     }
     case 'draft_card':
-      return { ...state, messages: [...state.messages, { kind: 'drafted', id: state.last + 1, draftedId: action.draftedId, revision: action.revision }], last: state.last + 1 }
+      if (state.chat !== null && !sameChat(state, action.chat)) return state
+      return { ...state, messages: [...state.messages, { kind: 'drafted', id: state.last + 1, draftedId: action.draftedId, revision: action.revision }], last: state.last + 1, chat: named(state, action.chat) }
     case 'arrived': {
       // A request still waiting for its answer stays last, so a failed send takes back only the request.
       const card: Message = { kind: 'reply', id: state.last + 1, reply: action.reply, typed: '', pressed: null }
       const waiting = isThinking(state) ? state.messages.slice(-2) : []
       const before = state.messages.slice(0, state.messages.length - waiting.length)
-      return { ...state, messages: [...before, card, ...waiting], last: state.last + 1 }
+      return { ...state, messages: [...before, card, ...waiting], last: state.last + 1, chat: named(state, action.chat) }
     }
     case 'failed':
       if (!sameChat(state, action.chat)) return state
       return { ...state, messages: state.messages.slice(0, -2) }
     case 'resumed':
-      return { ...state, messages: [...state.messages, { kind: 'card', id: state.last + 1, start: action.start }], last: state.last + 1 }
+      return { ...state, messages: [...state.messages, { kind: 'card', id: state.last + 1, start: action.start }], last: state.last + 1, chat: named(state, action.chat) }
     case 'new_chat':
-      return EMPTY
+      return action.chat === undefined ? EMPTY : { ...EMPTY, chat: action.chat }
   }
 }
 
 /** Whether a reply belongs to the chat shown: always, for a reply that names no chat. */
 export const sameChat = (state: Thread, chat: string | undefined): boolean => chat === undefined || state.chat === chat
+
+/** The chat's id: its own, or for a chat with none yet, the one the action names. */
+const named = (state: Thread, chat: string | undefined): string | null => state.chat ?? chat ?? null
+
+/** Whether a drafted workflow already has a card for this revision in the thread. */
+export const showsRevision = (state: Thread, draftedId: string, revision: number): boolean => state.messages.some((m) => m.kind === 'drafted' && m.draftedId === draftedId && m.revision === revision)
 
 /** The drafted workflow whose card a message is, or null for any other message. */
 export function draftedIn(message: Message): string | null {

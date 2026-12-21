@@ -2,6 +2,7 @@ from collections.abc import Mapping
 from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
+from fastapi.responses import JSONResponse
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.builder.drafted_views import (
@@ -16,9 +17,11 @@ from platform_api.builder.drafted_views import (
     DraftInN8nIn,
     DraftSimulationIn,
     DraftWorkflowIn,
+    NewerRevisionOut,
     PlaceChoicesOut,
 )
 from platform_api.builder.drafted_workflows import (
+    NEWER_BELOW,
     DraftedWorkflows,
     Forbidden,
     NotFound,
@@ -28,7 +31,7 @@ from platform_api.builder.drafted_workflows import (
 from platform_api.builder.http import Operator, operators_only
 from platform_api.builder.refinements import OFF
 from platform_api.shared import Principal
-from platform_api.wire import error_response
+from platform_api.wire import ErrorBody, Responses, error_response
 
 router = APIRouter(prefix="/api/v1", tags=["builder"])
 
@@ -61,6 +64,29 @@ def _refused(answer: object) -> None:
             raise HTTPException(503, words)
         case _:
             pass
+
+
+NOT_CHANGED: Final[Responses] = {
+    409: {
+        "model": NewerRevisionOut | ErrorBody,
+        "description": "Refused, with the words the card shows, and nothing changed. When the "
+        f"revision named is not the newest, “{NEWER_BELOW}” with the newest revision's number.",
+    }
+}
+"""The 409 of a change, a deploy and an answer of a drafted workflow."""
+
+
+def _answered(
+    answer: DraftedWorkflowView | Refused | NotFound,
+) -> DraftedWorkflowView | JSONResponse:
+    """The drafted workflow, or the refusal: one for a revision that is no longer the newest names
+    the newest, so the client can show it before the person asks again."""
+    if isinstance(answer, Refused) and answer.newest is not None:
+        body = NewerRevisionOut(detail=answer.words, revision=answer.newest)
+        return JSONResponse(status_code=409, content=body.model_dump(mode="json"))
+    _refused(answer)
+    assert isinstance(answer, DraftedWorkflowView)
+    return answer
 
 
 @router.post(
@@ -186,21 +212,30 @@ async def read_drafted(
 @router.post(
     "/drafted-workflows/{drafted_id}/changes",
     status_code=202,
+    response_model=DraftedWorkflowView,
     description="A change asked for in the chat. The drafter gets the plan as it stands and these "
     "words, and its whole new plan becomes the next revision, drafting now. A setting with the "
     "same id and kind keeps its value unless the words change it. A deploy approval still waiting "
     "is replaced. Any Operator may ask for a change, and so becomes a party to its deploy. 409 "
-    "when the revision named is not the newest, it is still drafting, or it is being deployed or "
-    "is on Workflows. A deploy that ended with nothing live leaves it a draft to change.",
-    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
+    "when the revision named is not the newest, with the newest revision's number, when it is "
+    "still drafting, or when it is being deployed or is on Workflows. A deploy that ended with "
+    "nothing live leaves it a draft to change. The same Idempotency-Key from the same person on "
+    "this drafted workflow answers it as it is now, with the revision that key made, and makes "
+    "no other.",
+    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT), **NOT_CHANGED},
 )
 async def change_drafted(
-    drafted_id: str, body: DraftChangeIn, principal: Drafter, drafted: CurrentDrafted
-) -> DraftedWorkflowView:
-    answer = await drafted.change(drafted_id, principal, body.revision, body.words)
-    _refused(answer)
-    assert isinstance(answer, DraftedWorkflowView)
-    return answer
+    drafted_id: str,
+    body: DraftChangeIn,
+    principal: Drafter,
+    drafted: CurrentDrafted,
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", min_length=1, max_length=200)
+    ] = None,
+) -> DraftedWorkflowView | JSONResponse:
+    return _answered(
+        await drafted.change(drafted_id, principal, body.revision, body.words, idempotency_key)
+    )
 
 
 @router.post(
@@ -214,16 +249,15 @@ async def change_drafted(
     "deploy is on its way answers that deploy, and tries again a step n8n didn't take. From the "
     "workflow's page, it names the digest of the version the page drew, and goes only with that "
     "version. 409, with the words the card shows, while any setting is still needed or the check "
-    "found a flag.",
-    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
+    "found a flag, and with the newest revision's number when the revision named is not the "
+    "newest.",
+    response_model=DraftedWorkflowView,
+    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT), **NOT_CHANGED},
 )
 async def deploy_drafted(
     drafted_id: str, body: DraftDeployIn, principal: Drafter, drafted: CurrentDrafted
-) -> DraftedWorkflowView:
-    answer = await drafted.deploy(drafted_id, principal, body.revision, body.digest)
-    _refused(answer)
-    assert isinstance(answer, DraftedWorkflowView)
-    return answer
+) -> DraftedWorkflowView | JSONResponse:
+    return _answered(await drafted.deploy(drafted_id, principal, body.revision, body.digest))
 
 
 @router.post(
@@ -233,18 +267,16 @@ async def deploy_drafted(
     "lays out the next revision, with no model. A run time, a Jira project, a channel, an "
     "address, the Approvers and a write key are never guessed: a typed one counts only when code "
     "reads it and finds it in the team's own data. 409, with the words the card shows, when code "
-    "reads nothing in it, when it is shaped like a key, when the revision named is not the newest, "
-    "or while it is open in n8n or isn't a draft. The person who answers becomes a party to its "
-    "deploy.",
-    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
+    "reads nothing in it, when it is shaped like a key, when the revision named is not the newest "
+    "(with the newest revision's number), or while it is open in n8n or isn't a draft. The person "
+    "who answers becomes a party to its deploy.",
+    response_model=DraftedWorkflowView,
+    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT), **NOT_CHANGED},
 )
 async def answer_drafted(
     drafted_id: str, body: DraftAnswerIn, principal: Drafter, drafted: CurrentDrafted
-) -> DraftedWorkflowView:
-    answer = await drafted.answer(drafted_id, principal, body)
-    _refused(answer)
-    assert isinstance(answer, DraftedWorkflowView)
-    return answer
+) -> DraftedWorkflowView | JSONResponse:
+    return _answered(await drafted.answer(drafted_id, principal, body))
 
 
 @router.post(

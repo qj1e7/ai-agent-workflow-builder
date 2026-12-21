@@ -2,16 +2,17 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
+import newerRevision from '@contracts/fixtures/builder/drafted.newer-revision.json'
 import ready from '@contracts/fixtures/builder/drafted.ready.json'
 import tooSlow from '@contracts/fixtures/planner/answer.offline.too_slow.json'
 import trouble from '@contracts/fixtures/planner/answer.offline.trouble.json'
 import { createActAs, withActAs } from '../../api/actAs'
 import { ApiProvider } from '../../api/context'
 import { createDevSession, type Session } from '../../api/session'
-import type { DraftedWorkflowView, Me, OfflineReply, PlannerReply } from '../../api/types'
+import type { DraftedWorkflowView, Me, NewerRevisionOut, OfflineReply, PlannerReply } from '../../api/types'
 import { ANY_BLOCK } from '../drafted/drafted'
 import { EDIT_FIRST, TRY_AGAIN, type Page } from './AnswerCards'
-import { ChatProvider, SEND_FAILED, useChat, type Chat } from './ChatProvider'
+import { changedSince, ChatProvider, NEWEST_NOT_SHOWN, SEND_FAILED, useChat, type Chat } from './ChatProvider'
 import { deskOf, desksReducer, EMPTY_DESK, type Changing, type Desk, type DeskAction, type Desks } from './chatState'
 import { Thread } from './Thread'
 import { askOf, EMPTY, threadReducer, type Thread as ThreadState } from './threadState'
@@ -51,6 +52,9 @@ const DRAFTED_ID = READY.drafted_id
 const REVISION_3: DraftedWorkflowView = { ...READY, revision: 3, card_revision: 3 }
 const CHANGING: Changing = { draftedId: DRAFTED_ID, name: 'Release check', revision: 2 }
 const NEWER_BELOW = 'A newer revision is below.'
+/** The platform's 409 for a change of revision 2 once revision 3 exists. */
+const NEWER_REVISION: NewerRevisionOut = newerRevision
+const STILL_DRAFTING = 'It’s still drafting.'
 
 const TASK = 'Draft one Jira ticket for KAN when I press Run now. Ask before creating it. Never post to Teams.'
 const TITLE = 'Call it Weekly review.'
@@ -261,8 +265,7 @@ describe('C12: chat A finishes after New chat', () => {
     }
   })
 
-  // Missing today: the `changed` action carries no chat id, so it lands in chat B and empties B's box.
-  it.fails('C12: a change saved late for chat A never lands in chat B', async () => {
+  it('C12: a change saved late for chat A never lands in chat B', async () => {
     const change = later()
     const h = harness({ [ALICE]: changingDesk(CHANGE) }, (request) => (isChange(pathOf(request)) ? change.promise : later().promise))
     h.chat(signedIn(ALICE)).sendText()
@@ -274,22 +277,27 @@ describe('C12: chat A finishes after New chat', () => {
     expect(h.desk(ALICE)).toMatchObject({ text: B_MORE, problem: null, changing: null })
   })
 
-  // Missing today: a refused change sets the line under the box of whatever chat is shown.
-  it.fails('C12: a change refused late for chat A leaves chat B with no problem line', async () => {
-    const change = later()
-    const h = harness({ [ALICE]: changingDesk(CHANGE) }, (request) => (isChange(pathOf(request)) ? change.promise : later().promise))
-    h.chat(signedIn(ALICE)).sendText()
-    await settle()
-    await moveOnToChatB(h)
-    change.settle(json({ detail: NEWER_BELOW }, 409))
-    await settle()
-    expect(shown(h.desk(ALICE))).toEqual([`me:${B_TASK}`, 'thinking'])
-    expect(h.desk(ALICE)).toMatchObject({ text: B_MORE, problem: null, changing: null })
+  it('C12: a change refused late for chat A leaves chat B with no problem line', async () => {
+    for (const refusal of [{ detail: STILL_DRAFTING }, NEWER_REVISION]) {
+      const change = later()
+      const h = harness({ [ALICE]: changingDesk(CHANGE) }, (request) => {
+        const { method, path } = pathOf(request)
+        if (isChange({ method, path })) return change.promise
+        return method === 'GET' && path === `/api/v1/drafted-workflows/${DRAFTED_ID}` ? json(REVISION_3) : later().promise
+      })
+      h.chat(signedIn(ALICE)).sendText()
+      await settle()
+      await moveOnToChatB(h)
+      change.settle(json(refusal, 409))
+      await settle()
+      expect(shown(h.desk(ALICE)), refusal.detail).toEqual([`me:${B_TASK}`, 'thinking'])
+      expect(h.desk(ALICE), refusal.detail).toMatchObject({ text: B_MORE, problem: null, changing: null })
+    }
   })
 
-  // Missing today: `draft_card` carries no chat id. The approval step row on a draft card keeps the arriveRevision it was
-  // drawn with and calls it through whenAnswered, which runs even after New chat took the card away.
-  it.fails('C12: a new revision card for chat A never lands in chat B', async () => {
+  // The approval step row on a draft card keeps the arriveRevision it was drawn with and calls it through whenAnswered, which
+  // runs even after New chat took the card away.
+  it('C12: a new revision card for chat A never lands in chat B', async () => {
     const h = harness({ [ALICE]: changingDesk('') }, () => later().promise)
     const showRevision = h.chat(signedIn(ALICE)).arriveRevision
     await moveOnToChatB(h)
@@ -301,7 +309,7 @@ describe('C12: chat A finishes after New chat', () => {
 describe('C13: the draft changed on the server before the edit', () => {
   const conflict = (request: Request) => {
     const { method, path } = pathOf(request)
-    if (isChange({ method, path })) return json({ detail: NEWER_BELOW }, 409)
+    if (isChange({ method, path })) return json(NEWER_REVISION, 409)
     if (method === 'GET' && path === `/api/v1/drafted-workflows/${DRAFTED_ID}`) return json(REVISION_3)
     return json({})
   }
@@ -313,24 +321,26 @@ describe('C13: the draft changed on the server before the edit', () => {
     const desk = h.desk(ALICE)
     expect(h.seen.filter(isChange).map((seen) => seen.body)).toEqual([{ words: CHANGE, revision: 2 }])
     expect(desk.problem).toBeTruthy()
+    expect(desk.problem).toMatch(/nothing was changed/i)
+    expect(desk.problem).not.toMatch(/saved|below/i)
     expect(desk.text).toBe(CHANGE)
     expect(desk.changing?.draftedId).toBe(DRAFTED_ID)
-    expect(shown(desk)).toEqual([`me:${TASK}`, `reply:${TASK}`])
+    // Only the newest revision someone else made joins the chat: the change itself is never shown as sent.
+    expect(shown(desk)).toEqual([`me:${TASK}`, `reply:${TASK}`, 'drafted:3'])
     expect(desk.note).toBeNull()
   })
 
-  // Missing today: nothing reads the draft after a 409, so the chat never shows revision 3, and the line says "A newer
-  // revision is below." with nothing below.
-  it.fails('C13: after a conflict the chat shows the current revision before the change is applied again', async () => {
+  it('C13: after a conflict the chat shows the current revision before the change is applied again', async () => {
     const h = harness({ [ALICE]: changingDesk(CHANGE) }, conflict)
     h.chat(signedIn(ALICE)).sendText()
     await settle()
     expect(h.desk(ALICE).thread.messages).toContainEqual(expect.objectContaining({ kind: 'drafted', draftedId: DRAFTED_ID, revision: 3 }))
     expect(h.desk(ALICE).text).toBe(CHANGE)
+    expect(h.desk(ALICE).problem).toBe(changedSince(3))
+    expect(h.desk(ALICE).changing).toEqual({ ...CHANGING, revision: 3 })
   })
 
-  // Missing today: `changing.revision` is never updated after a 409, so Send again names revision 2 and hits the same 409.
-  it.fails('C13: Send again after a conflict never repeats the stale revision', async () => {
+  it('C13: Send again after a conflict never repeats the stale revision', async () => {
     const h = harness({ [ALICE]: changingDesk(CHANGE) }, conflict)
     h.chat(signedIn(ALICE)).sendText()
     await settle()
@@ -339,6 +349,34 @@ describe('C13: the draft changed on the server before the edit', () => {
     const revisions = h.seen.filter(isChange).map((seen) => (seen.body as { revision?: number }).revision)
     expect(revisions[0]).toBe(2)
     expect(revisions.slice(1)).not.toContain(2)
+    expect(shown(h.desk(ALICE)).filter((one) => one === 'drafted:3'), 'the same card is shown once').toHaveLength(1)
+  })
+
+  it('C13: a conflict whose newest revision doesn’t load keeps the target, says so and claims nothing', async () => {
+    const h = harness({ [ALICE]: changingDesk(CHANGE) }, (request) => (isChange(pathOf(request)) ? json(NEWER_REVISION, 409) : lost()))
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.desk(ALICE)).toMatchObject({ text: CHANGE, problem: NEWEST_NOT_SHOWN, changing: CHANGING })
+    expect(shown(h.desk(ALICE))).toEqual([`me:${TASK}`, `reply:${TASK}`])
+  })
+})
+
+describe('A change sent again after its answer was lost', () => {
+  it('names the same Idempotency-Key, so the platform answers the revision it made and never makes a second', async () => {
+    const h = harness({ [ALICE]: changingDesk(CHANGE) }, (request) => (isChange(pathOf(request)) ? lost() : json({})))
+    const chat = h.chat(signedIn(ALICE))
+    chat.sendText()
+    await settle()
+    chat.sendText()
+    await settle()
+    const sent = h.seen.filter(isChange)
+    expect(sent.map((seen) => seen.body)).toEqual([
+      { words: CHANGE, revision: 2 },
+      { words: CHANGE, revision: 2 },
+    ])
+    expect(sent[0]?.key).toBeTruthy()
+    expect(sent[1]?.key).toBe(sent[0]?.key)
+    expect(h.desk(ALICE)).toMatchObject({ text: CHANGE, changing: CHANGING })
   })
 })
 

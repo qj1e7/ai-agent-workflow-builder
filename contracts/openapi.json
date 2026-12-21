@@ -14685,6 +14685,28 @@
         "title": "NewAgent",
         "type": "object"
       },
+      "NewerRevisionOut": {
+        "additionalProperties": false,
+        "description": "409 for a revision that is no longer the newest: nothing was changed.",
+        "properties": {
+          "detail": {
+            "title": "Detail",
+            "type": "string"
+          },
+          "revision": {
+            "description": "The newest revision now. Read the drafted workflow to show it before the person asks again.",
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "detail",
+          "revision"
+        ],
+        "title": "NewerRevisionOut",
+        "type": "object"
+      },
       "NoProjectChecked": {
         "additionalProperties": false,
         "properties": {
@@ -28958,7 +28980,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/answers": {
       "post": {
-        "description": "An answer to the drafted workflow's question, or a guessed setting changed: one of the question's choices, or what the person typed (ADR 0051, section 5). Code reads it and lays out the next revision, with no model. A run time, a Jira project, a channel, an address, the Approvers and a write key are never guessed: a typed one counts only when code reads it and finds it in the team's own data. 409, with the words the card shows, when code reads nothing in it, when it is shaped like a key, when the revision named is not the newest, or while it is open in n8n or isn't a draft. The person who answers becomes a party to its deploy.",
+        "description": "An answer to the drafted workflow's question, or a guessed setting changed: one of the question's choices, or what the person typed (ADR 0051, section 5). Code reads it and lays out the next revision, with no model. A run time, a Jira project, a channel, an address, the Approvers and a write key are never guessed: a typed one counts only when code reads it and finds it in the team's own data. 409, with the words the card shows, when code reads nothing in it, when it is shaped like a key, when the revision named is not the newest (with the newest revision's number), or while it is open in n8n or isn't a draft. The person who answers becomes a party to its deploy.",
         "operationId": "answer_drafted_api_v1_drafted_workflows__drafted_id__answers_post",
         "parameters": [
           {
@@ -29022,6 +29044,24 @@
             },
             "description": "No such drafted workflow"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NewerRevisionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Answer Drafted Api V1 Drafted Workflows  Drafted Id  Answers Post"
+                }
+              }
+            },
+            "description": "Refused, with the words the card shows, and nothing changed. When the revision named is not the newest, \u201cA newer revision is below.\u201d with the newest revision's number."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -29062,7 +29102,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/changes": {
       "post": {
-        "description": "A change asked for in the chat. The drafter gets the plan as it stands and these words, and its whole new plan becomes the next revision, drafting now. A setting with the same id and kind keeps its value unless the words change it. A deploy approval still waiting is replaced. Any Operator may ask for a change, and so becomes a party to its deploy. 409 when the revision named is not the newest, it is still drafting, or it is being deployed or is on Workflows. A deploy that ended with nothing live leaves it a draft to change.",
+        "description": "A change asked for in the chat. The drafter gets the plan as it stands and these words, and its whole new plan becomes the next revision, drafting now. A setting with the same id and kind keeps its value unless the words change it. A deploy approval still waiting is replaced. Any Operator may ask for a change, and so becomes a party to its deploy. 409 when the revision named is not the newest, with the newest revision's number, when it is still drafting, or when it is being deployed or is on Workflows. A deploy that ended with nothing live leaves it a draft to change. The same Idempotency-Key from the same person on this drafted workflow answers it as it is now, with the revision that key made, and makes no other.",
         "operationId": "change_drafted_api_v1_drafted_workflows__drafted_id__changes_post",
         "parameters": [
           {
@@ -29072,6 +29112,24 @@
             "schema": {
               "title": "Drafted Id",
               "type": "string"
+            }
+          },
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": false,
+            "schema": {
+              "anyOf": [
+                {
+                  "maxLength": 200,
+                  "minLength": 1,
+                  "type": "string"
+                },
+                {
+                  "type": "null"
+                }
+              ],
+              "title": "Idempotency-Key"
             }
           }
         ],
@@ -29126,6 +29184,24 @@
             },
             "description": "No such drafted workflow"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NewerRevisionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Change Drafted Api V1 Drafted Workflows  Drafted Id  Changes Post"
+                }
+              }
+            },
+            "description": "Refused, with the words the card shows, and nothing changed. When the revision named is not the newest, \u201cA newer revision is below.\u201d with the newest revision's number."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -29166,7 +29242,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/deploy": {
       "post": {
-        "description": "Deploy to live (ADR 0061): moves the newest revision into the platform's n8n, runs the real check, which writes nothing, and turns it on once the test passes. While approval is on, it first waits for any Approver who is not a party: the person who described it, everyone who changed it or answered its questions, and the person who pressed. The request goes to the Teams channel with a link to the approval page. With the switch off, it goes at once, and a request still waiting is withdrawn. Pressing again while a deploy is on its way answers that deploy, and tries again a step n8n didn't take. From the workflow's page, it names the digest of the version the page drew, and goes only with that version. 409, with the words the card shows, while any setting is still needed or the check found a flag.",
+        "description": "Deploy to live (ADR 0061): moves the newest revision into the platform's n8n, runs the real check, which writes nothing, and turns it on once the test passes. While approval is on, it first waits for any Approver who is not a party: the person who described it, everyone who changed it or answered its questions, and the person who pressed. The request goes to the Teams channel with a link to the approval page. With the switch off, it goes at once, and a request still waiting is withdrawn. Pressing again while a deploy is on its way answers that deploy, and tries again a step n8n didn't take. From the workflow's page, it names the digest of the version the page drew, and goes only with that version. 409, with the words the card shows, while any setting is still needed or the check found a flag, and with the newest revision's number when the revision named is not the newest.",
         "operationId": "deploy_drafted_api_v1_drafted_workflows__drafted_id__deploy_post",
         "parameters": [
           {
@@ -29229,6 +29305,24 @@
               }
             },
             "description": "No such drafted workflow"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NewerRevisionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Deploy Drafted Api V1 Drafted Workflows  Drafted Id  Deploy Post"
+                }
+              }
+            },
+            "description": "Refused, with the words the card shows, and nothing changed. When the revision named is not the newest, \u201cA newer revision is below.\u201d with the newest revision's number."
           },
           "422": {
             "content": {
