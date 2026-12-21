@@ -51,7 +51,8 @@ This note follows `docs/handover/planner-development-plan.md` and the Planner pa
 
 ### Conversation (C01, C02, C03, C04, C06, C07, C08, C17)
 
-- **Code composes a follow-up into the whole task (behind `PLANNER_TASK_STATE`).** When a message follows a card or the Planner's own question and reads as a correction or an answer, code builds the new request from the task before. It changes only what the message names: day, time, time zone, by hand, title, Jira project, or a stated constraint. Each value must be found in the message's own words. "No," and "Keep everything else" add nothing. The composed request then passes every check a typed request passes. A message that is a new task or a question is handled as before. The answer carries the composed request, the Portal sends it back as the turn before, and the drafter gets the whole request, never the follow-up alone (`agent-runtime/src/agent_runtime/composed.py`, `task_state.py`).
+- **Code composes a follow-up into the whole task (behind `PLANNER_TASK_STATE`).** When a message follows a card or the Planner's own question and reads as a correction or an answer, code builds the new request from the task before. It changes only what the message names: day, time, time zone, by hand, title, Jira project, or a stated constraint. Each value must be found in the message's own words.
+- **The composer also changes what the search looks for and where its ticket goes (behind `PLANNER_TASK_STATE`).** "Only bugs", "Bugs and tasks", "Closed ones instead", "Open tickets only", "Not updated for 10 days" and "With no update for two weeks" replace the task's own phrase for the kinds of ticket, open or done, or how long since an update. "Put the ticket in OPS" changes only the project of the new ticket, and the search still looks where it did. Code must find the one place in the task before that says the same thing. When it can't (the task searches nothing, says open in two places, makes two tickets), or when the words add rather than replace ("and the closed ones too"), nothing is composed and the message gets today's answer. "No," and "Keep everything else" add nothing. The composed request then passes every check a typed request passes. A message that is a new task or a question is handled as before. The answer carries the composed request, the Portal sends it back as the turn before, and the drafter gets the whole request, never the follow-up alone (`agent-runtime/src/agent_runtime/composed.py`, `task_state.py`).
 - **Constraints are kept.** "Never post to Teams" and "Ask before creating it" stay on the card in the person's words, under "Kept as you said:". When the card's Ask an Approver step sends a Teams notice, the note says so and lets the person decide.
 - **Better first readings (behind the setting).** "Manual only" reads as run by hand. "Singapore time" after a time is kept. "Call it X" names the card. "Could this make a Jira ticket when I ask?" is a question about what it can do (C01).
 - **A question about an open draft is answered, never applied (C04).** Code in the Portal tells a question from a change. A question goes to the Planner's read-only lane with the draft and the approval settings, and Ask for a change stays open. platform-api builds the approval words from the approval control and replaces any answer that would act.
@@ -155,6 +156,17 @@ A second timeout says "The Planner took too long again. Nothing was saved, start
 > **Person:** No, Mondays. Keep everything else.
 > **After:** schedule "Mondays at 9 am Singapore time", everything else the same. The Chrome spec checks that this turn carries the request composed from the first correction.
 
+**Corrections to what it looks for and where the ticket goes** (runtime scenario tests, both modes, setting on)
+
+> **Person:** Every Monday at 9am, list the open tickets in KAN in one new ticket in KAN.
+> **Planner:** a card: look for "Open tickets in KAN", where "Jira project KAN".
+
+| Next message | Before, setting on | Request composed now | Card rows now |
+|---|---|---|---|
+| Only bugs | not composed, so read alone as a new task | Every Monday at 9am, list the open bugs in KAN in one new ticket in KAN. | look for "Open bug tickets in KAN", where "Jira project KAN" |
+| Closed ones instead | not composed, so read alone | Every Monday at 9am, list the closed tickets in KAN in one new ticket in KAN. | look for "Done tickets in KAN", where "Jira project KAN" |
+| Put the ticket in OPS | composed as a change of the whole project: "...the open tickets in OPS in one new ticket in OPS." | Every Monday at 9am, list the open tickets in KAN in one new ticket in OPS. | look for "Open tickets in KAN", where "Jira project OPS" |
+
 **C04, a question while changing a draft** (Portal and API scenario tests)
 
 > **Person (draft open for a change):** Who would approve this?
@@ -194,7 +206,7 @@ All from the simulated gateway on this PC, through the runtime's real route and 
   - There is no server task state yet. The composed request travels back through the Portal, so a client could forge the turn before. Each composed request still passes every check, so a forged one is no more than typing those words.
   - Traces don't yet record which fields changed (decision 9).
   - Set it up doesn't carry constraints into the workflow. A deployed Ask an Approver step still sends its Teams notice. The card says so.
-- **The composer understands a fixed set of fields**: day, time, time zone, by hand, title, Jira project and constraints. Any other correction, such as what to look for, is read as before. With the setting on, an AI-led answer that fills some other part is not joined either.
+- **The composer understands a fixed set of fields**: day, time, time zone, by hand, title, Jira project, the new ticket's project, what the search looks for (kinds of ticket, open or done, days since an update) and constraints. Any other correction, such as an assignee, a topic, "created this week", or what the ticket says (list, count, summary), is read as before. So is a correction that adds to the search ("tasks as well") or names a project with it ("only bugs in OPS"). With the setting on, an AI-led answer that fills some other part is not joined either.
 - **C05 for drafts and C06 after a model-written question** are not covered (see the table).
 - **C15**: some other query caches (`queries.ts`, `requestQueries`, `settingsQueries`, `workflowQueries`) still use the identity at render time.
 - **Timeouts**: where the 12 seconds went is not known. A body that trickles in slowly is still not cut off. The AI-led reading ignores `PLANNER_READ_TIMEOUT_SECONDS` and isn't retried. The address lookup has no timeout.
@@ -214,7 +226,7 @@ For the agent on the work laptop, which has the real gateway and the full stack:
 For the next development round:
 
 5. Build the server-side task state that ADR 0083 describes, so the turn before can't be forged and constraints carry into Set it up.
-6. Widen the composer to what to look for and where to put it, and record changed field names in traces.
+6. Record the composer's changed field names in traces (decision 9). Widening it to what to look for and where to put it is done.
 7. Bind a drafted workflow's chat edits (C05) and model-written picks (C06) by id.
 8. Move the remaining query caches to the identity that pressed (C15).
 

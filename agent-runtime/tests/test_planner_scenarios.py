@@ -405,6 +405,118 @@ def test_c03_no_mondays_keep_everything_else_changes_only_the_day(mode: PlannerM
     assert result.request == C03_MONDAYS
 
 
+# Corrections to what the search looks for and where its ticket goes, after a card for open
+# tickets in KAN: "Only bugs", "Closed ones instead" and "Put the ticket in OPS". Code composes
+# each into the whole request, replacing only the task's own phrase for it.
+
+TICKETS_TASK = "Every Monday at 9am, list the open tickets in KAN in one new ticket in KAN."
+OPEN_KAN_TICKETS = reading(
+    "none",
+    name="Open KAN ticket list",
+    schedule="Every Monday at 9am",
+    search=SearchRead(project="KAN", status="open", said="the open tickets in KAN"),
+    ticket=TicketRead(creates=True, says="list", said="list"),
+    place=PlaceRead(project="KAN", said="in one new ticket in KAN"),
+)
+ONLY_BUGS = "Only bugs"
+CLOSED_ONES = "Closed ones instead"
+TICKET_IN_OPS = "Put the ticket in OPS"
+ALONE: dict[str, Any] = {
+    ONLY_BUGS: reading("none", search=SearchRead(issue_types=["bug"], said="bugs")),
+    CLOSED_ONES: reading("none", search=SearchRead(status="done", said="Closed ones")),
+    TICKET_IN_OPS: reading(
+        "none",
+        ticket=TicketRead(creates=True, says="list", said="Put the ticket"),
+        place=PlaceRead(project="OPS", said="in OPS"),
+    ),
+}
+"""Read alone, each correction is a fragment of a task, with nothing to search or nothing to put
+in the ticket."""
+COMPOSED: dict[str, tuple[str, Any]] = {
+    ONLY_BUGS: (
+        "Every Monday at 9am, list the open bugs in KAN in one new ticket in KAN.",
+        OPEN_KAN_TICKETS.model_copy(
+            update={
+                "search": SearchRead(
+                    project="KAN", issue_types=["bug"], status="open", said="the open bugs in KAN"
+                )
+            }
+        ),
+    ),
+    CLOSED_ONES: (
+        "Every Monday at 9am, list the closed tickets in KAN in one new ticket in KAN.",
+        OPEN_KAN_TICKETS.model_copy(
+            update={
+                "search": SearchRead(project="KAN", status="done", said="the closed tickets in KAN")
+            }
+        ),
+    ),
+    TICKET_IN_OPS: (
+        "Every Monday at 9am, list the open tickets in KAN in one new ticket in OPS.",
+        OPEN_KAN_TICKETS.model_copy(
+            update={"place": PlaceRead(project="OPS", said="in one new ticket in OPS")}
+        ),
+    ),
+}
+"""The whole request code composes for each, and a capable model's reading of it."""
+
+
+def tickets_task(mode: PlannerMode) -> Answered:
+    says = [] if mode == "rules" else [tool("set_up_workflow")]
+    return ask(mode, TICKETS_TASK, [OPEN_KAN_TICKETS], says)[0]
+
+
+def corrected(mode: PlannerMode, follow_up: str) -> Answered:
+    previous = previous_of(TICKETS_TASK, tickets_task(mode))
+    _, whole = COMPOSED[follow_up]
+    if mode == "rules":
+        # Rules mode reads the composed request alone, never the correction on its own.
+        return ask(mode, follow_up, [whole], previous=previous)[0]
+    says = [tool("set_up_workflow", join_before=True), tool("set_up_workflow")]
+    return ask(mode, follow_up, [ALONE[follow_up], whole], says, previous)[0]
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_only_bugs_narrows_the_search_and_keeps_the_rest(mode: PlannerMode) -> None:
+    """The search now looks for open bugs in KAN. The schedule, the ticket and its project stay,
+    and nothing is crossed."""
+    result = corrected(mode, ONLY_BUGS)
+
+    card = card_of(result.answer)
+    assert card is not None
+    assert row(card, "look_for").text == "Open bug tickets in KAN"
+    assert row(card, "where").text == "Jira project KAN"
+    assert "monday" in row(card, "schedule").text.casefold()
+    assert crossed(result) == []
+    assert result.request == COMPOSED[ONLY_BUGS][0]
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_closed_ones_instead_changes_only_open_to_done(mode: PlannerMode) -> None:
+    """The search now looks for done tickets in KAN, of any kind, as before."""
+    result = corrected(mode, CLOSED_ONES)
+
+    card = card_of(result.answer)
+    assert card is not None
+    assert row(card, "look_for").text == "Done tickets in KAN"
+    assert row(card, "where").text == "Jira project KAN"
+    assert crossed(result) == []
+    assert result.request == COMPOSED[CLOSED_ONES][0]
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_put_the_ticket_in_ops_moves_only_the_new_ticket(mode: PlannerMode) -> None:
+    """The new ticket goes in OPS. The search still looks in KAN."""
+    result = corrected(mode, TICKET_IN_OPS)
+
+    card = card_of(result.answer)
+    assert card is not None
+    assert row(card, "look_for").text == "Open tickets in KAN"
+    assert row(card, "where").text == "Jira project OPS"
+    assert crossed(result) == []
+    assert result.request == COMPOSED[TICKET_IN_OPS][0]
+
+
 # C05. With a draft set to Monday at 9 am: "Who would approve this?" / "Make it 10 am instead."
 # Update only the hour. Preserve the day, zone and the rest. Ask if the reference is unclear.
 # The facts carry no schedule, so the draft's Monday at 9 am lives on the platform.

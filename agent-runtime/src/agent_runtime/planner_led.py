@@ -144,7 +144,8 @@ class SetUpWorkflow(_Tool):
 
 JOIN_BEFORE_WITH_THE_TASK: Final = (
     "True when the message answers your own question in the turn before, or changes or adds a "
-    "detail of the task on the card before, such as its day, time, name, project or a rule. The "
+    "detail of the task on the card before, such as its day, time, name, project, what it looks "
+    "for, where its ticket goes or a rule. The "
     "platform then builds the whole request from the task before and this message."
 )
 """What join_before means with the task state on (ADR 0083)."""
@@ -414,7 +415,8 @@ def joined_request(request: AnswerRequest) -> str | Invalid:
 
 NOT_COMPOSED: Final = (
     "The message doesn't answer your question or change a detail of the task in the turn "
-    "before, such as its day, time, name, project or a rule, so nothing can be joined. Call "
+    "before, such as its day, time, name, project, what it looks for, where its ticket goes or "
+    "a rule, so nothing can be joined. Call "
     "set_up_workflow with join_before false, or reply."
 )
 APPROVER_CANT: Final = "This person is an Approver, who can't change workflows. Use reply."
