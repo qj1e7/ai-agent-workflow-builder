@@ -1634,7 +1634,7 @@ def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
             assert "fix_rel_c1" in said and "fix_rel_d1" in said
             assert "fix_rel_c2" not in said and "fix_rel_d2" not in said
             assert conn.execute("SELECT version_num FROM builder.alembic_version").fetchone() == (
-                "0074",
+                "0075",
             )
             assert conn.execute(
                 "SELECT count(*) FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'"
@@ -2301,3 +2301,45 @@ def test_builder_migration_0074_keeps_a_card_that_may_have_gone_apart_from_a_ref
         finally:
             upgrade("builder", postgres.owner)
             conn.execute("DELETE FROM builder.team_requests WHERE request_id LIKE 'trq_nc%'")
+
+
+def test_builder_migration_0075_keeps_one_task_state_for_each_person_acted_as_and_chat(
+    postgres: PostgresUrls,
+):
+    """A chat's task state is one row for each person, the person they act as and the chat, and
+    only the builder's role reads it. Going back drops the table, and coming forward makes it
+    again, empty."""
+    chat = "5f0c2a7e-3b1d-4e8f-9a6c-2d4b7e1f0a93"
+    state = (
+        "INSERT INTO builder.planner_task_states (person, acting_as, chat, request, kind,"
+        " offered, version, last_message_at) VALUES (%s, %s, %s, 'Every Friday at 9am',"
+        " 'setup_card', %s, 1, %s)"
+    )
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute(state, ("carol", "carol", chat, [], NOW))
+            conn.execute(state, ("alice", "carol", chat, ["uc_1"], NOW))
+            with pytest.raises(psycopg.errors.UniqueViolation):
+                conn.execute(state, ("carol", "carol", chat, [], NOW))
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(state, ("bob", "bob", chat, ["a", "b", "c", "d", "e"], NOW))
+
+            downgrade("builder", postgres.owner, "0074")
+            assert conn.execute("SELECT to_regclass('builder.planner_task_states')").fetchone() == (
+                None,
+            )
+            upgrade("builder", postgres.owner)
+            assert conn.execute("SELECT count(*) FROM builder.planner_task_states").fetchone() == (
+                0,
+            )
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE FROM builder.planner_task_states WHERE chat = %s", (chat,))
+    with psycopg.connect(postgres.contexts.builder) as builder:
+        builder.execute("SELECT count(*) FROM builder.planner_task_states")
+        builder.rollback()
+    with (
+        psycopg.connect(postgres.contexts.orchestration) as other,
+        pytest.raises(psycopg.errors.InsufficientPrivilege),
+    ):
+        other.execute("SELECT count(*) FROM builder.planner_task_states")

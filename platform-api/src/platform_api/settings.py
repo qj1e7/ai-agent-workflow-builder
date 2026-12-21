@@ -226,6 +226,11 @@ class Settings:
     planner_answers_per_minute: int = ANSWERS_PER_MINUTE
     """PLANNER_ANSWERS_PER_MINUTE: how many typed requests one person may send the Planner in a
     minute (ADR 0047). The end-to-end suite raises it, since it sends many as one person."""
+    planner_task_state: bool = False
+    """PLANNER_TASK_STATE, the same setting the agent runtime reads (ADR 0083, proposed). Off, the
+    default, the Planner follows on from the turn before the Portal sends, as before. On, the
+    platform keeps each chat's task state and builds the turn before from it, and the Portal's
+    is ignored, so a client can't forge it."""
     node_key: str | None = field(default=None, repr=False)
     """WAB_NODE_KEY, which our n8n node pack sends. Without it no node call is taken."""
     start_secret: str | None = field(default=None, repr=False)
@@ -758,6 +763,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         confluence=confluence_from_env(env, jira, test_environment=test_environment),
         team_time_zone=team_time_zone_from_env(env),
         planner_answers_per_minute=answers_per_minute_from_env(env),
+        planner_task_state=on_or_off(env, "PLANNER_TASK_STATE"),
         node_key=env.get("WAB_NODE_KEY", "").strip() or None,
         start_secret=env.get("WAB_START_SECRET", "").strip() or None,
         metrics_key=metrics_key_from_env(env),

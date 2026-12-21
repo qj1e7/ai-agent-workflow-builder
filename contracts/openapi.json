@@ -1730,7 +1730,7 @@
                 "type": "null"
               }
             ],
-            "description": "The Portal's chat, a UUID it makes for each new chat. It groups the chat's turns into one session in the traces (ADR 0050).",
+            "description": "The Portal's chat, a UUID it makes for each new chat. It groups the chat's turns into one session in the traces (ADR 0050). With PLANNER_TASK_STATE on, the platform keeps the chat's task state under it, for the person signed in and the person they act as, for two hours after its last message, so a new chat starts empty. Without it, a turn follows on from nothing.",
             "title": "Chat"
           },
           "drafted_id": {
@@ -1766,7 +1766,7 @@
                 "type": "null"
               }
             ],
-            "description": "With text: the turn before it. Context for the question lane only: the Planner never builds request text from it."
+            "description": "With text: the turn before it. Context for the question lane, and, with PLANNER_TASK_STATE on in the agent runtime, the task a follow-up changes. With PLANNER_TASK_STATE on here too, the platform ignores it, but for trace_id, and follows the chat's task state it keeps (ADR 0083). Still accepted, so a Portal that sends it keeps working."
           },
           "text": {
             "anyOf": [
@@ -16878,6 +16878,7 @@
       },
       "PreviousIn": {
         "additionalProperties": false,
+        "description": "The turn before, as the Portal sends it. With PLANNER_TASK_STATE on, the platform builds\nthe turn before from the chat's task state it keeps instead, and reads only trace_id here\n(ADR 0083).",
         "properties": {
           "answer": {
             "anyOf": [

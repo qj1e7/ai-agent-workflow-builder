@@ -50,6 +50,7 @@ from platform_api.builder.planning import (
     FallbackWhy,
     FixedFallback,
 )
+from platform_api.builder.task_states import TaskRead, TaskState, TaskStates, owner_of
 from platform_api.builder.templates import SOFTWARE_WATCHLIST
 from platform_api.monitoring import (
     NoTraceScores,
@@ -131,6 +132,10 @@ type TraceId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
 
 
 class PreviousIn(WireIn):
+    """The turn before, as the Portal sends it. With PLANNER_TASK_STATE on, the platform builds
+    the turn before from the chat's task state it keeps instead, and reads only trace_id here
+    (ADR 0083)."""
+
     request: Annotated[str, StringConstraints(max_length=2000)] = Field(
         description="What the person typed, or the chip's words. When the reply to it carried a "
         "request, the whole request the runtime composed, so the next follow-up changes that "
@@ -183,8 +188,11 @@ class AnswerIn(WireIn):
     )
     previous: PreviousIn | None = Field(
         default=None,
-        description="With text: the turn before it. Context for the question lane only: the "
-        "Planner never builds request text from it.",
+        description="With text: the turn before it. Context for the question lane, and, with "
+        "PLANNER_TASK_STATE on in the agent runtime, the task a follow-up changes. With "
+        "PLANNER_TASK_STATE on here too, the platform ignores it, but for trace_id, and follows "
+        "the chat's task state it keeps (ADR 0083). Still accepted, so a Portal that sends it "
+        "keeps working.",
     )
     chat: (
         Annotated[
@@ -197,7 +205,10 @@ class AnswerIn(WireIn):
     ) = Field(
         default=None,
         description="The Portal's chat, a UUID it makes for each new chat. It groups the chat's "
-        "turns into one session in the traces (ADR 0050).",
+        "turns into one session in the traces (ADR 0050). With PLANNER_TASK_STATE on, the "
+        "platform keeps the chat's task state under it, for the person signed in and the person "
+        "they act as, for two hours after its last message, so a new chat starts empty. Typed "
+        "words sent with no chat then follow on from nothing.",
     )
     drafted_id: str | None = Field(
         default=None,
@@ -1279,6 +1290,67 @@ def questions_only(reply: PlannerReply, text: str | None) -> PlannerReply:
     return reply.model_copy(update={"parts": [_remark(p) for p in reply.parts]})
 
 
+CLARIFYING: Final = "reply_clarify"
+"""The kind of the turn before for a free reply that asked a clarifying question, as the Portal
+tells it apart. The runtime never asks a second one in a row."""
+SOFTWARE_HELD: Final = 80
+ANSWER_HELD: Final = 600
+"""As long as the Portal's turn before may hold them (`PreviousIn`)."""
+
+
+def software_named(reply: PlannerReply) -> str | None:
+    """The one software an answer named, so a next message such as keep track of it means it, as
+    the Portal's `softwareNamed` reads it (threadState.ts)."""
+    match reply:
+        case WatchlistReply() | FreeReply():
+            return reply.software
+        case CantReply(alternative=WatchlistReply() as watch):
+            return watch.software
+        case QuestionReply(about_software=[only]):
+            return only
+        case RemoveSoftwareReply(matches=[only]):
+            return only.name
+        case RemoveSoftwareReply(matches=[]):
+            return reply.software
+        case _:
+            return None
+
+
+def task_state_of(reply: PlannerReply, typed: str) -> TaskState | None:
+    """The chat's task state after the answer to the typed words (ADR 0083), as the Portal's
+    `previousOf` and `offeredOf` read the turn before from it: the request the answer was read
+    from, the runtime's composed one or the typed words, its kind, the software it named, its
+    words when it asked or answered in words, and the workflows a reply offered to pick from.
+    None for the offline answer, which read nothing, so the state stays as it was (C10)."""
+    if isinstance(reply, OfflineReply):
+        return None
+    words = reply.text if isinstance(reply, QuestionReply | FreeReply) else None
+    clarifies = isinstance(reply, FreeReply) and reply.form == "clarify"
+    software = software_named(reply)
+    return TaskState(
+        request=reply.request or typed,
+        kind=CLARIFYING if clarifies else reply.answer,
+        software=software if software and len(software) <= SOFTWARE_HELD else None,
+        offered=tuple(reply.offered) if isinstance(reply, FreeReply) else (),
+        answer=words[:ANSWER_HELD] if words else None,
+    )
+
+
+def previous_of(read: TaskRead | None) -> PreviousIn | None:
+    """The turn before, built from the chat's task state, or None when the chat has none to
+    follow, as a new chat, or one past its two hours."""
+    if read is None or read.state is None:
+        return None
+    state = read.state
+    return PreviousIn(
+        request=state.request,
+        software=state.software,
+        answer=state.answer,
+        kind=state.kind,
+        offered=list(state.offered),
+    )
+
+
 class PlannerFront:
     def __init__(
         self,
@@ -1292,8 +1364,12 @@ class PlannerFront:
         pseudonym_key: str | None = None,
         drafted: DraftedWorkflows | None = None,
         ready_here: Collection[str] = (),
+        task_states: TaskStates | None = None,
     ) -> None:
         self._drafted = drafted
+        self._task_states = task_states
+        """The chats' task states, with PLANNER_TASK_STATE on (ADR 0083). None while it is off,
+        when nothing is kept or read and the turn before is the Portal's."""
         self._ready_here = frozenset(ready_here)
         """The planned capabilities the platform turned on here, which read as Ready, by the same
         rule the Planner's prompts follow."""
@@ -1315,15 +1391,45 @@ class PlannerFront:
         self, body: AnswerIn, viewer: Principal, key: str | None = None
     ) -> PlannerReply | NoSuchWorkflow:
         """`key` is the turn's Idempotency-Key. A drafted workflow the turn starts is bound to it,
-        so a retry of the turn after a lost answer finds that one, however late it comes (C11)."""
+        so a retry of the turn after a lost answer finds that one, however late it comes (C11).
+
+        With the task state on (ADR 0083), the turn before is the chat's task state the platform
+        keeps, never the one the Portal sends, and the answer to typed words becomes the chat's
+        next state. An offline answer leaves it as it was, so Try again still follows the task
+        (C10). The Portal's trace_id is still read for the typed-again flag, which is signed for
+        the person, so it can flag only their own turn."""
         if body.previous is not None and body.previous.trace_id is not None:
             flag = typed_again(
                 body.previous.trace_id, datetime.now(UTC), self._trace_ids, viewer.user_id
             )
             if flag is not None:
                 self._scores.send(flag)
+        if self._task_states is None:
+            return await self._answer(body, viewer, body.previous, key)
+        read = await self._task_read(self._task_states, body, viewer)
+        reply = await self._answer(body, viewer, previous_of(read), key)
+        if read is not None and body.text is not None and not isinstance(reply, NoSuchWorkflow):
+            state = task_state_of(reply, body.text)
+            if state is not None and await self._task_states.keep(read, state) is None:
+                log.info("A late Planner answer left the chat's newer task state as it was")
+        return reply
+
+    @staticmethod
+    async def _task_read(states: TaskStates, body: AnswerIn, viewer: Principal) -> TaskRead | None:
+        """The chat's task state, for typed words in a chat. A chip and a message without a chat
+        follow on from nothing, and keep nothing."""
+        if body.text is None or body.chat is None:
+            return None
+        return await states.read(owner_of(viewer, body.chat))
+
+    async def _answer(
+        self, body: AnswerIn, viewer: Principal, previous: PreviousIn | None, key: str | None
+    ) -> PlannerReply | NoSuchWorkflow:
+        """The answer, with `previous` as the turn before."""
         if body.text is not None and body.drafted_id is not None:
-            return await self._about_the_draft(body.text, body.drafted_id, viewer, body)
+            return await self._about_the_draft(
+                body.text, body.drafted_id, viewer, previous, body.chat
+            )
         if (
             body.text is not None
             and DRAFT_WORDS.search(body.text)
@@ -1339,7 +1445,7 @@ class PlannerFront:
             return decided
         drafted: list[PartView] = []
         if body.text is not None:
-            reply, task, drafted = await self._typed(body.text, viewer, body.previous, body.chat)
+            reply, task, drafted = await self._typed(body.text, viewer, previous, body.chat)
         else:
             assert body.intent is not None
             reply, task = await self._intent(body.intent, body.use_case_id), False
@@ -1351,7 +1457,7 @@ class PlannerFront:
             words = reply.request or body.text
             if self._drafted is not None and words is not None and to_the_drafter(reply, task):
                 text = body.text or words
-                if fixes_the_stopped_run(body.previous, text):
+                if fixes_the_stopped_run(previous, text):
                     return WhyStoppedReply(
                         use_case_id=None, parts=[_done(text)], trace_id=reply.trace_id
                     )
@@ -1363,7 +1469,12 @@ class PlannerFront:
         return questions_only(reply, body.text).model_copy(update={"trace_id": reply.trace_id})
 
     async def _about_the_draft(
-        self, text: str, drafted_id: str, viewer: Principal, body: AnswerIn
+        self,
+        text: str,
+        drafted_id: str,
+        viewer: Principal,
+        previous: PreviousIn | None,
+        chat: str | None,
     ) -> PlannerReply:
         """A question about the drafted workflow open for a change (C04), which code in the
         Portal told from a change. The Planner reads it with that drafted workflow in the facts,
@@ -1372,9 +1483,7 @@ class PlannerFront:
         paused or deployed. A drafted workflow that isn't there leaves the facts as they are."""
         view = None if self._drafted is None else await self._drafted.view(drafted_id, viewer)
         open_draft = None if view is None else draft_fact(view)
-        reply, _, _ = await self._typed(
-            text, viewer, body.previous, body.chat, open_draft=open_draft
-        )
+        reply, _, _ = await self._typed(text, viewer, previous, chat, open_draft=open_draft)
         return reply
 
     async def _draft(
