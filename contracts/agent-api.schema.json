@@ -6081,8 +6081,8 @@
           "type": "string"
         },
         "turns": {
-          "description": "The model's turns.",
-          "minimum": 1,
+          "description": "The model's turns. 0 when code made the change alone, as a change that only moves the hour it runs at, with PLANNER_TASK_STATE on.",
+          "minimum": 0,
           "title": "Turns",
           "type": "integer"
         }

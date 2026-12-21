@@ -105,6 +105,7 @@ from agent_runtime.registries import (
 )
 from agent_runtime.release_source import ReleasesFor, ReleaseSource
 from agent_runtime.request_cause import OutsideClient
+from agent_runtime.run_time_edit import run_time_edit
 from agent_runtime.scenario_explaining import explain_failures
 from agent_runtime.scenario_writing import write_scenarios
 from agent_runtime.summary import (
@@ -351,7 +352,10 @@ class Settings:
     task_state: bool = False
     """PLANNER_TASK_STATE: off, the default, or on, where a follow-up that answers or changes the
     task before is composed by code into the whole request, and the constraints a person states
-    are kept on the card (ADR 0083, decisions 3, 5 and 6, a first slice). Off answers as before."""
+    are kept on the card (ADR 0083, decisions 3, 5 and 6, a first slice). A reply the model wrote
+    that asks which workflow carries the ids code finds by name, and a change to a drafted
+    workflow that only moves the hour it runs at is made by code with no model. Off answers as
+    before."""
     planner_read_timeout: float = ANSWER_TIMEOUT_SECONDS
     """PLANNER_READ_TIMEOUT_SECONDS: how long the Planner's reading of the task waits for the
     model. 8 seconds fits a cloud model; a model the team hosts itself can take longer on the same
@@ -830,6 +834,10 @@ def create_app(
         except CatalogueUnusable as unusable:
             log.error("drafter: %s", unusable)
             raise HTTPException(status_code=503, detail=str(unusable)) from unusable
+        if config.task_state and (alone := run_time_edit(body, catalogue)) is not None:
+            # Only the hour it runs at moves, so no model is asked (C05).
+            log.info("drafter: code moved only the run time, with no model")
+            return alone
         drafter = body.model.model_copy(update={"model": config.drafter_model})
         chat = active.chat_source(drafter)
         knowledge = active.knowledge

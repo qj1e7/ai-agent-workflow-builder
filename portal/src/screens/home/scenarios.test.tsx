@@ -209,6 +209,23 @@ describe('C04: a question while a draft is open for changes', () => {
   })
 })
 
+describe('C05: "Who would approve this?" then "Make it 10 am instead." with the draft open for a change', () => {
+  it('C05: the question only reads, then the change goes to the draft in the words typed, against the revision shown, with a key', async () => {
+    const h = harness({ [ALICE]: changingDesk('') }, (request) => (isChange(pathOf(request)) ? json(REVISION_3, 202) : json(ANSWER)))
+    for (const typed of ['Who would approve this?', CHANGE]) {
+      h.act(ALICE, { type: 'typed', text: typed })
+      h.chat(signedIn(ALICE)).sendText()
+      await settle()
+    }
+    expect(h.seen.filter(isPlanner).map((seen) => seen.body)).toEqual([expect.objectContaining({ text: 'Who would approve this?', drafted_id: DRAFTED_ID })])
+    const changes = h.seen.filter(isChange)
+    expect(changes.map((seen) => seen.body)).toEqual([{ words: CHANGE, revision: 2 }])
+    expect(changes.map((seen) => seen.key)).toEqual([expect.any(String)])
+    expect(shown(h.desk(ALICE)).filter((line) => line.startsWith('drafted:'))).toEqual(['drafted:3'])
+    expect(h.desk(ALICE).changing).toBeNull()
+  })
+})
+
 describe('C06: two similar drafts and "The second one."', () => {
   const WHICH: PlannerReply = { ...CLARIFY, text: 'Which workflow do you mean? Tap one, then say what to change.', choices: ['Weekly KAN bug list', 'Weekly OPS bug list'], offered: ['uc_kan', 'uc_ops'] }
   const listed = (): Desk => ({ ...EMPTY_DESK, thread: answeredIn(EMPTY, 'Change the other one.', WHICH) })
