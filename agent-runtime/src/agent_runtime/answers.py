@@ -98,6 +98,7 @@ from agent_runtime.follow_ups import (
     named_before,
     named_when_asked,
     plain_software,
+    stays_with_the_stopped_run,
     watch_offer_of,
 )
 from agent_runtime.free_reply import dead_end, fallback_of, reply_to
@@ -108,6 +109,7 @@ from agent_runtime.parts import (
     OWN_TIME,
     OWN_WORK_NOTE,
     a_lone_write,
+    all_answered,
     asks_how_to_start,
     locate,
     only_about_the_app,
@@ -1970,7 +1972,7 @@ def answer_task(
     refused = word_rule_refusal(request.task)
     if refused is not None:
         return Answered(answer=refused, parts=parts_of(None, request.task, refused))
-    explained = explained_first(request)
+    explained = explained_first(request) or followed_up_first(request)
     if explained is not None:
         return explained
     read = ask_model(
@@ -2031,6 +2033,16 @@ def explained_first(request: AnswerRequest) -> Answered | None:
     if explained is None:
         return None
     return Answered(answer=explained, parts=parts_of(None, request.task, explained, request.facts))
+
+
+def followed_up_first(request: AnswerRequest) -> Answered | None:
+    """A follow-up code answers with no model call: "Help me fix that." right after the stopped
+    run was shown stays with that run (`stays_with_the_stopped_run`), every part ticked, and asks
+    for no task, so the platform never drafts from those words."""
+    stopped = stays_with_the_stopped_run(request)
+    if stopped is None:
+        return None
+    return Answered(answer=stopped, parts=all_answered(request.task), asks_for_a_task=False)
 
 
 def _answer(read: TaskRead, request: AnswerRequest, chat_for: ChatFor) -> PlannerAnswer:

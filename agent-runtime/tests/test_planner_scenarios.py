@@ -733,14 +733,7 @@ def test_c17_why_did_it_stop_shows_the_stopped_run(mode: PlannerMode) -> None:
     assert result.asks_for_a_task is False
 
 
-@pytest.mark.parametrize(
-    "mode",
-    modes(
-        rules="C17: 'Help me fix that.' is read alone, gets the didn't follow reply and "
-        "asks_for_a_task",
-        ai_led="C17: the stopped run is shown, but the fix request is crossed and asks_for_a_task",
-    ),
-)
+@pytest.mark.parametrize("mode", modes())
 def test_c17_help_me_fix_that_stays_with_the_stopped_run(mode: PlannerMode) -> None:
     """The answer stays with the run that stopped, and crosses nothing. "Help me fix that." is
     never handed on as a task of its own, so no new draft is built from those words."""

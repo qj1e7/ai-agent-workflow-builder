@@ -24,9 +24,11 @@ from platform_api.builder.planner import (
     PartReply,
     PartView,
     PlannerReply,
+    PreviousIn,
     RefusedReply,
     ReplyReason,
     SetupCardReply,
+    fixes_the_stopped_run,
     left_out_of,
     to_the_drafter,
 )
@@ -247,6 +249,29 @@ async def test_a_task_goes_to_the_drafter_only_where_the_answer_can_t_lay_it_out
     reply: PlannerReply, task: bool, drafted: bool
 ):
     assert to_the_drafter(reply, task) is drafted
+
+
+AFTER_THE_STOPPED_RUN = PreviousIn(request="Why did it stop?", kind="why_stopped")
+
+
+@pytest.mark.parametrize(
+    ("text", "previous", "fixes"),
+    [
+        ("Help me fix that.", AFTER_THE_STOPPED_RUN, True),
+        ("How do I fix it?", AFTER_THE_STOPPED_RUN, True),
+        ("can you sort that out", AFTER_THE_STOPPED_RUN, True),
+        ("Help me fix that and email the team", AFTER_THE_STOPPED_RUN, False),
+        ("Fix the Jira summary every Friday", AFTER_THE_STOPPED_RUN, False),
+        ("Help me fix that.", PreviousIn(request="Why did it stop?", kind="question"), False),
+        ("Help me fix that.", None, False),
+    ],
+)
+def test_only_fix_it_right_after_the_stopped_run_stays_with_that_run(
+    text: str, previous: PreviousIn | None, fixes: bool
+):
+    """C17: words that only ask to fix the run just shown name no task, so they never start a
+    draft. Anything more, or the same words after any other answer, goes on as before."""
+    assert fixes_the_stopped_run(previous, text) is fixes
 
 
 def test_a_draft_is_set_up_without_each_part_the_planner_crossed_as_the_set_up_card_keeps_them():

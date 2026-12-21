@@ -1080,6 +1080,30 @@ def _remark(part: PartView) -> PartView:
     return part
 
 
+SHOWED_THE_STOPPED_RUN: Final = "why_stopped"
+"""The kind the Portal sends after the answer that showed why a run stopped."""
+FIX_THAT: Final = re.compile(
+    r"^\W*(?:(?:ok|okay|so|right|then|now)\b\W*)?"
+    r"(?:(?:please|pls|kindly|can|could|would|will|you|u|help|me|us|how|do|does|should|i|we|"
+    r"to|what|now|then|just)\s+)*"
+    r"(?:fix|sort\s+out|sort|solve|resolve|repair|mend|deal\s+with)\s+"
+    r"(?:it|that|this|the\s+(?:problem|issue|error|run|step|stop))"
+    r"(?:\s+(?:out|up|please|now|then|for\s+me|for\s+us))*\W*$",
+    re.IGNORECASE,
+)
+"""A message that only asks to fix what was just shown, as "Help me fix that.", the same allow-list
+the runtime reads it by (C17)."""
+
+
+def fixes_the_stopped_run(previous: PreviousIn | None, text: str) -> bool:
+    """Whether the words only ask to fix the run the turn before showed, as "Help me fix that."
+    They name no task, so they never start a draft, whatever the runtime made of them: the stopped
+    run's card shows the step that failed and offers the ways to fix it, each a button the person
+    presses (C17). The previous turn is client input, and only decides that the words follow it."""
+    shown = previous is not None and previous.kind == SHOWED_THE_STOPPED_RUN
+    return shown and FIX_THAT.match(text) is not None
+
+
 def to_the_drafter(reply: PlannerReply, asks_for_a_task: bool) -> bool:
     """The Planner picks how to build it (ADR 0057): words the runtime's reading found ask for
     something to be done (`asks_for_a_task`) go to the Workflow drafter, which may use any n8n
@@ -1206,6 +1230,10 @@ class PlannerFront:
             return reply
         if operator:
             if self._drafted is not None and body.text is not None and to_the_drafter(reply, task):
+                if fixes_the_stopped_run(body.previous, body.text):
+                    return WhyStoppedReply(
+                        use_case_id=None, parts=[_done(body.text)], trace_id=reply.trace_id
+                    )
                 left_out = left_out_of(drafted)
                 started = await self._draft(body.text, viewer, self._drafted, left_out)
                 return started.model_copy(update={"trace_id": reply.trace_id, "parts": drafted})

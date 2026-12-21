@@ -36,7 +36,7 @@ Step 1 of `docs/handover/planner-development-plan.md` asks for a baseline before
 | C14 | See below. | Fixed in #646. |
 | C15 | A draft made while acting as Carol stays Carol's. A late answer lands only with the person who asked. A trace can't be flagged by another person. | |
 | C16 | A timeout says so each time, keeps the words and starts nothing. | Every timeout points to the Software watchlist and offers its starter, whatever the task was. |
-| C17 | "Why did it stop?" shows the stopped run, and nothing runs. | "Help me fix that." is read alone, and platform-api would start a draft from those words. |
+| C17 | "Why did it stop?" shows the stopped run, and nothing runs. Fixed since: "Help me fix that." right after it stays with that run, whose card shows the failed step and the next step to press, and platform-api never drafts from those words. | |
 | C18 | A card Teams took and one it refused read differently. Fixed since: a post that timed out, and may have gone, reads as not confirmed, apart from a refusal, and the box names who reads a request before it is saved. | |
 
 ## The approval check

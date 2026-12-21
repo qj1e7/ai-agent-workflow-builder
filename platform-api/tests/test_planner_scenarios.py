@@ -474,10 +474,6 @@ async def test_c17_why_it_stopped_is_answered_and_neither_turn_starts_a_run(chat
     assert chat.runs.calls == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="C17: a can't that asks for a task starts a new draft from Help me fix that alone",
-)
 async def test_c17_help_me_fix_that_starts_no_new_draft_from_those_words_alone(chat: Chat):
     """Help me fix that opens a fix for the step that stopped, or offers a concrete handoff. It
     never starts a new drafted workflow from those three words, which name no task."""
