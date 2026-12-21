@@ -1,9 +1,9 @@
 import { useEffect } from 'react'
 import { queryOptions, skipToken, useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { unwrap, type ApiClient } from './client'
-import { useApiClient, useCacheScope } from './context'
+import { pressedAs, useApiClient, useCacheScope } from './context'
 import { keys } from './queries'
-import type { CreateAgentUseCase, RepublishIn, RunBlocksView, ScheduleIn, UseCaseCreated, UseCaseView, VersionView, WatchlistView, WorkflowScheduleSave } from './types'
+import type { CreateAgentUseCase, RepublishIn, RunBlocksView, ScheduleIn, UseCaseCreated, UseCaseSimulationView, UseCaseView, VersionView, WatchlistView, WorkflowScheduleSave } from './types'
 
 type Move = 'pause' | 'resume' | 'restore' | 'put-back'
 
@@ -48,13 +48,16 @@ function markStaleWithoutReading(queryClient: QueryClient, queryKey: readonly un
   void queryClient.invalidateQueries({ queryKey, refetchType: 'none' })
 }
 
+/** The workflow read again for `user`, and the lists for everyone. */
+export function rereadWorkflow(queryClient: QueryClient, user: string, useCaseId: string): void {
+  void queryClient.invalidateQueries({ queryKey: keys.useCase(user, useCaseId) })
+  rereadWorkflowsAndWatchlist(queryClient)
+}
+
 export function useRereadWorkflow(): (useCaseId: string) => void {
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  return (useCaseId) => {
-    void queryClient.invalidateQueries({ queryKey: keys.useCase(user, useCaseId) })
-    rereadWorkflowsAndWatchlist(queryClient)
-  }
+  return (useCaseId) => rereadWorkflow(queryClient, user, useCaseId)
 }
 
 /**
@@ -68,29 +71,44 @@ export function applyMovedView(queryClient: QueryClient, user: string, view: Use
   rereadWorkflowsAndWatchlist(queryClient)
 }
 
+/**
+ * Pause, Resume, Restore or Put back. Like every press on a workflow here, what it answered is kept for whoever pressed (`pressedAs`),
+ * so an answer or a refusal that lands after a switch of account or Act as never reaches the new identity's cache. A direct call, as
+ * in a test, is the press itself.
+ */
+export function moveWorkflowOptions(client: ApiClient, queryClient: QueryClient, user: string) {
+  return {
+    mutationFn: async ({ move, useCaseId }: { move: Move; useCaseId: string }) => unwrap(await post(client, move, useCaseId)),
+    ...pressedAs(user),
+    onSuccess: (view: UseCaseView, _move?: unknown, pressed: string = user) => applyMovedView(queryClient, pressed, view),
+  }
+}
+
 export function useMoveWorkflow() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  return useMutation({
-    mutationFn: async ({ move, useCaseId }: { move: Move; useCaseId: string }) => unwrap(await post(client, move, useCaseId)),
-    onSuccess: (view) => applyMovedView(queryClient, user, view),
-  })
+  return useMutation(moveWorkflowOptions(client, queryClient, user))
+}
+
+export function deleteWorkflowOptions(client: ApiClient, queryClient: QueryClient, user: string) {
+  return {
+    mutationFn: async (useCaseId: string) =>
+      unwrap(await client.DELETE('/api/v1/use-cases/{use_case_id}', { params: { path: { use_case_id: useCaseId } } })),
+    ...pressedAs(user),
+    onSuccess: (deleted: { readonly use_case_id: string }, _useCaseId?: unknown, pressed: string = user) => {
+      changeList(queryClient, pressed, (list) => list.filter((item) => item.use_case_id !== deleted.use_case_id))
+      markStaleWithoutReading(queryClient, keys.useCase(pressed, deleted.use_case_id))
+      rereadWorkflowsAndWatchlist(queryClient)
+    },
+  }
 }
 
 export function useDeleteWorkflow() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  return useMutation({
-    mutationFn: async (useCaseId: string) =>
-      unwrap(await client.DELETE('/api/v1/use-cases/{use_case_id}', { params: { path: { use_case_id: useCaseId } } })),
-    onSuccess: (deleted) => {
-      changeList(queryClient, user, (list) => list.filter((item) => item.use_case_id !== deleted.use_case_id))
-      markStaleWithoutReading(queryClient, keys.useCase(user, deleted.use_case_id))
-      rereadWorkflowsAndWatchlist(queryClient)
-    },
-  })
+  return useMutation(deleteWorkflowOptions(client, queryClient, user))
 }
 
 /**
@@ -101,7 +119,8 @@ export function saveScheduleOptions(client: ApiClient, queryClient: QueryClient,
   return {
     mutationFn: async (body: WorkflowScheduleSave) =>
       unwrap(await client.PUT('/api/v1/use-cases/{use_case_id}/schedule', { params: { path: { use_case_id: useCaseId } }, body: { ...body, via: 'page' } })),
-    onSuccess: (view: UseCaseView) => applySavedView(queryClient, user, view),
+    ...pressedAs(user),
+    onSuccess: (view: UseCaseView, _body?: unknown, pressed: string = user) => applySavedView(queryClient, pressed, view),
   }
 }
 
@@ -141,8 +160,9 @@ export function chatScheduleOptions(client: ApiClient, queryClient: QueryClient,
       const versions = await client.GET('/api/v1/use-cases/{use_case_id}/versions', path).catch(() => null)
       return { view, newest: versions?.data?.versions[0] }
     },
-    onSuccess: ({ view }: ChatSaved) => applySavedView(queryClient, user, view),
-    onSettled: (_saved: unknown, _error: unknown, { useCaseId }: ScheduleChange) => rereadChanged(queryClient, user, useCaseId),
+    ...pressedAs(user),
+    onSuccess: ({ view }: ChatSaved, _change?: unknown, pressed: string = user) => applySavedView(queryClient, pressed, view),
+    onSettled: (_saved: unknown, _error: unknown, { useCaseId }: ScheduleChange, pressed: string = user) => rereadChanged(queryClient, pressed, useCaseId),
   }
 }
 
@@ -150,8 +170,9 @@ export function chatScheduleOptions(client: ApiClient, queryClient: QueryClient,
 export function chatWatchlistOptions(client: ApiClient, queryClient: QueryClient, user: string) {
   return {
     mutationFn: async ({ schedule, known }: ScheduleChange) => unwrap(await client.PUT('/api/v1/watchlist/schedule', { body: { ...schedule, expected_version: known } })),
-    onSuccess: (view: WatchlistView) => queryClient.setQueryData(keys.watchlist(user), view),
-    onSettled: (_saved: unknown, _error: unknown, { useCaseId }: ScheduleChange) => rereadChanged(queryClient, user, useCaseId),
+    ...pressedAs(user),
+    onSuccess: (view: WatchlistView, _change?: unknown, pressed: string = user) => queryClient.setQueryData(keys.watchlist(pressed), view),
+    onSettled: (_saved: unknown, _error: unknown, { useCaseId }: ScheduleChange, pressed: string = user) => rereadChanged(queryClient, pressed, useCaseId),
   }
 }
 
@@ -160,8 +181,9 @@ export function undoOptions(client: ApiClient, queryClient: QueryClient, user: s
   return {
     mutationFn: async ({ useCaseId, version }: { useCaseId: string; version: number }) =>
       unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/versions/{version}/undo', { params: { path: { use_case_id: useCaseId, version } }, body: { via: 'chat' } })),
-    onSuccess: (view: UseCaseView) => applySavedView(queryClient, user, view),
-    onSettled: (_view: unknown, _error: unknown, { useCaseId }: { useCaseId: string }) => rereadChanged(queryClient, user, useCaseId),
+    ...pressedAs(user),
+    onSuccess: (view: UseCaseView, _undo?: unknown, pressed: string = user) => applySavedView(queryClient, pressed, view),
+    onSettled: (_view: unknown, _error: unknown, { useCaseId }: { useCaseId: string }, pressed: string = user) => rereadChanged(queryClient, pressed, useCaseId),
   }
 }
 
@@ -185,8 +207,9 @@ export function rollbackOptions(client: ApiClient, queryClient: QueryClient, use
   return {
     mutationFn: async ({ useCaseId, version, inUse, via }: Republish & { version: number }) =>
       unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/versions/{version}/rollback', { params: { path: { use_case_id: useCaseId, version } }, body: { via, in_use: inUse } })),
-    onSuccess: (view: UseCaseView) => applySavedView(queryClient, user, view),
-    onSettled: (_view: unknown, _error: unknown, { useCaseId }: Republish) => rereadAfterRepublish(queryClient, user, useCaseId),
+    ...pressedAs(user),
+    onSuccess: (view: UseCaseView, _republish?: unknown, pressed: string = user) => applySavedView(queryClient, pressed, view),
+    onSettled: (_view: unknown, _error: unknown, { useCaseId }: Republish, pressed: string = user) => rereadAfterRepublish(queryClient, pressed, useCaseId),
   }
 }
 
@@ -314,8 +337,9 @@ export function useMadeBySetUp(press: string | null): { readonly made: Made | un
 export function setUpOffOptions(client: ApiClient, queryClient: QueryClient, user: string, now: () => number = Date.now) {
   return {
     mutationFn: async (body: CreateAgentUseCase) => unwrap(await client.POST('/api/v1/agent-use-cases', { body })),
-    onSuccess: (created: UseCaseCreated) => {
-      holdSetUp(queryClient, user, created, now())
+    ...pressedAs(user),
+    onSuccess: (created: UseCaseCreated, _body?: unknown, pressed: string = user) => {
+      holdSetUp(queryClient, pressed, created, now())
       rereadWorkflowsAndWatchlist(queryClient)
     },
   }
@@ -402,13 +426,18 @@ export function useUseCaseSimulation(useCaseId: string) {
 }
 
 /** Tries the current version on practice systems again, once it was never tried, its last try wasn't run or it didn't finish. */
+export function simulateAgainOptions(client: ApiClient, queryClient: QueryClient, user: string, useCaseId: string) {
+  return {
+    mutationFn: async (version: number) =>
+      unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/simulation', { params: { path: { use_case_id: useCaseId } }, body: { version } })),
+    ...pressedAs(user),
+    onSuccess: (view: UseCaseSimulationView, _version?: unknown, pressed: string = user) => queryClient.setQueryData(keys.useCaseSimulation(pressed, useCaseId), view),
+  }
+}
+
 export function useUseCaseSimulateAgain(useCaseId: string) {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  return useMutation({
-    mutationFn: async (version: number) =>
-      unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/simulation', { params: { path: { use_case_id: useCaseId } }, body: { version } })),
-    onSuccess: (view) => queryClient.setQueryData(keys.useCaseSimulation(user, useCaseId), view),
-  })
+  return useMutation(simulateAgainOptions(client, queryClient, user, useCaseId))
 }

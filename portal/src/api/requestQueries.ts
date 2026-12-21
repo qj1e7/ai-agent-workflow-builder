@@ -1,6 +1,6 @@
-import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ApiError, unwrap } from './client'
-import { useApiClient, useCacheScope } from './context'
+import { pressedAs, useApiClient, useCacheScope } from './context'
 import type { ReplyIn, TeamRequestView } from './types'
 
 export const requestKey = (user: string, requestId: string) => ['team-request', user, requestId] as const
@@ -27,6 +27,18 @@ export function useTeamRequest(requestId: string) {
   })
 }
 
+/**
+ * What a reply or a mark as read answered is the request now, kept for whoever pressed (`pressedAs`), so an answer that lands after a
+ * switch of account or Act as never reaches the new identity's cache. Home and the list are read again with it.
+ */
+export function keepRequestOptions(queryClient: QueryClient, user: string, requestId: string) {
+  return {
+    ...pressedAs(user),
+    onSuccess: (view: TeamRequestView, _variables?: unknown, pressed: string = user) => queryClient.setQueryData(requestKey(pressed, requestId), view),
+    onSettled: () => Promise.all(['home', 'team-requests'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+  }
+}
+
 /** A reply changes Following up, Team requests and, for the asker, Needs you, so Home and the list are read again with the request. */
 export function useReplyToRequest(requestId: string) {
   const client = useApiClient()
@@ -35,8 +47,7 @@ export function useReplyToRequest(requestId: string) {
   return useMutation({
     mutationFn: async (reply: ReplyIn) =>
       unwrap(await client.POST('/api/v1/team-requests/{request_id}/replies', { params: { path: { request_id: requestId } }, body: reply })),
-    onSuccess: (view: TeamRequestView) => queryClient.setQueryData(requestKey(user, requestId), view),
-    onSettled: () => Promise.all(['home', 'team-requests'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+    ...keepRequestOptions(queryClient, user, requestId),
   })
 }
 
@@ -48,7 +59,6 @@ export function useMarkRequestSeen(requestId: string) {
   return useMutation({
     mutationFn: async (through: string) =>
       unwrap(await client.POST('/api/v1/team-requests/{request_id}/seen', { params: { path: { request_id: requestId } }, body: { through } })),
-    onSuccess: (view: TeamRequestView) => queryClient.setQueryData(requestKey(user, requestId), view),
-    onSettled: () => Promise.all(['home', 'team-requests'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
+    ...keepRequestOptions(queryClient, user, requestId),
   })
 }

@@ -1,4 +1,40 @@
+import { MutationObserver, type QueryClient } from '@tanstack/react-query'
 import type { OidcClient, OidcUser } from './oidc'
+
+/** Who pressed, and whom the page acts as by the time the answer lands (C15). */
+export const ALICE = 'dev:alice'
+export const AS_CAROL = 'dev:alice>carol'
+
+interface Held<T> {
+  readonly resolve: (value: T) => void
+  readonly reject: (error: unknown) => void
+}
+
+async function landAfterSwitch<T>(queryClient: QueryClient, options: (scope: string) => object, variables: unknown, land: (held: Held<T>) => void): Promise<void> {
+  let held: Held<T> = { resolve: () => undefined, reject: () => undefined }
+  const answer = new Promise<T>((resolve, reject) => (held = { resolve, reject }))
+  const mutationFn = () => answer
+  const observer = new MutationObserver<T, unknown, unknown, string>(queryClient, { ...options(ALICE), mutationFn })
+  const pending = observer.mutate(variables).catch(() => undefined)
+  await new Promise((settle) => setTimeout(settle, 0))
+  observer.setOptions({ ...options(AS_CAROL), mutationFn })
+  land(held)
+  await pending
+}
+
+/**
+ * A press made as Alice whose answer is held back until the page has re-rendered as Carol. React hands a waiting mutation the newest
+ * render's options, as `setOptions` does here, so `onSuccess` and `onSettled` are the ones built for Carol. `options` builds the
+ * mutation's options for a cache scope, and `variables` is what the press sent.
+ */
+export function pressedThenSwitched<T>(queryClient: QueryClient, options: (scope: string) => object, data: T, variables?: unknown): Promise<void> {
+  return landAfterSwitch<T>(queryClient, options, variables, (held) => held.resolve(data))
+}
+
+/** The same press, which the platform refuses once the page acts as Carol, so `onError` and `onSettled` are the ones built for her. */
+export function refusedAfterSwitch(queryClient: QueryClient, options: (scope: string) => object, error: unknown, variables?: unknown): Promise<void> {
+  return landAfterSwitch<never>(queryClient, options, variables, (held) => held.reject(error))
+}
 
 type Listener<T> = (value: T) => void
 

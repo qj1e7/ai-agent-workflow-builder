@@ -106,7 +106,7 @@ This note follows `docs/handover/planner-development-plan.md` and the Planner pa
 | C12 | Chat A finishes after New chat | Pass | |
 | C13 | Edit against a changed revision | Pass | |
 | C14 | Completed approval while another is pending | Pass | |
-| C15 | Switch identity mid-conversation | Pass | Other query caches still use the scope at render time (see risks). |
+| C15 | Switch identity mid-conversation | Pass | Every press in the Portal now keeps its answer, or reads again after a refusal, for the identity that pressed (see risks). |
 | C16 | Task read fails repeatedly | Pass | Also checked in Chrome. |
 | C17 | "Why did it stop?" then "Help me fix that." | Pass | Shows the stopped run again with its own buttons: change the workflow, report it to support, or run it again. It doesn't open an editable draft of the step. |
 | C18 | Ask the team with a channel | Pass | |
@@ -196,7 +196,7 @@ All from the simulated gateway on this PC, through the runtime's real route and 
   - Set it up doesn't carry constraints into the workflow. A deployed Ask an Approver step still sends its Teams notice. The card says so.
 - **The composer understands a fixed set of fields**: day, time, time zone, by hand, title, Jira project and constraints. Any other correction, such as what to look for, is read as before. With the setting on, an AI-led answer that fills some other part is not joined either.
 - **C05 for drafts and C06 after a model-written question** are not covered (see the table).
-- **C15**: some other query caches (`queries.ts`, `requestQueries`, `settingsQueries`, `workflowQueries`) still use the identity at render time.
+- **C15**: the presses in `queries.ts`, `requestQueries`, `settingsQueries`, `workflowQueries`, `plannerQueries` and `changeQueries` now keep their answer, or read again after a refusal, for the identity that pressed, and a test for each file holds it. Left as they were: rereads that cover every identity, which show nobody another person's data.
 - **Timeouts**: where the 12 seconds went is not known. A body that trickles in slowly is still not cut off. The AI-led reading ignores `PLANNER_READ_TIMEOUT_SECONDS` and isn't retried. The address lookup has no timeout.
 - **Infra**: Terraform and `infra/README.md` don't list `PLANNER_TASK_STATE` yet. It is in `deploy/compose.yaml` and `deploy/.env.example`.
 - **Testing limits on this PC**: no real model, no full stack, so the walk-throughs used Chrome against a mocked API. The browser was driven with the installed Chrome, not the pinned Playwright build.
