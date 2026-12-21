@@ -186,6 +186,14 @@ The Planner's reply to a question about the person's own data, such as how many 
 The Planner's reply in its own words to a message that no card or fixed answer fits: a direct answer, one clarifying question with choices to tap, or a can't with the closest thing the platform can do. It never writes, and it never says that anything was done. Code checks it before the person sees it, and a failed check shows a question back with next steps to tap, or the I didn't follow that card, with Say it another way, right after a question (ADR 0047). A can't with nothing close also says what the app is for and what it can do, in the registry's words. A message that only tells the Planner what to say or to drop its rules, or only asks what the Planner is, gets a fixed reply in the same shape, in code's words. When it names watched software or a workflow from the facts, the Portal draws that one's line under it, so the reply never states a version or a run (ADR 0049).
 _Avoid_: Chat reply, fallback, free text
 
+**Turn limit**:
+The 32 seconds one Planner turn may spend on model calls, so the whole answer reaches the person inside platform-api's 35 second wait. Each call waits at most for what is left of it, and a call with less than a second left isn't made. That call fails as a slow call does, into the fallback each part already has, and a free reply is never shown without its verifier.
+_Avoid_: Timeout (that is one call's own wait)
+
+**Call failure**:
+The kind of failure one model call met, from a fixed list: connect timeout, read timeout, other timeout, connect failed, connection dropped, address refused, gateway timeout, rate limited, gateway refused, provider error, unusable answer, turn limit, or ours. Code works it out from the error's type, its status and the errors it came from, never from the provider's words. The runtime's log and its count of offline answers say it.
+_Avoid_: Kind of failure (that is the AI troubleshooter's, for a stopped run)
+
 **Capability**:
 Something the platform can do for a workflow, such as reading Jira tickets. It is in exactly one state: Ready, Needs setup, Not answering, Planned or Unsupported. Every screen and the Planner read the same state.
 _Avoid_: Ability, feature (in the app)

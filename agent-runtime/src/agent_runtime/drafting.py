@@ -14,6 +14,7 @@ from langchain_core.language_models import BaseChatModel, LanguageModelInput
 from langchain_core.runnables import Runnable
 from pydantic import BaseModel, ConfigDict, Field, ValidationError
 
+from agent_runtime.call_failures import described, failure_of, note
 from agent_runtime.contract import (
     CardDraft,
     Choice,
@@ -331,27 +332,49 @@ def ask_model[A: BaseModel](
 ) -> A | ModelProblem:
     """The model's answer in `shape`. With `retry_once`, a call that fails for a reason that can
     mend by itself is asked once more after `AGAIN_SECONDS`, which is how a self-hosted model that
-    drops the odd call still gets through (ADR 0048)."""
+    drops the odd call still gets through (ADR 0048).
+
+    Each failure is logged with its kind (`call_failures`), how long the call took and which try
+    it was, and an answer that took more than half its time is logged with how long, so a slow
+    gateway shows before it times out. Only the kind, the error's type and status, and the times
+    are logged: a provider's words can quote the address or the key."""
     most = 2 if retry_once else 1
     problem = UNUSABLE
+    name = shape.__name__
     for turn in range(most):
+        started = time.monotonic()
         try:
             model: BaseChatModel = chat_for(timeout)
             asked = [("system", system), ("human", user)]
             reply = cast(dict[str, Any], structured(model, shape).invoke(asked))
         except Exception as error:
-            # Only the type is logged: a provider's words can quote the address or the key.
-            log.warning("%s: the model call failed: %s", shape.__name__, type(error).__name__)
+            took = time.monotonic() - started
+            log.warning(
+                "%s: the model call failed: %s after %.1f s, try %d of %d",
+                name,
+                described(error),
+                took,
+                turn + 1,
+                most,
+            )
+            note(name, failure_of(error))
             problem = problem_for(error, runs_fall_back=False)
         else:
+            took = time.monotonic() - started
             parsed = reply.get("parsed") or read_as_shape(reply, shape)
             if isinstance(parsed, shape):
+                if took > timeout / 2:
+                    log.info("%s: answered after %.1f s of its %g s", name, took, timeout)
                 return parsed
             log.warning(
-                "%s: the model's answer did not parse: %s",
-                shape.__name__,
+                "%s: the model's answer did not parse: %s after %.1f s, try %d of %d",
+                name,
                 type(reply.get("parsing_error")).__name__,
+                took,
+                turn + 1,
+                most,
             )
+            note(name, "unusable_answer")
             problem = UNUSABLE
         if problem.reason not in TRY_AGAIN or turn + 1 == most:
             return problem

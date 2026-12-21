@@ -18,7 +18,8 @@ from fastapi.security import APIKeyHeader
 
 from agent_runtime.abilities import CAPABILITY_LIST, not_ready_here
 from agent_runtime.addresses import AddressPolicy
-from agent_runtime.answers import ANSWER_TIMEOUT_SECONDS, answer_task, check_one_part
+from agent_runtime.answers import ANSWER_TIMEOUT_SECONDS, TaskRead, answer_task, check_one_part
+from agent_runtime.call_failures import noting
 from agent_runtime.card_runner import CardRunner
 from agent_runtime.catalogue import IN_THE_IMAGE, Catalogue, CatalogueUnusable, load
 from agent_runtime.confluence import ConfluenceReaderFor, PlatformConfluenceFor, no_confluence
@@ -83,6 +84,7 @@ from agent_runtime.metrics import (
     CountRequests,
     MetricsPage,
     MetricsPort,
+    OfflineAnswers,
     RequestTimes,
     page_registry,
 )
@@ -115,6 +117,7 @@ from agent_runtime.summary import (
 )
 from agent_runtime.tools import tool_list, value_problem
 from agent_runtime.troubleshooting import find_cause
+from agent_runtime.turn_time import TurnClock
 from agent_runtime.version_checker import VersionChecker
 from agent_runtime.vulnerabilities import (
     DEFAULT_NVD_BASE,
@@ -235,8 +238,9 @@ def _planner_mode(env: Mapping[str, str]) -> PlannerMode:
 
 
 PLANNER_READ_TIMEOUT_RANGE: Final = (1.0, 25.0)
-"""The shortest and longest the Planner's reading of a task may wait. Above the top the free reply
-and the verifier no longer fit inside the platform's 35 second wait (ADR 0047)."""
+"""The shortest and longest the Planner's reading of a task may wait. Every call of a turn waits at
+most for what is left of the turn's 32 seconds (`turn_time`), so a long reading leaves less time
+for the question lane, the free reply and the verifier, which then fall back."""
 
 
 def _planner_read_timeout(env: Mapping[str, str]) -> float:
@@ -625,9 +629,11 @@ def create_app(
             response.headers[MODEL_CALLS_HEADER] = str(found)
         return response
 
+    offline_answers: OfflineAnswers | None = None
     if config.metrics_key is not None:
         # Added last, so they sit outside the rest: each request is counted once it has ended.
         registry = page_registry()
+        offline_answers = OfflineAnswers(registry)
         app.add_middleware(CountRequests, times=RequestTimes(registry))
         app.add_middleware(MetricsPort, page=MetricsPage(config.metrics_key, registry))
 
@@ -730,8 +736,9 @@ def create_app(
         if chat is None:
             return NO_MODEL
         verifier = verifier_for(body.model) or chat
-        with not_ready_here(body.not_ready_here), traces.turn(body) as turn:
-            traced, verify = turn.models(chat), turn.models(verifier)
+        clock = TurnClock()
+        with not_ready_here(body.not_ready_here), traces.turn(body) as turn, noting() as failed:
+            traced, verify = clock.bound(turn.models(chat)), clock.bound(turn.models(verifier))
             if config.planner_mode == "ai_led":
                 done = led(body, traced, verify_with=verify)
                 result, fell_back = done.result, done.fell_back
@@ -745,6 +752,21 @@ def create_app(
                 )
                 fell_back = None
             turn.answered(result, fell_back)
+        if isinstance(result, ModelProblem):
+            # Only a failed reading ends a turn in a model problem: every later call has a fallback.
+            cause = failed.last_of(TaskRead.__name__) or "ours"
+            if offline_answers is not None:
+                offline_answers.add(cause)
+            said = f"the offline answer, {result.reason}, {cause}"
+        else:
+            said = f"answered {result.answer.kind}"
+        log.info(
+            "Planner turn (%s) took %.1f s and %d model calls: %s",
+            config.planner_mode,
+            clock.elapsed(),
+            clock.calls,
+            said,
+        )
         return result
 
     @app.post("/v1/workflows/explain", dependencies=[Depends(require_key)])
