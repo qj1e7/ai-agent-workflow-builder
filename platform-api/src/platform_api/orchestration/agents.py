@@ -660,6 +660,13 @@ class CantRow(WireModel):
     unsupported: bool = False
 
 
+class Constraint(WireModel):
+    """A constraint the person stated for the task, kept on the card (ADR 0083, decision 6)."""
+
+    text: str = Field(max_length=200)
+    note: str | None = Field(default=None, max_length=300)
+
+
 class SetupCardAnswer(WireModel):
     kind: Literal["setup_card"] = "setup_card"
     name: str = Field(min_length=1, max_length=60)
@@ -668,6 +675,12 @@ class SetupCardAnswer(WireModel):
         Annotated[SetupCardAnswer | PartAnswer | CantAnswer, Field(discriminator="kind")] | None
     ) = None
     ask_before_writes: bool = True
+    # Only with the runtime's task state on. Left out when empty, as the runtime sends it.
+    constraints: list[Constraint] = Field(
+        default_factory=list[Constraint],
+        max_length=8,
+        exclude_if=lambda constraints: not constraints,
+    )
 
 
 class PartAnswer(WireModel):
@@ -676,6 +689,11 @@ class PartAnswer(WireModel):
     rows: list[UnderstoodRow] = Field(min_length=4, max_length=8)
     cant: list[CantRow] = Field(min_length=1)
     ask_before_writes: bool = True
+    constraints: list[Constraint] = Field(
+        default_factory=list[Constraint],
+        max_length=8,
+        exclude_if=lambda constraints: not constraints,
+    )
 
 
 type Alternative = Annotated[SetupCardAnswer | WatchlistAnswer, Field(discriminator="kind")]
@@ -924,6 +942,11 @@ class Answered(WireModel):
     # Whether the runtime's reading found that the words ask for something to be done (ADR 0057).
     # Left out when false, as the runtime sends it.
     asks_for_a_task: bool = Field(default=False, exclude_if=lambda task: not task)
+    # The whole request the runtime composed from the task before and this follow-up (ADR 0083),
+    # which the platform drafts from. Left out when the answer was read from the message alone.
+    request: str | None = Field(
+        default=None, max_length=2000, exclude_if=lambda request: request is None
+    )
 
 
 type AnswerResult = Annotated[Answered | ModelProblem, Field(discriminator="status")]

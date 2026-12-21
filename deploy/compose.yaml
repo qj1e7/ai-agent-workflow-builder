@@ -271,6 +271,9 @@ services:
       AGENT_MODEL_PRIVATE_HOSTS: ${AGENT_MODEL_PRIVATE_HOSTS:-}
       # rules is today's Planner. ai_led lets the model lead through checked tools (ADR 0049).
       PLANNER_MODE: ${PLANNER_MODE:-rules}
+      # off answers as today. on builds a follow-up that changes one detail of the task before,
+      # as its title or the day it runs, into the whole request, and keeps stated rules (ADR 0083).
+      PLANNER_TASK_STATE: ${PLANNER_TASK_STATE:-off}
       # The model the workflow drafter runs on, through the Planner's connection (ADR 0051,
       # section 7). Empty keeps the model in the image, which a private gateway may not serve.
       DRAFTER_MODEL: ${DRAFTER_MODEL:-}

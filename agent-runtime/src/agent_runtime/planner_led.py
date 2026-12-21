@@ -46,6 +46,7 @@ from agent_runtime.answers import (
     with_software_named,
     word_rule_refusal,
 )
+from agent_runtime.composed import composed_request
 from agent_runtime.contract import (
     CLOCK_PATTERN,
     AbilitiesAnswer,
@@ -93,6 +94,7 @@ from agent_runtime.reading import SAID_LIMIT, change_unheld, clauses_of, polite,
 from agent_runtime.reply_guard import GuardCheck, about_of
 from agent_runtime.reply_verifier import VerifierFlag, verify
 from agent_runtime.summary import ChatFor
+from agent_runtime.task_state import task_state_on
 from agent_runtime.watch_words import asks_to_watch, watches_it
 
 log = logging.getLogger(__name__)
@@ -131,6 +133,14 @@ class SetUpWorkflow(_Tool):
         "which software, a clarifying question, or a card with a part to fill. The platform then "
         "reads the request they typed before and this message as one request.",
     )
+
+
+JOIN_BEFORE_WITH_THE_TASK: Final = (
+    "True when the message answers your own question in the turn before, or changes or adds a "
+    "detail of the task on the card before, such as its day, time, name, project or a rule. The "
+    "platform then builds the whole request from the task before and this message."
+)
+"""What join_before means with the task state on (ADR 0083)."""
 
 
 class WatchSoftware(_Tool):
@@ -375,7 +385,13 @@ RELEASE_CHECKS: Final = (SetupCardAnswer, PartAnswer, CantAnswer)
 def joined_request(request: AnswerRequest) -> str | Invalid:
     """The turn before's typed request followed by the message, unchanged, as one request
     (decision 5). Code builds it: the model only asks for it. A full stop keeps the two turns'
-    clauses apart."""
+    clauses apart. With the task state on, it is the composed request instead (ADR 0083), the
+    task before with only the fields the message changes, and raw turns are never joined."""
+    if task_state_on():
+        composed = composed_request(request)
+        if composed is None:
+            return Invalid(NOT_COMPOSED)
+        return composed.request
     earlier = request.previous
     if earlier is None or earlier.kind not in JOINABLE:
         return Invalid(
@@ -389,6 +405,11 @@ def joined_request(request: AnswerRequest) -> str | Invalid:
     return joined
 
 
+NOT_COMPOSED: Final = (
+    "The message doesn't answer your question or change a detail of the task in the turn "
+    "before, such as its day, time, name, project or a rule, so nothing can be joined. Call "
+    "set_up_workflow with join_before false, or reply."
+)
 APPROVER_CANT: Final = "This person is an Approver, who can't change workflows. Use reply."
 
 
@@ -405,7 +426,9 @@ def _set_up(raw: Mapping[str, Any], turn: Turn) -> Acted:
         refused = word_rule_refusal(joined)
         if refused is not None:
             parts = parts_of(None, joined, refused)
-            return Shown(Answered(answer=refused, parts=parts), visible_words(joined))
+            whole = joined if task_state_on() else None
+            answered = Answered(answer=refused, parts=parts, request=whole)
+            return Shown(answered, visible_words(joined))
         read = read_front(joined, turn.request, turn.chat_for)
         if isinstance(read, ModelProblem):
             return Invalid("The platform could not read the joined request just now. Use reply.")
@@ -423,6 +446,12 @@ def _set_up(raw: Mapping[str, Any], turn: Turn) -> Acted:
             "The platform could not read these words as a workflow. "
             f"{' '.join(gap.notes)} Ask one question with reply, or say what you can't do."
         )
+    if args.join_before and task_state_on():
+        # The composed request is what was read, so the answer carries it, with whether it
+        # asks for a task, for the platform to draft from it and the Portal to send it back.
+        task = asks_for_a_task(front.read, text)
+        whole = Answered(answer=answer, parts=parts, asks_for_a_task=task, request=text)
+        return Shown(whole, visible_words(text))
     return Shown(Answered(answer=answer, parts=parts), visible_words(text))
 
 
@@ -726,6 +755,8 @@ BY_NAME: Final = {t.name: t for t in TOOLS}
 def offered(spec: ToolSpec) -> dict[str, Any]:
     schema = spec.shape.model_json_schema()
     schema.pop("title", None)
+    if spec.shape is SetUpWorkflow and task_state_on():
+        schema["properties"]["join_before"]["description"] = JOIN_BEFORE_WITH_THE_TASK
     description = " ".join((schema.pop("description", "") or "").split())
     return {
         "type": "function",
@@ -874,15 +905,45 @@ BRIEFING_RULES: Final = (
 )
 
 
+JOIN_RULE: Final = (
+    "- set_up_workflow takes no words. Set join_before only when the message answers your own "
+    "question in the turn before: which software, a clarifying question, or a card with a part "
+    "to fill.\n"
+)
+JOIN_RULE_WITH_THE_TASK: Final = (
+    "- set_up_workflow takes no words. Set join_before when the message answers your own "
+    "question in the turn before, or changes or adds a detail of the task on the card before: "
+    "the day, the time or the time zone it runs at, running only by hand, its name, its Jira "
+    "project, or a rule such as never post to Teams. The platform then builds the whole "
+    "request from the task before and the words of this message.\n"
+)
+JOIN_EXAMPLE: Final = (
+    '- "MOCK", after a set-up card asked which Jira project: set_up_workflow with join_before.\n'
+)
+JOIN_EXAMPLES_WITH_THE_TASK: Final = (
+    JOIN_EXAMPLE
+    + '- "No, Mondays. Keep everything else.", after a set-up card: set_up_workflow with '
+    "join_before.\n"
+)
+"""With the task state on (ADR 0083), a follow-up that changes a detail of the card's task
+joins it too, and the platform composes the whole request."""
+
+
 def briefing(ready_here: Collection[str] = ()) -> str:
     """The fixed part, with each capability as it stands where the platform runs. One text for
-    each set the platform turns on, so the prompt cache keeps each."""
-    return _briefing(frozenset(ready_here) & TURNED_ON_HERE)
+    each set the platform turns on, and for the task state on or off, so the prompt cache keeps
+    each."""
+    return _briefing(frozenset(ready_here) & TURNED_ON_HERE, task_state_on())
 
 
 @cache
-def _briefing(ready_here: frozenset[str]) -> str:
-    return BRIEFING_RULES + "\n".join(_capability(c) for c in capabilities_here(ready_here))
+def _briefing(ready_here: frozenset[str], with_the_task: bool = False) -> str:
+    rules = BRIEFING_RULES
+    if with_the_task:
+        rules = rules.replace(JOIN_RULE, JOIN_RULE_WITH_THE_TASK).replace(
+            JOIN_EXAMPLE, JOIN_EXAMPLES_WITH_THE_TASK
+        )
+    return rules + "\n".join(_capability(c) for c in capabilities_here(ready_here))
 
 
 BRIEFING: Final = briefing()
@@ -1062,7 +1123,7 @@ def _with_the_task(outcome: Led, read: TaskRead, request: str) -> Led:
     """The answer with whether the rules' reading found a task (`asks_for_a_task`), as rules mode
     sends it, whichever tool the model led with."""
     result = outcome.result
-    if not isinstance(result, Answered):
+    if not isinstance(result, Answered) or result.request is not None:
         return outcome
     task = asks_for_a_task(read, request)
     return replace(outcome, result=result.model_copy(update={"asks_for_a_task": task}))

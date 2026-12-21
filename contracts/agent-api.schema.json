@@ -553,7 +553,7 @@
             }
           ],
           "default": null,
-          "description": "The turn before this one. Context for the question lane only: the Planner never builds request text from it."
+          "description": "The turn before this one. Context for the question lane. With PLANNER_TASK_STATE on, code also composes a follow-up that answers or changes the task before into one whole request, from previous.request and the field phrases the follow-up's own words give (ADR 0083). It never joins raw messages."
         },
         "ready_here": {
           "description": "The planned capabilities the platform has turned on where it runs. Only these are Ready in the Planner's prompts beside the registry's own.",
@@ -626,6 +626,20 @@
           },
           "title": "Parts",
           "type": "array"
+        },
+        "request": {
+          "anyOf": [
+            {
+              "maxLength": 2000,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The composed request this answer was read from, when code built it from the task before and this message, a follow-up that answers or changes it (ADR 0083, decision 5). The parts mark it, and the platform drafts from it, never from the follow-up's words alone. The Portal sends it back as previous.request. Null, and left out, when the answer was read from the message alone.",
+          "title": "Request"
         },
         "status": {
           "const": "answered",
@@ -1718,6 +1732,37 @@
         "confluence"
       ],
       "type": "string"
+    },
+    "Constraint": {
+      "additionalProperties": false,
+      "description": "A constraint the person stated for the task, kept on the card and never crossed (ADR 0083,\ndecision 6), as \"Never post to Teams\" or \"Ask before creating it\".",
+      "properties": {
+        "note": {
+          "anyOf": [
+            {
+              "maxLength": 300,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "What on the card needs what the constraint rules out, as the Teams notice an Ask an Approver step sends, said so the person decides. None when nothing does.",
+          "title": "Note"
+        },
+        "text": {
+          "description": "The constraint in the person's own words.",
+          "maxLength": 200,
+          "title": "Text",
+          "type": "string"
+        }
+      },
+      "required": [
+        "text"
+      ],
+      "title": "Constraint",
+      "type": "object"
     },
     "CoverBlock": {
       "additionalProperties": false,
@@ -3205,6 +3250,15 @@
           "title": "Cant",
           "type": "array"
         },
+        "constraints": {
+          "description": "The constraints the person stated for the task, in their own words, each kept on the card and carried into every later request composed from it (ADR 0083, decision 6). Only with PLANNER_TASK_STATE on. Left out when empty.",
+          "items": {
+            "$ref": "#/$defs/Constraint"
+          },
+          "maxItems": 8,
+          "title": "Constraints",
+          "type": "array"
+        },
         "kind": {
           "const": "part",
           "default": "part",
@@ -3741,7 +3795,7 @@
           "title": "Kind"
         },
         "request": {
-          "description": "What the person typed, or the chip's words.",
+          "description": "What the person typed, or the chip's words, or the whole request code composed for that turn (Answered.request).",
           "maxLength": 2000,
           "title": "Request",
           "type": "string"
@@ -4714,6 +4768,15 @@
           "description": "False when the words ask for no approval on each run, so the set-up card starts with its Approval step removed and its risk note shown (ADR 0061, section 6).",
           "title": "Ask Before Writes",
           "type": "boolean"
+        },
+        "constraints": {
+          "description": "The constraints the person stated for the task, in their own words, each kept on the card and carried into every later request composed from it (ADR 0083, decision 6). Only with PLANNER_TASK_STATE on. Left out when empty.",
+          "items": {
+            "$ref": "#/$defs/Constraint"
+          },
+          "maxItems": 8,
+          "title": "Constraints",
+          "type": "array"
         },
         "kind": {
           "const": "setup_card",

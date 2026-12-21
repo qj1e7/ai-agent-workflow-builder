@@ -36,18 +36,27 @@ from agent_runtime.contracts import answer_request
 from agent_runtime.fixed_replies import didnt_follow
 from agent_runtime.planner_led import (
     BRIEFING,
+    BY_NAME,
+    JOIN_BEFORE_WITH_THE_TASK,
+    JOIN_EXAMPLE,
+    JOIN_EXAMPLES_WITH_THE_TASK,
+    JOIN_RULE,
+    JOIN_RULE_WITH_THE_TASK,
     SAID_BEFORE,
     Front,
     Led,
     Shown,
     Turn,
     act_on,
+    briefing,
     clauses_in,
     held_to_reach,
     led,
+    offered,
     person_part,
 )
 from agent_runtime.reply_verifier import Verdict
+from agent_runtime.task_state import task_state
 from tests.exclusion_phrases import (
     DAYS_AFTER_A_LEAVE_WORD,
     DAYS_AFTER_AN_INTERJECTION,
@@ -921,6 +930,64 @@ def test_two_turns_too_long_for_one_request_are_never_joined() -> None:
     )
 
     assert "too long" in result.errors[0]
+
+
+# With the task state on, a join is the request code composed (ADR 0083, decision 5).
+
+
+def test_with_the_task_state_on_a_join_is_the_whole_request_code_composed() -> None:
+    with task_state(True):
+        result, chat = run(
+            "MOCK",
+            tool("set_up_workflow", join_before=True),
+            then=[follow_up()],
+            previous=MOCK_ASKED,
+        )
+
+    composed = "every monday at 9am list last week's new bugs in one ticket. Put it in MOCK."
+    assert chat.calls[-1][-1].text == f"The request:\n{composed}"
+    assert answered(result).request == composed
+    assert answered(result).asks_for_a_task
+
+
+def test_with_the_task_state_on_words_that_change_no_field_are_never_joined() -> None:
+    with task_state(True):
+        result, chat = run(
+            "and the open ones too",
+            tool("set_up_workflow", join_before=True),
+            AIMessage(content="stop"),
+            previous=MOCK_ASKED,
+        )
+
+    assert "nothing can be joined" in result.errors[0]
+    assert [shape.__name__ for shape in chat.asked] == ["TaskRead"]
+
+
+def test_with_the_task_state_on_a_joined_request_still_meets_the_word_rule() -> None:
+    before = PreviousTurn(request="close the old tickets, I'll approve it", kind="setup_card")
+
+    with task_state(True):
+        result, chat = run("MOCK", tool("set_up_workflow", join_before=True), previous=before)
+
+    assert isinstance(shown(result), RefusedAnswer)
+    assert answered(result).request == "close the old tickets, I'll approve it. Put it in MOCK."
+    assert [shape.__name__ for shape in chat.asked] == ["TaskRead"]
+
+
+def test_the_briefing_and_the_tool_say_a_change_to_the_card_joins_only_with_it_on() -> None:
+    schema = offered(BY_NAME["set_up_workflow"])["function"]["parameters"]
+    assert briefing() == BRIEFING
+    assert schema["properties"]["join_before"]["description"] != JOIN_BEFORE_WITH_THE_TASK
+
+    with task_state(True):
+        on = briefing()
+        schema_on = offered(BY_NAME["set_up_workflow"])["function"]["parameters"]
+
+    assert JOIN_RULE not in on and JOIN_RULE_WITH_THE_TASK in on
+    assert JOIN_EXAMPLES_WITH_THE_TASK in on
+    back = on.replace(JOIN_RULE_WITH_THE_TASK, JOIN_RULE)
+    assert back.replace(JOIN_EXAMPLES_WITH_THE_TASK, JOIN_EXAMPLE) == BRIEFING
+    assert schema_on["properties"]["join_before"]["description"] == JOIN_BEFORE_WITH_THE_TASK
 
 
 def test_a_workflow_without_a_join_is_the_rules_own_card_from_one_reading() -> None:

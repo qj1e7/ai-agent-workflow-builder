@@ -9,6 +9,10 @@ The model is scripted. Its reading of each message is an input: each test picks 
 capable model would give, and checks what code does with it. Rules mode runs with the free reply
 off, so a dead end shows the fixed fallback (ADR 0047), never words the script wrote. A second
 turn carries the turn before as the Portal sends it (`previous_of`).
+
+The scenarios run with the task state on (`PLANNER_TASK_STATE`, ADR 0083), which they test. A
+follow-up that changes a field of the task before is composed by code into the whole request,
+and rules mode reads only that, so its script gives the reading of the composed request.
 """
 
 from collections.abc import Sequence
@@ -95,7 +99,7 @@ def ask(
     """The answer route's answer to `task` in `mode`. `reads` are the model's structured answers
     in order, the reading first. `says` are its tool calls, which only ai_led asks for."""
     chat = ScriptedChat(script=list(says), structured=list(reads))
-    settings = replace(SETTINGS, planner_mode=mode, free_reply=False)
+    settings = replace(SETTINGS, planner_mode=mode, free_reply=False, task_state=True)
     runtime = replace(api_runtime(), chat_source=lambda access: lambda timeout: chat)
     client = TestClient(create_app(settings, runtime), headers={"X-Agent-Key": KEY})
     body = AnswerRequest(
@@ -131,13 +135,14 @@ def software_named(answer: PlannerAnswer) -> str | None:
 
 def previous_of(typed: str, result: Answered) -> PreviousTurn:
     """The turn before as the Portal sends it with the next message (`previousOf` in
-    threadState.ts): what was typed, the one software named, the text of a question's or a
-    reply's answer, and the answer's kind, with a clarifying reply told apart."""
+    threadState.ts): the whole request code composed for it, or else what was typed, the one
+    software named, the text of a question's or a reply's answer, and the answer's kind, with a
+    clarifying reply told apart."""
     answer = result.answer
     text = answer.text if isinstance(answer, QuestionAnswer | FreeReplyAnswer) else None
     clarify = isinstance(answer, FreeReplyAnswer) and answer.form == "clarify"
     return PreviousTurn(
-        request=typed,
+        request=result.request or typed,
         software=software_named(answer),
         answer=text,
         kind="reply_clarify" if clarify else answer.kind,
@@ -209,10 +214,7 @@ def test_c01_asking_whether_it_can_make_a_ticket_starts_no_draft(mode: PlannerMo
     assert isinstance(result.answer, READ_ONLY + (CantAnswer,))
 
 
-@pytest.mark.parametrize(
-    "mode",
-    modes(rules="C01: the question is read as a ticket search and crossed as one it can't run"),
-)
+@pytest.mark.parametrize("mode", modes())
 def test_c01_asking_whether_it_can_make_a_ticket_explains_what_it_can_do(
     mode: PlannerMode,
 ) -> None:
@@ -245,7 +247,10 @@ holds it."""
 RENAME = reading("change")
 """Read alone, "Call it Weekly review." renames something the person already has."""
 KAN_TICKET_RENAMED = KAN_TICKET.model_copy(update={"name": "Weekly review"})
-"""A capable model's reading of both turns joined: the first turn's task, named Weekly review."""
+"""A capable model's reading of the request code composed: the first turn's task, named Weekly
+review."""
+C02_COMPOSED = f"{C02_FIRST} {C02_SECOND}"
+"""The whole request code composes: the first turn's task with the title added."""
 
 
 def c02_first(mode: PlannerMode) -> Answered:
@@ -256,22 +261,15 @@ def c02_first(mode: PlannerMode) -> Answered:
 def c02_second(mode: PlannerMode) -> Answered:
     previous = previous_of(C02_FIRST, c02_first(mode))
     if mode == "rules":
-        return ask(mode, C02_SECOND, [RENAME], previous=previous)[0]
-    # The model asks to join the two turns. When code refuses the join, it sets up the message
-    # alone, as the refusal tells it to.
+        # Rules mode reads the composed request alone, never the message on its own.
+        return ask(mode, C02_SECOND, [KAN_TICKET_RENAMED], previous=previous)[0]
+    # The model asks to join the two turns, and code composes the whole request. Had code
+    # refused, the model would set up the message alone, as the refusal tells it to.
     says = [tool("set_up_workflow", join_before=True), tool("set_up_workflow")]
     return ask(mode, C02_SECOND, [RENAME, KAN_TICKET_RENAMED], says, previous)[0]
 
 
-@pytest.mark.parametrize(
-    "mode",
-    modes(
-        rules="C02: 'Manual only' is not read as run by hand, and the approval and Teams "
-        "restriction are crossed as can'ts",
-        ai_led="C02: 'Manual only' is not read as run by hand, and the approval and Teams "
-        "restriction are crossed as can'ts",
-    ),
-)
+@pytest.mark.parametrize("mode", modes())
 def test_c02_the_first_turn_keeps_the_manual_trigger_approval_and_teams_restriction(
     mode: PlannerMode,
 ) -> None:
@@ -287,17 +285,10 @@ def test_c02_the_first_turn_keeps_the_manual_trigger_approval_and_teams_restrict
     assert schedule.state == "understood" and "manual" in schedule.text.casefold()
     assert card.ask_before_writes
     assert crossed(result) == []
+    assert [c.text for c in card.constraints] == ["Ask before creating it", "Never post to Teams"]
 
 
-@pytest.mark.parametrize(
-    "mode",
-    modes(
-        rules="C02: rules mode reads 'Call it Weekly review.' alone, with nothing of the turn "
-        "before",
-        ai_led="C02: the join is refused after a can't, and a joined reading still crosses the "
-        "rename",
-    ),
-)
+@pytest.mark.parametrize("mode", modes())
 def test_c02_call_it_weekly_review_renames_the_draft_and_keeps_the_rest(
     mode: PlannerMode,
 ) -> None:
@@ -311,17 +302,11 @@ def test_c02_call_it_weekly_review_renames_the_draft_and_keeps_the_rest(
     assert "manual" in row(card, "schedule").text.casefold()
     assert card.ask_before_writes
     assert crossed(result) == []
+    assert [c.text for c in card.constraints] == ["Ask before creating it", "Never post to Teams"]
+    assert result.request == C02_COMPOSED
 
 
-@pytest.mark.parametrize(
-    "mode",
-    modes(
-        rules="C02: the rename is a can't with asks_for_a_task, so platform-api drafts from "
-        "those three words",
-        ai_led="C02: the rename is a can't with asks_for_a_task, so platform-api drafts from "
-        "those three words",
-    ),
-)
+@pytest.mark.parametrize("mode", modes())
 def test_c02_call_it_weekly_review_never_starts_a_new_draft_from_the_title_alone(
     mode: PlannerMode,
 ) -> None:
@@ -330,6 +315,7 @@ def test_c02_call_it_weekly_review_never_starts_a_new_draft_from_the_title_alone
     result = c02_second(mode)
 
     assert not starts_a_draft(result)
+    assert result.request != C02_SECOND
 
 
 # C03. "Actually, Fridays at 9 am Singapore time." / "No, Mondays. Keep everything else." Replace
@@ -353,6 +339,12 @@ FRIDAYS = reading("change", schedule="Fridays at 9 am Singapore time")
 """Read alone, the first correction changes when something the person has runs."""
 MONDAYS = reading("change", schedule="Mondays")
 """Read alone, the second correction changes only the day."""
+ON_FRIDAYS = OPEN_KAN_BUGS.model_copy(update={"schedule": "Fridays at 9 am Singapore time"})
+"""A capable model's reading of the request code composed, with the schedule replaced."""
+ON_MONDAYS = OPEN_KAN_BUGS.model_copy(update={"schedule": "Mondays at 9 am Singapore time"})
+C03_FRIDAYS = "Fridays at 9 am Singapore time, list the open bugs in KAN in one new ticket in KAN."
+C03_MONDAYS = "Mondays at 9 am Singapore time, list the open bugs in KAN in one new ticket in KAN."
+"""The whole requests code composes: the task with its schedule, then its day, replaced."""
 
 
 def c03_task(mode: PlannerMode) -> Answered:
@@ -363,30 +355,20 @@ def c03_task(mode: PlannerMode) -> Answered:
 def c03_first(mode: PlannerMode) -> Answered:
     previous = previous_of(C03_TASK, c03_task(mode))
     if mode == "rules":
-        return ask(mode, C03_FIRST, [FRIDAYS], previous=previous)[0]
-    # A capable model reads the joined turns with the correction replacing the schedule.
-    joined = OPEN_KAN_BUGS.model_copy(update={"schedule": "Fridays at 9 am Singapore time"})
+        return ask(mode, C03_FIRST, [ON_FRIDAYS], previous=previous)[0]
     says = [tool("set_up_workflow", join_before=True), tool("set_up_workflow")]
-    return ask(mode, C03_FIRST, [FRIDAYS, joined], says, previous)[0]
+    return ask(mode, C03_FIRST, [FRIDAYS, ON_FRIDAYS], says, previous)[0]
 
 
 def c03_second(mode: PlannerMode) -> Answered:
     previous = previous_of(C03_FIRST, c03_first(mode))
     if mode == "rules":
-        return ask(mode, C03_SECOND, [MONDAYS], previous=previous)[0]
-    joined = OPEN_KAN_BUGS.model_copy(update={"schedule": "Mondays at 9 am Singapore time"})
+        return ask(mode, C03_SECOND, [ON_MONDAYS], previous=previous)[0]
     says = [tool("set_up_workflow", join_before=True), tool("set_up_workflow")]
-    return ask(mode, C03_SECOND, [MONDAYS, joined], says, previous)[0]
+    return ask(mode, C03_SECOND, [MONDAYS, ON_MONDAYS], says, previous)[0]
 
 
-@pytest.mark.parametrize(
-    "mode",
-    modes(
-        rules="C03: rules mode reads the correction alone and crosses all of it",
-        ai_led="C03: the joined turns keep both schedules and ask to pick one, and the time "
-        "zone is crossed",
-    ),
-)
+@pytest.mark.parametrize("mode", modes())
 def test_c03_actually_fridays_at_9am_singapore_time_replaces_only_the_trigger(
     mode: PlannerMode,
 ) -> None:
@@ -402,15 +384,10 @@ def test_c03_actually_fridays_at_9am_singapore_time_replaces_only_the_trigger(
     assert row(card, "look_for").text == "Open bug tickets in KAN"
     assert row(card, "where").text == "Jira project KAN"
     assert crossed(result) == []
+    assert result.request == C03_FRIDAYS
 
 
-@pytest.mark.parametrize(
-    "mode",
-    modes(
-        rules="C03: rules mode reads 'No, Mondays. Keep everything else.' alone and crosses it",
-        ai_led="C03: the turn before was a can't, so nothing is joined and the project is lost",
-    ),
-)
+@pytest.mark.parametrize("mode", modes())
 def test_c03_no_mondays_keep_everything_else_changes_only_the_day(mode: PlannerMode) -> None:
     """Only the day changes. The card runs on Mondays at 9 am Singapore time, in KAN, and "Keep
     everything else" is followed, never crossed."""
@@ -423,6 +400,7 @@ def test_c03_no_mondays_keep_everything_else_changes_only_the_day(mode: PlannerM
     assert all(w in schedule.text.casefold() for w in ("monday", "9", "singapore"))
     assert row(card, "where").text == "Jira project KAN"
     assert crossed(result) == []
+    assert result.request == C03_MONDAYS
 
 
 # C05. With a draft set to Monday at 9 am: "Who would approve this?" / "Make it 10 am instead."
