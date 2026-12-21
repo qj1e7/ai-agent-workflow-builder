@@ -14,6 +14,7 @@ goes through ADR 0047's code checks, then the verifier."""
 import json
 import logging
 import re
+import time
 from collections.abc import Callable, Collection, Mapping
 from concurrent.futures import ThreadPoolExecutor
 from contextvars import copy_context
@@ -46,6 +47,7 @@ from agent_runtime.answers import (
     with_software_named,
     word_rule_refusal,
 )
+from agent_runtime.call_failures import failure_of, note
 from agent_runtime.contract import (
     CLOCK_PATTERN,
     AbilitiesAnswer,
@@ -102,6 +104,8 @@ PLANNER_MODES: Final[tuple[PlannerMode, ...]] = ("rules", "ai_led")
 
 LEAD_TIMEOUT_SECONDS: Final = 10.0
 READ_TIMEOUT_SECONDS: Final = 8.0
+LEAD_CALL: Final = "lead"
+"""The name the AI-led turn's own call goes by in `call_failures`."""
 NAME_LIMIT: Final = 80
 TASK_LIMIT: Final = 2000
 JOINABLE: Final = frozenset({"which_software", "reply_clarify", "setup_card", "part"})
@@ -951,16 +955,22 @@ def _system(text: str, model: BaseChatModel) -> SystemMessage:
 
 
 def read_front(text: str, request: AnswerRequest, chat_for: ChatFor) -> Front | ModelProblem:
-    """The rules' reading of `text` and the answer `answer_of` decides from it."""
+    """The rules' reading of `text` and the answer `answer_of` decides from it. A failure is
+    logged and noted with its kind (`call_failures`) and how long the call took."""
+    started = time.monotonic()
     try:
         model = chat_for(READ_TIMEOUT_SECONDS)
         messages = [_system(ANSWER_SYSTEM, model), HumanMessage(f"The request:\n{text}")]
         reply = cast(dict[str, Any], structured(model, TaskRead).invoke(messages))
     except Exception as error:
-        log.warning("ai_led: the reading failed: %s%s", type(error).__name__, _shape(error))
+        took = time.monotonic() - started
+        log.warning("ai_led: the reading failed: %s after %.1f s", _shape(error), took)
+        note(TaskRead.__name__, failure_of(error))
         return problem_for(error, runs_fall_back=False)
     read = reply.get("parsed")
     if not isinstance(read, TaskRead):
+        log.warning("ai_led: the reading did not parse")
+        note(TaskRead.__name__, "unusable_answer")
         return UNUSABLE
     return Front(read, answer_of(read, text, request.facts, request.changes_workflows))
 
@@ -968,6 +978,7 @@ def read_front(text: str, request: AnswerRequest, chat_for: ChatFor) -> Front | 
 def _lead(
     messages: list[BaseMessage], chat_for: ChatFor, ready_here: Collection[str] = ()
 ) -> AIMessage | ModelProblem:
+    started = time.monotonic()
     try:
         model = chat_for(LEAD_TIMEOUT_SECONDS)
         tools = [offered(t) for t in TOOLS]
@@ -976,7 +987,9 @@ def _lead(
         bound = model.bind_tools(tools, parallel_tool_calls=False)
         reply = bound.invoke([_system(briefing(ready_here), model), *messages])
     except Exception as error:
-        log.warning("ai_led: the model's turn failed: %s%s", type(error).__name__, _shape(error))
+        took = time.monotonic() - started
+        log.warning("ai_led: the model's turn failed: %s after %.1f s", _shape(error), took)
+        note(LEAD_CALL, failure_of(error))
         return problem_for(error, runs_fall_back=False)
     return reply
 
@@ -997,14 +1010,16 @@ the log: it can quote the request, and with it a key."""
 
 
 def _shape(error: Exception) -> str:
-    """The HTTP status and the provider's structured error type, when the type is a known one."""
+    """The kind of failure (`call_failures`) and the error's type, then the HTTP status and the
+    provider's structured error type, when the type is a known one."""
     status: object = getattr(error, "status_code", None)
     body: object = getattr(error, "body", None)
     found = cast(dict[str, object], body).get("error") if isinstance(body, dict) else None
     kind = cast(dict[str, object], found).get("type") if isinstance(found, dict) else None
     shown = [f"status {status}"] if isinstance(status, int) else []
     shown += [str(kind)] if kind in ERROR_TYPES else []
-    return f" ({', '.join(shown)})" if shown else ""
+    said = f"{failure_of(error)} ({type(error).__name__})"
+    return said + (f" ({', '.join(shown)})" if shown else "")
 
 
 def _told(message: AIMessage, why: str) -> list[BaseMessage]:

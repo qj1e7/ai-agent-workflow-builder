@@ -114,8 +114,10 @@ log = logging.getLogger(__name__)
 ANSWER_LIMIT_SECONDS: Final = 35.0
 """The model gets 8 seconds for each of its calls in the runtime: the reading, the answer to a
 question about the person's data (ADR 0042), and at a dead end the free reply and its verifier
-(ADR 0047). Four calls can take 32 seconds, so this is the platform's own limit around the whole
-call, past which a runtime that hangs still gives the person the offline answer."""
+(ADR 0047). The reading may be asked twice, so the runtime holds all the calls of one turn to its
+turn limit of 32 seconds (agent_runtime.turn_time), which leaves 3 for the read of the facts
+before it and the trip. This is the platform's own limit around the whole call, past which a
+runtime that hangs still gives the person the offline answer."""
 
 type CapabilityState = Literal["ready", "needs_setup", "down", "planned", "unsupported"]
 type Intent = Literal[
