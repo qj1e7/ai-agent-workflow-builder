@@ -22246,7 +22246,8 @@
                 "enum": [
                   "posting",
                   "no_channel",
-                  "failed"
+                  "failed",
+                  "not_confirmed"
                 ],
                 "type": "string"
               },
@@ -22254,7 +22255,7 @@
                 "type": "null"
               }
             ],
-            "description": "`posting` while the card is still going out, so the answer is not final. `no_channel` when no Teams channel is set up. `failed` when Teams refused or did not answer. Null when it was posted.",
+            "description": "`posting` while the card is still going out, so the answer is not final. `no_channel` when no Teams channel is set up. `failed` when Teams refused it or could not be reached, so it never went. `not_confirmed` when it was sent and Teams gave no answer in time, so it may have reached the channel: it is never posted again. Null when it was posted.",
             "title": "Not Posted Because"
           },
           "note": {

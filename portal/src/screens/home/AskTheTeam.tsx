@@ -9,7 +9,7 @@ import { useTeamsPosts } from '../../api/teamsQueries'
 import { Button } from '../../ui/Button'
 import { hasMovedOn } from '../../ui/focus'
 import { IconCheck } from '../../ui/icons'
-import { deliveryWords, FOLLOWING_UP_WORDS, NOTE_LIMIT, teamRequestDestination } from '../run/support'
+import { deliveryWords, FOLLOWING_UP_WORDS, NOTE_LIMIT, TEAM_READS, teamRequestDestination } from '../run/support'
 import { requestPath } from '../workflows/requests'
 import { useMainButton } from './primary'
 import styles from './Planner.module.css'
@@ -97,7 +97,7 @@ export function AskTheTeam({ capability, starter, label = 'Ask the team', second
       <label htmlFor={noteId}>What should the team know?</label>
       <textarea id={noteId} ref={field} value={note} maxLength={NOTE_LIMIT} aria-describedby={helpId} onChange={(event) => setNote(event.target.value)} />
       <span id={helpId} className={styles['note']}>
-        The team sees this and decides. Don’t paste passwords or keys. {destination.note}
+        {TEAM_READS} Don’t paste passwords or keys. {destination.note}
       </span>
       <label>
         <input type="checkbox" checked={practice} onChange={(event) => setPractice(event.target.checked)} /> This is a practice request

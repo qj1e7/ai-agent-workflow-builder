@@ -507,7 +507,7 @@ for (const phone of [false, true]) {
     expect(made, 'one request for this run').toHaveLength(1)
     expect(made[0]?.kind).toBe('support')
     expect(made[0]?.note).toContain('Note from Alice: Seen on the Friday check.')
-    const delivery = made[0]?.posted_to_teams ? 'also posted in the team’s Teams channel' : /No Teams channel is set up|Teams did not take it|still going/
+    const delivery = made[0]?.posted_to_teams ? 'also posted in the team’s Teams channel' : /No Teams channel is set up|Teams did not take it|Teams did not answer in time|still going/
     await expect(sent).toContainText(delivery)
     const link = sent.getByRole('link', { name: 'Open it under Following up' })
     await expect(link).toHaveAttribute('href', `/workflows?request=${made[0]?.request_id}`)

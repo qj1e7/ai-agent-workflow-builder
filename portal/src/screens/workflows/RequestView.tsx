@@ -15,6 +15,7 @@ const NOT_POSTED: Record<NonNullable<TeamRequestView['not_posted_because']>, str
   posting: 'The card for Teams is still going out.',
   no_channel: 'No Teams channel is set up, so the team sees this request only here.',
   failed: 'The card did not reach Teams, so the team sees this request only here.',
+  not_confirmed: 'Teams did not answer in time, so the card may or may not have reached it. The team sees this request here either way.',
 }
 
 export function RequestView({ requestId, now }: { requestId: string; now: Date }) {

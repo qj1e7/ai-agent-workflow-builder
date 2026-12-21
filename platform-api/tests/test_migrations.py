@@ -1634,7 +1634,7 @@ def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
             assert "fix_rel_c1" in said and "fix_rel_d1" in said
             assert "fix_rel_c2" not in said and "fix_rel_d2" not in said
             assert conn.execute("SELECT version_num FROM builder.alembic_version").fetchone() == (
-                "0073",
+                "0074",
             )
             assert conn.execute(
                 "SELECT count(*) FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'"
@@ -2275,3 +2275,29 @@ def test_builder_migration_0073_keeps_one_revision_for_each_change_key(postgres:
             upgrade("builder", postgres.owner)
             conn.execute("DELETE FROM builder.drafted_revisions WHERE drafted_id = 'dw_key'")
             conn.execute("DELETE FROM builder.drafted_workflows WHERE drafted_id = 'dw_key'")
+
+
+def test_builder_migration_0074_keeps_a_card_that_may_have_gone_apart_from_a_refusal(
+    postgres: PostgresUrls,
+):
+    """A request whose card may have reached Teams is kept as not_confirmed. Going back reads it
+    as failed, as before, and keeps the request."""
+    request = (
+        "INSERT INTO builder.team_requests (request_id, kind, about, note, asked_by,"
+        " asked_by_name, asked_at, idempotency_key, teams_post)"
+        " VALUES (%s, 'ask_the_team', '{}', 'A note', 'alice', 'Alice', %s, %s, %s)"
+    )
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute(request, ("trq_nc1", NOW, "k-nc1", "not_confirmed"))
+            downgrade("builder", postgres.owner, "0073")
+            assert conn.execute(
+                "SELECT teams_post FROM builder.team_requests WHERE request_id = 'trq_nc1'"
+            ).fetchone() == ("failed",)
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(request, ("trq_nc2", NOW, "k-nc2", "not_confirmed"))
+            upgrade("builder", postgres.owner)
+            conn.execute(request, ("trq_nc2", NOW, "k-nc2", "not_confirmed"))
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE FROM builder.team_requests WHERE request_id LIKE 'trq_nc%'")

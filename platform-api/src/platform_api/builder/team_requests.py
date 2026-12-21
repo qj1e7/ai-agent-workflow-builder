@@ -33,7 +33,7 @@ REQUEST_PAGE = "/workflows"
 """Following up on Workflows (prototype v4) is where a person finds their requests and the
 replies. Plan item N9b builds the section and lands on the request the link names."""
 
-type PostState = Literal["posting", "posted", "no_channel", "failed"]
+type PostState = Literal["posting", "posted", "no_channel", "failed", "not_confirmed"]
 
 
 def request_link(public_base_url: str, request_id: str) -> str:
@@ -145,10 +145,12 @@ class TeamRequestView(WireModel):
         description="Whether a card went to the team's Teams channel. When false, the request is "
         "still kept and listed, and the team sees it only in the app."
     )
-    not_posted_because: Literal["posting", "no_channel", "failed"] | None = Field(
+    not_posted_because: Literal["posting", "no_channel", "failed", "not_confirmed"] | None = Field(
         description="`posting` while the card is still going out, so the answer is not final. "
-        "`no_channel` when no Teams channel is set up. `failed` when Teams refused or did not "
-        "answer. Null when it was posted."
+        "`no_channel` when no Teams channel is set up. `failed` when Teams refused it or could "
+        "not be reached, so it never went. `not_confirmed` when it was sent and Teams gave no "
+        "answer in time, so it may have reached the channel: it is never posted again. Null when "
+        "it was posted."
     )
 
 

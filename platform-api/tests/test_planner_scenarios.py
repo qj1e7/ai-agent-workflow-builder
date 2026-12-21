@@ -522,11 +522,6 @@ async def test_c18_a_card_teams_took_and_one_it_refused_read_differently(team: T
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="C18: a post that timed out reads as failed, the same as a refusal, though it may "
-    "have gone",
-)
 async def test_c18_a_post_that_timed_out_is_told_apart_from_a_refusal(team: TeamLab):
     """A post with no answer within the time limit may still have reached Teams, so it is
     reported apart from one Teams refused, and never as posted."""
