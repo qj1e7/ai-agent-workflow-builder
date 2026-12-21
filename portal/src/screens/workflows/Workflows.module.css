@@ -914,6 +914,11 @@ details.rule > p {
   overflow-wrap: anywhere;
 }
 
+.facts dd a {
+  text-decoration: underline;
+  text-underline-offset: 3px;
+}
+
 .safety > summary {
   display: list-item;
   max-width: 100%;

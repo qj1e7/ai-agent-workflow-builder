@@ -51,7 +51,7 @@ interface Setup {
   readonly search?: string
   readonly request?: { readonly id: string; readonly data?: TeamRequestView | Error }
   /** Every request for the team, as GET /api/v1/team-requests lists them. */
-  readonly teamRequests?: TeamRequestView[]
+  readonly teamRequests?: TeamRequestView[] | Error
   /** The page to open. Home reads the same Needs you, so a test can compare the two. */
   readonly path?: string
   /** The watchlist's workflow id, when there is a watchlist. */
@@ -78,7 +78,8 @@ function render({ me = ALICE, useCases = [STOPPED_BUGS, WAITING_WATCHLIST, LANGG
   if (drafts) queryClient.setQueryData(['drafts', scope], drafts)
   if (drafted instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['drafted', scope, 'list', null] }).setState({ status: 'error', error: drafted, fetchStatus: 'idle' })
   else if (drafted) queryClient.setQueryData(['drafted', scope, 'list', null], drafted)
-  if (teamRequests) queryClient.setQueryData(['team-requests', scope], teamRequests)
+  if (teamRequests instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['team-requests', scope] }).setState({ status: 'error', error: teamRequests, fetchStatus: 'idle' })
+  else if (teamRequests) queryClient.setQueryData(['team-requests', scope], teamRequests)
   if (request?.data instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['team-request', scope, request.id] }).setState({ status: 'error', error: request.data, fetchStatus: 'idle' })
   else if (request?.data) queryClient.setQueryData(['team-request', scope, request.id], request.data)
   if (useCases instanceof Error) queryClient.getQueryCache().build(queryClient, { queryKey: ['use-cases', scope] }).setState({ status: 'error', error: useCases, fetchStatus: 'idle' })
@@ -591,6 +592,12 @@ describe('Team requests, for whoever may answer them', () => {
     const section = sectionOf(mainOf(render({ me: ALICE, home: aliceHome as HomeOut, teamRequests: [REQUEST, CAROLS] })), 'team-requests')
     expect(section).not.toContain('trq_01JD5RP')
     expect(section).toContain('trq_carol')
+  })
+
+  it('offers a retry instead of hiding the inbox on a failed read', () => {
+    const section = sectionOf(mainOf(render({ me: BOB, teamRequests: new Error('offline') })), 'team-requests')
+    expect(section).toContain('Couldn’t load team requests.')
+    expect(section).toContain('Try again')
   })
 
   it('draws nothing when no request waits on the team', () => {

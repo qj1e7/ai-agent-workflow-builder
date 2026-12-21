@@ -95,33 +95,41 @@ export function FollowingSection({ now, meId }: { now: Date; meId: string | unde
 
 /**
  * Requests other people asked that still wait on the team, so whoever answers can find one without its Teams card. The person's
- * own requests stay under Following up. A list that can't be read shows nothing here: the link in Teams still opens each one.
+ * own requests stay under Following up. An unread inbox must not look like an empty one.
  */
 export function TeamRequestsSection({ now, meId }: { now: Date; meId: string | undefined }) {
   const list = useTeamRequests()
   const waiting = waitingOnTheTeam(list.data ?? [], meId)
-  if (waiting.length === 0) return null
+  if (!list.isError && waiting.length === 0) return null
   return (
-    <Section id="team-requests" title="Team requests" count={waiting.length}>
-      <ul className={pageList['list']}>
-        {waiting.map((request) => {
-          const words = teamRequestWords(request, now)
-          return (
-            <li key={request.request_id} data-request={request.request_id}>
-              <Link to={requestPath(request.request_id)} className={pageList['row']}>
-                <Tile>
-                  <ProtoBook size={21} />
-                </Tile>
-                <span className={pageList['main']}>
-                  <b>{words.name}</b>
-                  <span className={pageList['sub']}>{words.sub}</span>
-                </span>
-                <ProtoRight size={17} />
-              </Link>
-            </li>
-          )
-        })}
-      </ul>
+    <Section id="team-requests" title="Team requests" {...(list.isError ? {} : { count: waiting.length })}>
+      {list.isError ? (
+        <div className={styles['unread']} role="alert">
+          <p>{waiting.length > 0 ? 'Couldn’t refresh team requests. The list below may be out of date.' : 'Couldn’t load team requests.'}</p>
+          <Button loading={list.isFetching} onClick={() => void list.refetch()}>Try again</Button>
+        </div>
+      ) : null}
+      {waiting.length > 0 ? (
+        <ul className={pageList['list']}>
+          {waiting.map((request) => {
+            const words = teamRequestWords(request, now)
+            return (
+              <li key={request.request_id} data-request={request.request_id}>
+                <Link to={requestPath(request.request_id)} className={pageList['row']}>
+                  <Tile>
+                    <ProtoBook size={21} />
+                  </Tile>
+                  <span className={pageList['main']}>
+                    <b>{words.name}</b>
+                    <span className={pageList['sub']}>{words.sub}</span>
+                  </span>
+                  <ProtoRight size={17} />
+                </Link>
+              </li>
+            )
+          })}
+        </ul>
+      ) : null}
     </Section>
   )
 }

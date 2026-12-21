@@ -63,6 +63,11 @@
   text-align: left;
 }
 
+.item:focus .box {
+  outline: 3px solid var(--focus);
+  outline-offset: 2px;
+}
+
 .face {
   display: inline-flex;
   flex: none;

@@ -25,6 +25,7 @@ const COMMON: Answers = {
   '/runs/run_01JB8/events': { events: (fixture('runs/success.json') as readonly { seq: number }[]).filter(({ seq }) => seq <= 15) },
   '/watchlist': { watchlist: fixture('watchlist/statuses.json') },
   '/drafts': { drafts: [] },
+  '/team-requests': { requests: [] },
   '/drafted-workflows': { drafted: [] },
   [`/use-cases/${WORKFLOW.use_case_id}/change`]: { ...(fixture('builder/workflow-change.json') as object), use_case_id: WORKFLOW.use_case_id },
   '/approvals/apr_01JB8': fixture('approvals/apr_01JB8.bob.json'),
