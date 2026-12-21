@@ -1582,9 +1582,11 @@ class FreeReplyAnswer(WireModel):
         default_factory=list[str],
         max_length=OFFERED_LIMIT,
         description="The stable ids of the workflows the reply lists to pick from, in the order "
-        "it shows them. Only code sets them, for a reply that asks which workflow to change. The "
-        "Portal sends them back as previous.offered, so the second one means the second one "
-        "shown, whatever order the facts list them in next. Left out when the reply lists none.",
+        "it shows them. Only code sets them, for a reply that asks which workflow to change: its "
+        "own, or, with PLANNER_TASK_STATE on, one the model wrote whose every listed name is the "
+        "exact name of one workflow in the facts. The Portal sends them back as previous.offered, "
+        "so the second one means the second one shown, whatever order the facts list them in "
+        "next. Left out when the reply lists none.",
         exclude_if=lambda offered: not offered,
     )
     software: str | None = Field(

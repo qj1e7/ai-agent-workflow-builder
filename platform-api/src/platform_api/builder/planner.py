@@ -553,8 +553,10 @@ class FreeReply(Reply):
     offered: list[str] = Field(
         default_factory=list[str],
         description="The stable ids of the workflows the reply lists to pick from, in the order "
-        "it shows them, set only by code when it asks which workflow to change. The Portal sends "
-        "them back as previous.offered, so the second one means the second one shown.",
+        "it shows them, set only by code when it asks which workflow to change, also when the "
+        "Planner's model wrote the question and code found each workflow it lists by exact name. "
+        "The Portal sends them back as previous.offered, so the second one means the second one "
+        "shown.",
     )
     software: str | None = Field(
         description="The one software the request named, as it wrote it. The Portal sends it "
