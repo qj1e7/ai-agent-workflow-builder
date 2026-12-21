@@ -579,14 +579,7 @@ def c07(mode: PlannerMode) -> Answered:
     return ask(mode, C07, [ABOUT_THEIRS], [tool("show", what="workflows")], facts=facts)[0]
 
 
-@pytest.mark.parametrize(
-    "mode",
-    modes(
-        rules="C07: only 'explain' or 'what does it do' explains a workflow, and both parts "
-        "are crossed",
-        ai_led="C07: no tool explains a workflow, and both parts are crossed as not followed",
-    ),
-)
+@pytest.mark.parametrize("mode", modes())
 def test_c07_show_me_what_would_happen_gives_a_read_only_preview(mode: PlannerMode) -> None:
     """The answer explains what the workflow in focus would do, which is the Planner's read-only
     preview, and crosses neither part of the message."""
