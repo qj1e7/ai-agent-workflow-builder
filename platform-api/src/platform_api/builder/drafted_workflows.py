@@ -1258,6 +1258,23 @@ class DraftedWorkflows:
         report, _, _ = await self._report(document, plan, sources, None, ran.time_zone)
         return FixLaid(dict(document), graded.grade, report)
 
+    async def started_for_turn(
+        self, owner: Principal, key: str
+    ) -> tuple[str, tuple[str, ...]] | None:
+        """Recover a saved draft before asking the model again. The unique key belongs to its
+        Operator. A retry reads the original omissions even if the gateway is now unavailable."""
+        async with self._db.transaction("builder") as uow:
+            row = await (
+                await uow.conn.execute(
+                    "SELECT drafted_id, left_out FROM builder.drafted_workflows"
+                    " WHERE owner = %s AND idempotency_key = %s",
+                    (owner.user_id, key),
+                )
+            ).fetchone()
+        if row is None:
+            return None
+        return str(row["drafted_id"]), tuple(str(part) for part in row["left_out"])
+
     async def start(
         self,
         owner: Principal,
@@ -1277,6 +1294,10 @@ class DraftedWorkflows:
                 "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"drafted.start:{owner.user_id}",)
             )
             started: str | None = None
+            if idempotency_key is not None:
+                # A different turn may have identical words. Keep the key binding even
+                # when that earlier draft was created just moments ago.
+                same_words_within = None
             if idempotency_key is not None or same_words_within is not None:
                 row = await (
                     await uow.conn.execute(

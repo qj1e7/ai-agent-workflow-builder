@@ -113,6 +113,37 @@ test('C11: after lost answers, sending the same words again says the outcome is 
   expect(sent[3]?.key, 'a new turn gets its own key').not.toBe(key)
 })
 
+test('C12: New chat holds the composer until unfinished cards are saved', async ({ page }) => {
+  await open(page)
+  const unfinished = { ...(CARD as object), similar: null }
+  const sent = await scriptPlanner(page, [reply(unfinished), reply(CLARIFY)])
+  let release = (): void => undefined
+  const saving = new Promise<void>((resolve) => { release = resolve })
+  await page.route('**/api/v1/drafts/*', async (route) => {
+    await saving
+    await route.fulfill({ json: {} })
+  })
+  await page.goto('/')
+  await ask(page, TASK)
+  await expect(thread(page).getByRole('heading', { name: 'Weekly summary of closed tickets' })).toBeVisible()
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  try {
+    await expect(page.getByRole('button', { name: 'Saving drafts…' })).toBeDisabled()
+    await expect(box(page)).not.toBeEditable()
+    await box(page).press('Enter')
+    expect(sent).toHaveLength(1)
+  } finally {
+    release()
+  }
+
+  await expect(box(page)).toBeEditable()
+  await ask(page, 'List open bugs in KAN')
+  await expect(thread(page)).toContainText(ASKED)
+  expect(sent).toHaveLength(2)
+  expect(sent[1]?.body.chat).not.toBe(sent[0]?.body.chat)
+  expect(sent[1]?.body.previous ?? null).toBeNull()
+})
+
 test('C03: a second correction follows the whole request the Planner composed from the first, not the words typed', async ({ page }) => {
   const task = 'Every day at 8am, list the open bugs in KAN in one new ticket in KAN.'
   const fridays = 'Fridays at 9 am Singapore time, list the open bugs in KAN in one new ticket in KAN.'

@@ -182,8 +182,8 @@ export function ChatView({ home, now, page, box, toast, onNewChat }: ChatViewPro
               {toast}
               {box}
               <div className={styles['dockRow']}>
-                <button type="button" className={styles['linkButton']} onClick={onNewChat}>
-                  New chat
+                <button type="button" className={styles['linkButton']} onClick={onNewChat} disabled={chat.savingDrafts}>
+                  {chat.savingDrafts ? 'Saving drafts…' : 'New chat'}
                 </button>
               </div>
             </div>

@@ -1,0 +1,11 @@
+sample,task,shape,request,started_utc,dns_s,headers_s,total_s,status,outcome,requests,prompt_tokens,completion_tokens,reasoning_tokens,request_bytes,response_bytes
+1,jira_list,taskread,1,2026-12-21T18:50:21.809+00:00,,,12.126,,read_timeout,1,,,,18970,0
+2,watch,taskread,1,2026-12-21T18:50:35.967+00:00,,,12.100,,read_timeout,1,,,,18936,0
+3,question,taskread,1,2026-12-21T18:50:50.101+00:00,,3.704,3.705,200,answered,1,5015,112,47,18912,1144
+4,schedule,taskread,1,2026-12-21T18:50:55.850+00:00,,7.725,7.726,200,answered,1,5021,328,262,18925,2050
+5,small_talk,taskread,1,2026-12-21T18:51:05.617+00:00,,1.995,1.996,200,answered,1,5013,79,29,18897,1010
+6,jira_list,taskread,1,2026-12-21T18:51:09.647+00:00,,7.366,7.367,200,answered,1,5037,520,288,18970,2441
+7,watch,taskread,1,2026-12-21T18:51:19.045+00:00,,,12.010,,read_timeout,1,,,,18936,0
+8,question,taskread,1,2026-12-21T18:51:33.083+00:00,,5.342,5.343,200,answered,1,5015,327,262,18912,2083
+9,schedule,taskread,1,2026-12-21T18:51:40.481+00:00,,3.085,3.086,200,answered,1,5021,168,102,18925,1361
+10,small_talk,taskread,1,2026-12-21T18:51:45.654+00:00,,4.150,4.152,200,answered,1,5014,115,65,18898,1166
