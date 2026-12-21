@@ -30,6 +30,7 @@ from platform_api.builder.planner import (
     SetupCardReply,
     fixes_the_stopped_run,
     left_out_of,
+    only_a_yes,
     to_the_drafter,
 )
 from platform_api.builder.planner_facts import PlannerFactsReader
@@ -249,6 +250,23 @@ async def test_a_task_goes_to_the_drafter_only_where_the_answer_can_t_lay_it_out
     reply: PlannerReply, task: bool, drafted: bool
 ):
     assert to_the_drafter(reply, task) is drafted
+
+
+@pytest.mark.parametrize(
+    ("text", "yes"),
+    [
+        ("yes", True),
+        ("Yes please", True),
+        ("ok, go ahead", True),
+        ("Sure, do it!", True),
+        ("yes, every Monday email the open bugs", False),
+        ("Yes but skip the approval step", False),
+        ("Yesterday's tickets", False),
+    ],
+)
+def test_only_a_yes_is_told_from_a_yes_with_a_task_beside_it(text: str, yes: bool):
+    """C08: a yes alone names no task, so it never starts a draft. A task beside it goes on."""
+    assert only_a_yes(text) is yes
 
 
 AFTER_THE_STOPPED_RUN = PreviousIn(request="Why did it stop?", kind="why_stopped")

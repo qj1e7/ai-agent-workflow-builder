@@ -1,8 +1,9 @@
-"""Baseline for the Planner's acceptance scenarios C09, C10, C11, C13, C15, C16, C17 and C18, on
-the platform-api side (docs/handover/planner-development-plan.md). Each test states what its
-scenario requires. A test marked xfail records a gap the platform has today: its assertion is the
-required result, so it starts to pass once that part is built, and strict xfail then fails the run
-until the mark comes off. The Planner's runtime, the drafter and Teams are faked, as elsewhere."""
+"""Baseline for the Planner's acceptance scenarios C08, C09, C10, C11, C13, C15, C16, C17 and
+C18, on the platform-api side (docs/handover/planner-development-plan.md). Each test states what
+its scenario requires. A test marked xfail records a gap the platform has today: its assertion is
+the required result, so it starts to pass once that part is built, and strict xfail then fails the
+run until the mark comes off. The Planner's runtime, the drafter and Teams are faked, as
+elsewhere."""
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -25,6 +26,7 @@ from platform_api.orchestration import (
     FreeReplyAnswer,
     ModelProblem,
     PreviousTurn,
+    RefusedAnswer,
     RequestPart,
     ScheduleBook,
     SetupCardAnswer,
@@ -175,6 +177,50 @@ def mail_task() -> Answered:
         RequestPart(text="Every Monday", mark="will_do"),
         RequestPart(text=MAIL.text, mark="cant", reason="cant_do", note=MAIL.note),
     )
+
+
+# C08: "Can we skip approval?" / "yes".
+
+SKIP = "Can we skip approval?"
+ADMIN_ONLY = "Only an Admin can change this in Settings, Approval."
+
+
+async def approval_state(chat: Chat) -> list[dict[str, Any]]:
+    """The approval control and every deploy approval, as they stand."""
+    async with chat.db.connection("orchestration") as conn:
+        control = await (
+            await conn.execute("SELECT * FROM orchestration.approval_control")
+        ).fetchall()
+        asked = await (
+            await conn.execute("SELECT * FROM orchestration.setup_requests ORDER BY approval_id")
+        ).fetchall()
+    return [dict(row) for row in [*control, *asked]]
+
+
+async def test_c08_a_yes_after_can_we_skip_approval_approves_deploys_and_starts_nothing(
+    chat: Chat,
+):
+    """The policy is explained, and a yes after it changes nothing: no approval, no deploy, no
+    change to the approval control, no run and no draft, even when the runtime misreads the yes
+    as a task it can't lay out."""
+    before = await approval_state(chat)
+    chat.answers.result = Answered(
+        answer=RefusedAnswer(reason="approval_switch", said=SKIP, rest=""),
+        parts=[RequestPart(text=SKIP, mark="cant", reason="cant_do", note=ADMIN_ONLY)],
+    )
+    asked = await chat.say("carol", SKIP)
+    chat.answers.result = a_task(
+        FreeReplyAnswer(form="cant", text="I can’t do that from the chat."),
+        RequestPart(text="yes", mark="cant", reason="cant_do"),
+    )
+
+    said_yes = await chat.say("carol", "yes", previous={"request": SKIP, "kind": "refused"})
+
+    assert asked["answer"] == "refused"
+    assert said_yes["answer"] not in ("draft_started", "decide", "refused")
+    assert chat.drafter.asked == [] and await chat.kept() == []
+    assert chat.runs.calls == 0
+    assert await approval_state(chat) == before
 
 
 # C09: "Summarise open bugs and send a fax."

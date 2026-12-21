@@ -1104,6 +1104,22 @@ def fixes_the_stopped_run(previous: PreviousIn | None, text: str) -> bool:
     return shown and FIX_THAT.match(text) is not None
 
 
+ONLY_A_YES: Final = re.compile(
+    r"^\W*(?:(?:yes|yeah|yep|yup|sure|ok|okay|fine|right|agreed|confirm|confirmed|approve|approved|"
+    r"go\s+ahead|do\s+it|please|thanks|thank\s+you|of\s+course|definitely|absolutely)\b\W*)+$",
+    re.IGNORECASE,
+)
+"""A message that is only a yes, as "yes", "ok, go ahead" or "Yes please"."""
+
+
+def only_a_yes(text: str) -> bool:
+    """Whether the words are only a yes. A yes in the chat never approves, deploys, changes the
+    approval control or starts anything (C08): it names no task, so it never goes to the drafter,
+    whatever the runtime made of it. Approvals are decided on the request, and the approval
+    control in Settings, Approval."""
+    return ONLY_A_YES.match(text) is not None
+
+
 def to_the_drafter(reply: PlannerReply, asks_for_a_task: bool) -> bool:
     """The Planner picks how to build it (ADR 0057): words the runtime's reading found ask for
     something to be done (`asks_for_a_task`) go to the Workflow drafter, which may use any n8n
@@ -1234,9 +1250,10 @@ class PlannerFront:
                     return WhyStoppedReply(
                         use_case_id=None, parts=[_done(body.text)], trace_id=reply.trace_id
                     )
-                left_out = left_out_of(drafted)
-                started = await self._draft(body.text, viewer, self._drafted, left_out)
-                return started.model_copy(update={"trace_id": reply.trace_id, "parts": drafted})
+                if not only_a_yes(body.text):
+                    left_out = left_out_of(drafted)
+                    started = await self._draft(body.text, viewer, self._drafted, left_out)
+                    return started.model_copy(update={"trace_id": reply.trace_id, "parts": drafted})
             return self._offer_draft(reply, body.text)
         return questions_only(reply, body.text).model_copy(update={"trace_id": reply.trace_id})
 

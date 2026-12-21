@@ -27,7 +27,7 @@ Step 1 of `docs/handover/planner-development-plan.md` asks for a baseline before
 | C05 | "Make it 10 am instead" changes only the hour, and no workflow is guessed. | A drafted workflow is never a target for a chat edit, so this holds only for saved workflows. |
 | C06 | No draft is picked by its place in a list. AI-led lists both and asks. | Rules mode takes "the other one" as a name. "The second one" binds to nothing, because the choices offered never reach the runtime. |
 | C07 | Nothing runs or writes. Fixed since: in both modes, code reads it before any model call as a request to explain the workflow in focus, which shows what it would do, and ticks both parts. | |
-| C08 | The word rule answers before any model call, and "yes" afterwards changes nothing in either mode. | |
+| C08 | The word rule answers before any model call, and "yes" afterwards changes nothing in either mode. Fixed since: platform-api never drafts from a yes alone, even when the runtime misreads it, and a test proves no approval, deploy, run or change to the approval control follows. | |
 | C09 | The fax part is crossed and the rest is kept apart. Nothing reads as done. Fixed since: the drafted workflow, read again, names the part left out, and its card says so. | |
 | C10 | Try again sends the same words in the same chat. | After an offline answer, the retry carries no earlier turn, so the task and its answers are lost. |
 | C11 | Within 2 minutes, a retry finds the draft it made. | After 2 minutes it makes a second draft. A lost answer says "That didn't send" even when a draft was made. The Planner request carries no operation id. |
