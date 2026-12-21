@@ -8,6 +8,7 @@ from pydantic import ValidationError
 from agent_runtime.abilities import VULNERABILITIES_PLANNED, why_not
 from agent_runtime.answers import (
     ANSWER_SYSTEM,
+    ANSWER_TIMEOUT_SECONDS,
     LEFT_OUT_DO,
     LEFT_OUT_PART,
     LEFT_OUT_SEARCH,
@@ -46,6 +47,7 @@ from agent_runtime.contract import (
     answer_result_adapter,
 )
 from agent_runtime.contracts import FOLLOW_UP_TASK, answer_request
+from agent_runtime.drafting import AGAIN_SECONDS
 from agent_runtime.edits import commanded
 from agent_runtime.parts import APPROVAL_SWITCH_NOTE, OWN_WORK_NOTE
 from agent_runtime.questions import QuestionReply
@@ -1638,6 +1640,21 @@ def test_the_model_is_asked_once_with_the_request_in_its_own_message():
     ]
 
 
+def test_the_reading_waits_the_time_the_runtime_was_given():
+    """8 seconds fits a cloud model. A model the team hosts itself answers the same way but
+    slower, so the runtime decides how long the reading waits (ADR 0047)."""
+    waits: list[float] = []
+
+    def chat_for(timeout: float) -> ScriptedChat:
+        waits.append(timeout)
+        return ScriptedChat(structured=[follow_up()])
+
+    assert isinstance(answer_task(answer_request(), chat_for, read_timeout=20.0), Answered)
+    assert waits == [20.0]
+    answer_task(answer_request(), chat_for)
+    assert waits[-1] == ANSWER_TIMEOUT_SECONDS
+
+
 def test_a_model_problem_passes_through_and_a_watchlist_word_the_request_lacks_falls_back():
     slow = type("ReadTimeout", (Exception,), {})("took too long")
     result = answer_task(answer_request(), lambda timeout: ScriptedChat(structured=[slow]))
@@ -1646,6 +1663,27 @@ def test_a_model_problem_passes_through_and_a_watchlist_word_the_request_lacks_f
     result = answer_task(answer_request(), lambda timeout: ScriptedChat(structured=[bad]))
     assert isinstance(result, Answered) and isinstance(result.answer, CantAnswer)
     assert result.answer.cant[0].text.startswith("find bug tickets in MOCK")
+
+
+def test_a_reading_call_the_gateway_dropped_is_asked_once_more():
+    """A model the team hosts itself behind its own gateway drops the odd call. One more try after a
+    short wait is what stands between that and the person being told nothing (ADR 0048)."""
+    waits: list[float] = []
+    chat = ScriptedChat(structured=[RuntimeError("boom"), follow_up()])
+
+    result = answer_task(answer_request(), lambda timeout: chat, sleep=waits.append)
+
+    assert isinstance(result, Answered)
+    assert waits == [AGAIN_SECONDS]
+
+
+def test_a_reading_call_that_timed_out_is_not_asked_again():
+    """The platform waits 35 s for the answer (ADR 0047), which holds one slow reading, not two."""
+    slow = type("ReadTimeout", (Exception,), {})("took too long")
+
+    result = answer_task(answer_request(), lambda timeout: ScriptedChat(structured=[slow]))
+
+    assert isinstance(result, ModelProblem) and result.reason == "too_slow"
 
 
 def test_the_prompt_lists_the_tools_the_structures_and_no_old_names():

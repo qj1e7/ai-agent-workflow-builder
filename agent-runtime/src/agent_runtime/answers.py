@@ -9,6 +9,8 @@ approve one's own work is refused.
 """
 
 import re
+import time
+from collections.abc import Callable
 from dataclasses import dataclass, replace
 from typing import Final
 
@@ -1956,10 +1958,15 @@ def answer_task(
     chat_for: ChatFor,
     free_reply: bool = True,
     verify_with: ChatFor | None = None,
+    read_timeout: float = ANSWER_TIMEOUT_SECONDS,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> AnswerResult:
     """The Planner's one answer. A dead end gets the free reply (ADR 0047), or the fixed
     fallback when the free reply is turned off. The verifier runs on `verify_with`, else on the
-    connected model."""
+    connected model. The reading waits `read_timeout` seconds: a model the team hosts itself can
+    answer correctly but slower than the 8 seconds a cloud model takes (ADR 0047 keeps the whole
+    answer inside the platform's 35 second wait). A reading call that fails for a reason that can
+    mend is asked once more, which at the usual 8 seconds still fits that wait."""
     refused = word_rule_refusal(request.task)
     if refused is not None:
         return Answered(answer=refused, parts=parts_of(None, request.task, refused))
@@ -1971,7 +1978,9 @@ def answer_task(
         ANSWER_SYSTEM,
         f"The request:\n{request.task}",
         TaskRead,
-        timeout=ANSWER_TIMEOUT_SECONDS,
+        timeout=read_timeout,
+        retry_once=True,
+        sleep=sleep,
     )
     if isinstance(read, ModelProblem):
         return read

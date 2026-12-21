@@ -271,11 +271,18 @@ services:
       AGENT_MODEL_PRIVATE_HOSTS: ${AGENT_MODEL_PRIVATE_HOSTS:-}
       # rules is today's Planner. ai_led lets the model lead through checked tools (ADR 0049).
       PLANNER_MODE: ${PLANNER_MODE:-rules}
+      # The model the workflow drafter runs on, through the Planner's connection (ADR 0051,
+      # section 7). Empty keeps the model in the image, which a private gateway may not serve.
+      DRAFTER_MODEL: ${DRAFTER_MODEL:-}
+      # How long the Planner's reading of a task waits for the model. Empty keeps the 8 seconds a
+      # cloud model needs; a model the team hosts itself can take longer on the same answer.
+      PLANNER_READ_TIMEOUT_SECONDS: ${PLANNER_READ_TIMEOUT_SECONDS:-}
       # Tracing stays off until LANGFUSE_BASE_URL is set, for example to http://langfuse-web:3000 with
-      # the langfuse profile on. The keys follow it, so all three are set or none is (ADR 0050).
+      # the langfuse profile on. The keys follow it, so all three are set or none is (ADR 0050). A
+      # Langfuse outside the stack brings its own keys, which then win over the ones we provision.
       LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
-      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_BASE_URL:+${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}}
-      LANGFUSE_SECRET_KEY: ${LANGFUSE_BASE_URL:+${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-${LANGFUSE_BASE_URL:+${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}}}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-${LANGFUSE_BASE_URL:+${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}}}
       LANGFUSE_TRACING_ENVIRONMENT: local
       LANGFUSE_RELEASE: ${WAB_IMAGE_TAG:-dev}
       # The workflow drafter's knowledge tools stay off until DRAFTER_KNOWLEDGE_URL is set, to
@@ -385,8 +392,8 @@ services:
       AGENT_API_KEY: ${AGENT_API_KEY:?run deploy/make-env.sh}
       # The same switch as the agent runtime's: scores go to Langfuse only once LANGFUSE_BASE_URL is set.
       LANGFUSE_BASE_URL: ${LANGFUSE_BASE_URL:-}
-      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_BASE_URL:+${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}}
-      LANGFUSE_SECRET_KEY: ${LANGFUSE_BASE_URL:+${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}}
+      LANGFUSE_PUBLIC_KEY: ${LANGFUSE_PUBLIC_KEY:-${LANGFUSE_BASE_URL:+${LANGFUSE_INIT_PROJECT_PUBLIC_KEY:-}}}
+      LANGFUSE_SECRET_KEY: ${LANGFUSE_SECRET_KEY:-${LANGFUSE_BASE_URL:+${LANGFUSE_INIT_PROJECT_SECRET_KEY:-}}}
       LANGFUSE_TRACING_ENVIRONMENT: local
       TRACE_PSEUDONYM_KEY: ${TRACE_PSEUDONYM_KEY:-}
       N8N_BASE_URL: http://n8n:5678

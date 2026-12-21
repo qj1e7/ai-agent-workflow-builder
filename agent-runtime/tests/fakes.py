@@ -152,6 +152,10 @@ class ScriptedChat(BaseChatModel):
             if isinstance(step, Exception):
                 raise step
             if isinstance(step, dict):
+                if "raw" in step:
+                    # A recorded reply exactly as LangChain hands it over, for a model whose
+                    # answer it could not parse.
+                    return step
                 # A recorded reply as the tool's arguments, parsed as LangChain parses one.
                 try:
                     return {"raw": AIMessage(""), "parsed": schema.model_validate(step)}

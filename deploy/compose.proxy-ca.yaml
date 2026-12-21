@@ -1,0 +1,26 @@
+# For a network that re-signs what it carries, such as a corporate Zscaler box. Our images trust the
+# public certificate authorities only, so an address outside the stack fails its certificate check
+# and nothing reaches, say, a hosted Langfuse: `certificate verify failed, unable to get local
+# issuer certificate`. Put your machine's own authorities in deploy/local-certs/ca-bundle.pem (the
+# public ones plus the one your network signs with), then start with both files:
+#
+#   docker compose -f deploy/compose.yaml -f deploy/compose.proxy-ca.yaml --env-file deploy/.env up
+#
+# scripts/up.sh adds this file on its own when that bundle is there. deploy/local-certs/ is never
+# in git, and this bundle is read only by the two services that call out to a model or to Langfuse.
+# Each may also take a key of its own; a company gateway often needs its own root the same way.
+
+services:
+  agent-runtime:
+    environment:
+      SSL_CERT_FILE: /etc/wab/ca-bundle.pem
+      REQUESTS_CA_BUNDLE: /etc/wab/ca-bundle.pem
+    volumes:
+      - ./local-certs/ca-bundle.pem:/etc/wab/ca-bundle.pem:ro
+
+  platform-api:
+    environment:
+      SSL_CERT_FILE: /etc/wab/ca-bundle.pem
+      REQUESTS_CA_BUNDLE: /etc/wab/ca-bundle.pem
+    volumes:
+      - ./local-certs/ca-bundle.pem:/etc/wab/ca-bundle.pem:ro

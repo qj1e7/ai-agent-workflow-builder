@@ -3,7 +3,11 @@
 choose which saved agents fit a task. Both ask for structured output, so the model answers
 in the shape of the schemas below and nothing else (ADR 0023)."""
 
+import json
 import logging
+import re
+import time
+from collections.abc import Callable
 from typing import Any, Final, cast
 
 from langchain_core.language_models import BaseChatModel, LanguageModelInput
@@ -26,6 +30,7 @@ from agent_runtime.contract import (
     LibraryCard,
     MissingTool,
     ModelProblem,
+    ProblemReason,
 )
 from agent_runtime.model_access import problem_for
 from agent_runtime.summary import ChatFor
@@ -36,6 +41,13 @@ log = logging.getLogger(__name__)
 # Drafting and choosing think longer than a summary, and the platform waits 60 s for each.
 CARD_MODEL_TIMEOUT_SECONDS: Final = 45.0
 MAX_AGENTS: Final = 3
+
+# A model the team hosts itself behind a gateway fails a call now and then for no lasting reason, so
+# a call that may be asked twice waits a short while and asks once more (the team's own rule). A
+# timeout is never asked again: the platform waits 35 s for an answer (ADR 0047), which holds one
+# slow call, not two. A refused key, a model that isn't there and spent credit do not mend.
+AGAIN_SECONDS: Final = 1.5
+TRY_AGAIN: Final[frozenset[ProblemReason]] = frozenset({"failed", "unreachable", "unusable_answer"})
 
 UNUSABLE = ModelProblem(
     reason="unusable_answer",
@@ -313,22 +325,67 @@ def ask_model[A: BaseModel](
     user: str,
     shape: type[A],
     timeout: float = CARD_MODEL_TIMEOUT_SECONDS,
+    *,
+    retry_once: bool = False,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> A | ModelProblem:
-    try:
-        model: BaseChatModel = chat_for(timeout)
-        reply = cast(
-            dict[str, Any], structured(model, shape).invoke([("system", system), ("human", user)])
-        )
-    except Exception as error:
-        # Only the type is logged: a provider's words can quote the address or the key.
-        log.warning("%s: the model call failed: %s", shape.__name__, type(error).__name__)
-        return problem_for(error, runs_fall_back=False)
-    parsed = reply.get("parsed")
-    if not isinstance(parsed, shape):
-        log.warning(
-            "%s: the model's answer did not parse: %s",
-            shape.__name__,
-            type(reply.get("parsing_error")).__name__,
-        )
-        return UNUSABLE
-    return parsed
+    """The model's answer in `shape`. With `retry_once`, a call that fails for a reason that can
+    mend by itself is asked once more after `AGAIN_SECONDS`, which is how a self-hosted model that
+    drops the odd call still gets through (ADR 0048)."""
+    most = 2 if retry_once else 1
+    problem = UNUSABLE
+    for turn in range(most):
+        try:
+            model: BaseChatModel = chat_for(timeout)
+            asked = [("system", system), ("human", user)]
+            reply = cast(dict[str, Any], structured(model, shape).invoke(asked))
+        except Exception as error:
+            # Only the type is logged: a provider's words can quote the address or the key.
+            log.warning("%s: the model call failed: %s", shape.__name__, type(error).__name__)
+            problem = problem_for(error, runs_fall_back=False)
+        else:
+            parsed = reply.get("parsed") or read_as_shape(reply, shape)
+            if isinstance(parsed, shape):
+                return parsed
+            log.warning(
+                "%s: the model's answer did not parse: %s",
+                shape.__name__,
+                type(reply.get("parsing_error")).__name__,
+            )
+            problem = UNUSABLE
+        if problem.reason not in TRY_AGAIN or turn + 1 == most:
+            return problem
+        log.info("%s: %s, so asking once more", shape.__name__, problem.reason)
+        sleep(AGAIN_SECONDS)
+    return problem
+
+
+_FENCE = re.compile(r"^```[a-zA-Z]*\s*|\s*```$", re.MULTILINE)
+
+
+def read_as_shape[A: BaseModel](reply: dict[str, Any], shape: type[A]) -> A | None:
+    """The model's answer as `shape`, read from what it actually sent.
+
+    LangChain parses a tool call whose arguments are an object. A self-hosted model behind an
+    OpenAI-compatible gateway often sends the same arguments as one JSON string, which lands in the
+    raw reply's `invalid_tool_calls`, or answers in plain content with no tool call at all. Both
+    hold the same shape, so we read them here rather than throw a good answer away (ADR 0023).
+    Nothing of the answer is logged, and nothing outside `shape` is ever taken from it.
+    """
+    raw = reply.get("raw")
+    sent: list[Any] = [call.get("args") for call in getattr(raw, "invalid_tool_calls", []) or []]
+    content = getattr(raw, "content", None)
+    if isinstance(content, str) and content.strip():
+        sent.append(_FENCE.sub("", content.strip()))
+    for part in sent:
+        if isinstance(part, str):
+            try:
+                part = json.loads(part)
+            except ValueError:
+                continue
+        if isinstance(part, dict):
+            try:
+                return shape.model_validate(part)
+            except ValidationError:
+                continue
+    return None

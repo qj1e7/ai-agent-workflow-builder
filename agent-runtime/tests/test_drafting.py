@@ -1,6 +1,7 @@
 import json
 
 import pytest
+from langchain_core.messages import AIMessage
 
 from agent_runtime.contract import (
     ChooseRequest,
@@ -13,12 +14,14 @@ from agent_runtime.contract import (
 )
 from agent_runtime.contracts import choose_request, draft_request
 from agent_runtime.drafting import (
+    AGAIN_SECONDS,
     CARD_MODEL_TIMEOUT_SECONDS,
     CHOOSE_SYSTEM,
     DRAFT_SYSTEM,
     AgentAnswer,
     ChoiceAnswer,
     DraftAnswer,
+    ask_model,
     card_draft_of,
     choice_of,
     choose_agents,
@@ -163,6 +166,105 @@ def test_a_refused_key_is_reported_as_the_key_being_refused():
 def test_an_answer_that_did_not_parse_is_unusable():
     result = draft_card(draft_request(), lambda t: ScriptedChat(structured=[None]))
     assert isinstance(result, ModelProblem) and result.reason == "unusable_answer"
+
+
+def unread(raw: AIMessage) -> dict[str, object]:
+    """A raw reply LangChain could not parse, as the gateway's own shape leaves it."""
+    return {"raw": raw, "parsed": None, "parsing_error": None}
+
+
+def test_tool_arguments_that_arrive_as_one_json_string_still_draft():
+    """A self-hosted model behind an OpenAI-compatible gateway sends the tool's arguments as one
+    JSON string, which LangChain drops into invalid_tool_calls instead of parsing."""
+    sent = json.dumps(answer().model_dump())
+    raw = AIMessage(
+        content="",
+        invalid_tool_calls=[
+            {"name": "DraftAnswer", "args": sent, "id": "call_1", "type": "invalid_tool_call"}
+        ],  # pyright: ignore[reportArgumentType]
+    )
+    result = draft_card(draft_request(), lambda t: ScriptedChat(structured=[unread(raw)]))
+    assert isinstance(result, Drafted) and result.draft.name == "Version checker"
+
+
+def test_a_plain_json_answer_with_no_tool_call_still_drafts():
+    raw = AIMessage(content=f"```json\n{json.dumps(answer().model_dump())}\n```")
+    result = draft_card(draft_request(), lambda t: ScriptedChat(structured=[unread(raw)]))
+    assert isinstance(result, Drafted) and result.draft.name == "Version checker"
+
+
+def test_an_answer_that_is_not_the_shape_is_still_unusable():
+    raw = AIMessage(content="Sure! I would set that up like this: first read the releases.")
+    result = draft_card(draft_request(), lambda t: ScriptedChat(structured=[unread(raw)]))
+    assert isinstance(result, ModelProblem) and result.reason == "unusable_answer"
+
+
+def asked(chat: ScriptedChat, waits: list[float], *, retry_once: bool = True) -> object:
+    return ask_model(
+        lambda _: chat,
+        "You draft cards.",
+        "The task:\nWatch releases.",
+        DraftAnswer,
+        timeout=8.0,
+        retry_once=retry_once,
+        sleep=waits.append,
+    )
+
+
+def test_a_call_that_failed_for_a_mending_reason_is_asked_once_more():
+    waits: list[float] = []
+    chat = ScriptedChat(structured=[RuntimeError("boom"), answer()])
+
+    result = asked(chat, waits)
+
+    assert isinstance(result, DraftAnswer) and result.name == "Version checker"
+    assert waits == [AGAIN_SECONDS]
+
+
+def test_an_answer_in_prose_is_asked_once_more():
+    waits: list[float] = []
+    prose = AIMessage(content="Sure! First read the releases.")
+    chat = ScriptedChat(structured=[unread(prose), answer()])
+
+    assert isinstance(asked(chat, waits), DraftAnswer)
+    assert waits == [AGAIN_SECONDS]
+
+
+@pytest.mark.parametrize(
+    ("error", "reason"),
+    [
+        (type("ReadTimeout", (Exception,), {})("x"), "too_slow"),
+        (type("Refused", (Exception,), {})(), "key_refused"),
+    ],
+)
+def test_a_reason_that_won_t_mend_is_never_asked_again(error: Exception, reason: str):
+    if reason == "key_refused":
+        error.status_code = 401  # pyright: ignore[reportAttributeAccessIssue]
+    waits: list[float] = []
+    chat = ScriptedChat(structured=[error])
+
+    result = asked(chat, waits)
+
+    assert isinstance(result, ModelProblem) and result.reason == reason
+    assert waits == [] and len(chat.asked) == 1
+
+
+def test_a_second_failure_ends_the_call():
+    chat = ScriptedChat(structured=[RuntimeError("boom"), RuntimeError("boom")])
+
+    result = asked(chat, [])
+
+    assert isinstance(result, ModelProblem) and result.reason == "failed"
+    assert len(chat.asked) == 2
+
+
+def test_a_call_that_may_not_try_again_stops_at_the_first_failure():
+    chat = ScriptedChat(structured=[RuntimeError("boom")])
+
+    result = asked(chat, [], retry_once=False)
+
+    assert isinstance(result, ModelProblem) and result.reason == "failed"
+    assert len(chat.asked) == 1
 
 
 def test_the_library_is_listed_with_ids_inputs_and_tools():

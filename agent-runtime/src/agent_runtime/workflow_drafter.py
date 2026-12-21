@@ -36,6 +36,7 @@ from agent_runtime.catalogue import Catalogue, Json, NotInCatalogue
 from agent_runtime.contract import (
     COULDNT_DRAFT,
     KeyPasted,
+    ModelProblem,
     NotDraftedWhy,
     PlanProblem,
     PlanWire,
@@ -47,6 +48,7 @@ from agent_runtime.contract import (
     WorkflowPlan,
 )
 from agent_runtime.drafter_knowledge import Knowledge, KnowledgeUnavailable
+from agent_runtime.drafting import AGAIN_SECONDS, TRY_AGAIN
 from agent_runtime.model_access import problem_for
 from agent_runtime.monitoring.masking import KEY_SHAPES
 from agent_runtime.plan_settings import settle, shape_problems
@@ -557,6 +559,32 @@ def _without_help(value: object) -> object:
     return value
 
 
+def _a_turn(
+    bound: Runnable[Any, AIMessage],
+    messages: list[BaseMessage],
+    seconds_left: Callable[[], float],
+    go_on: Callable[[], bool],
+    sleep: Callable[[float], None],
+) -> Any | ModelProblem:
+    """One drafter turn. A call that fails for a reason that can mend is tried once more after
+    `AGAIN_SECONDS`, but only while the draft has more than that wait left and may go on (ADR 0048).
+    Only the type of the second failure is logged: a provider's words can quote the key."""
+    try:
+        return bound.invoke(messages)
+    except Exception as error:
+        problem = problem_for(error, runs_fall_back=False)
+        if problem.reason not in TRY_AGAIN or seconds_left() <= AGAIN_SECONDS or not go_on():
+            log.warning("drafter: the model's turn failed: %s", problem.reason)
+            return problem
+        log.info("drafter: %s, so trying the turn once more", problem.reason)
+        sleep(AGAIN_SECONDS)
+        try:
+            return bound.invoke(messages)
+        except Exception as again:
+            log.warning("drafter: the model's turn failed twice: %s", type(again).__name__)
+            return problem_for(again, runs_fall_back=False)
+
+
 def draft_workflow(
     request: WorkflowDraftRequest,
     chat_for: ChatFor,
@@ -564,9 +592,10 @@ def draft_workflow(
     clock: Callable[[], float] = time.monotonic,
     *,
     knowledge: Knowledge | None = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> WorkflowDraftResult:
     """The drafter's one answer to the person's words."""
-    return drafting(request, chat_for, catalogue, clock, knowledge=knowledge)[0]
+    return drafting(request, chat_for, catalogue, clock, knowledge=knowledge, sleep=sleep)[0]
 
 
 def drafting(
@@ -579,11 +608,13 @@ def drafting(
     most_seconds: float = MOST_SECONDS,
     go_on: Callable[[], bool] = lambda: True,
     knowledge: Knowledge | None = None,
+    sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[WorkflowDraftResult, Draft]:
     """The answer, with the draft as it went, which the eval reads. `asked` stands in for the
     person's part, as the Fix drafter's ask does. The draft stops at `most_seconds`, at most
     `MOST_SECONDS`, and before a turn once `go_on` says no, as when a fix's cost cap is spent.
-    With `knowledge`, n8n-mcp's three tools join the drafter's (ADR 0060)."""
+    With `knowledge`, n8n-mcp's three tools join the drafter's (ADR 0060). A turn whose call the
+    gateway drops is tried once more after a short wait, while the draft has the time (ADR 0048)."""
     draft = Draft(catalogue, request, knowledge)
     kit = kit_for(knowledge)
     asked = person_part(request) if asked is None else asked
@@ -601,11 +632,15 @@ def drafting(
         return problem_for(error, runs_fall_back=False), draft
     messages: list[BaseMessage] = [HumanMessage(asked)]
     while draft.turns < MOST_TURNS and clock() - started < most_seconds and go_on():
-        try:
-            reply = bound.invoke([system, *messages])
-        except Exception as error:
-            log.warning("drafter: the model's turn failed: %s", type(error).__name__)
-            return problem_for(error, runs_fall_back=False), draft
+        reply = _a_turn(
+            bound,
+            [system, *messages],
+            lambda: most_seconds - (clock() - started),
+            go_on,
+            sleep,
+        )
+        if isinstance(reply, ModelProblem):
+            return reply, draft
         draft.turns += 1
         if not reply.tool_calls and not reply.invalid_tool_calls:
             return draft.not_drafted("no_tool_call", reply.text), draft

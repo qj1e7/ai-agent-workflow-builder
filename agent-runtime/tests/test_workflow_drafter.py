@@ -30,6 +30,7 @@ from agent_runtime.contract import (
     WorkflowPlan,
     workflow_draft_result_adapter,
 )
+from agent_runtime.drafting import AGAIN_SECONDS
 from agent_runtime.planner import FixedPlanner
 from agent_runtime.summary import ChatFor, TemplateSummarizer
 from agent_runtime.version_checker import VersionChecker
@@ -142,7 +143,7 @@ def test_the_fixed_part_comes_first_and_the_person_s_part_after_it(catalogue: Ca
     draft_workflow(request("one thing"), lambda _: chat, catalogue)
     draft_workflow(request("another thing"), lambda _: chat, catalogue)
 
-    one, two = chat.calls
+    one, two, *_ = chat.calls
     assert one[0] == two[0]
     assert isinstance(one[1], HumanMessage) and one[1] != two[1]
     assert str(one[1].content).index("facts") < str(one[1].content).index("one thing")
@@ -368,6 +369,41 @@ def test_a_failed_model_call_is_a_model_problem(catalogue: Catalogue):
     result = draft_workflow(request(), lambda _: chat, catalogue)
 
     assert isinstance(result, ModelProblem) and result.reason == "too_slow"
+
+
+def test_a_dropped_call_is_tried_once_more_after_a_short_wait(catalogue: Catalogue):
+    """A self-hosted model behind a gateway drops the odd call, which is no reason to tell the
+    person "I couldn't draft that" (ADR 0048)."""
+    waits: list[float] = []
+    chat = scripted(RuntimeError("boom"), submit(GOOD, 2))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue, sleep=waits.append)
+
+    assert isinstance(result, WorkflowDrafted)
+    assert waits == [AGAIN_SECONDS]
+
+
+def test_a_turn_is_not_tried_again_once_the_draft_is_out_of_time(catalogue: Catalogue):
+    waits: list[float] = []
+    chat = scripted(RuntimeError("boom"), submit(GOOD, 2))
+
+    result = drafting(
+        request(), lambda _: chat, catalogue, sleep=waits.append, most_seconds=AGAIN_SECONDS - 0.5
+    )[0]
+
+    assert isinstance(result, ModelProblem) and result.reason == "failed"
+    assert waits == []
+
+
+def test_a_refused_key_ends_the_draft_without_a_second_try(catalogue: Catalogue):
+    refused = type("Refused", (Exception,), {"status_code": 401})
+    waits: list[float] = []
+    chat = scripted(refused(), submit(GOOD, 2))
+
+    result = draft_workflow(request(), lambda _: chat, catalogue, sleep=waits.append)
+
+    assert isinstance(result, ModelProblem) and result.reason == "key_refused"
+    assert waits == [] and len(chat.calls) == 1
 
 
 def test_a_block_that_can_t_be_used_is_never_described(catalogue: Catalogue):
