@@ -12,7 +12,7 @@ import asyncio
 import logging
 import re
 import secrets
-from collections.abc import Collection, Sequence
+from collections.abc import Callable, Collection, Sequence
 from dataclasses import dataclass
 from datetime import UTC, datetime
 from typing import Annotated, Final, Literal, Protocol, Self
@@ -69,6 +69,7 @@ from platform_api.orchestration import (
     CheckWorkflowsAnswer,
     ConnectionCheck,
     ConnectionId,
+    Constraint,
     Day,
     DidntFollowAnswer,
     EditAnswer,
@@ -128,7 +129,11 @@ type TraceId = Annotated[str, StringConstraints(pattern=r"^[0-9a-f]{32}$")]
 
 
 class PreviousIn(WireIn):
-    request: Annotated[str, StringConstraints(max_length=2000)]
+    request: Annotated[str, StringConstraints(max_length=2000)] = Field(
+        description="What the person typed, or the chip's words. When the reply to it carried a "
+        "request, the whole request the runtime composed, so the next follow-up changes that "
+        "(ADR 0083)."
+    )
     software: Annotated[str, StringConstraints(max_length=80)] | None = Field(
         default=None,
         description="The one software the Planner named in its answer to it, or a free reply's "
@@ -265,11 +270,30 @@ def as_drafted(part: RequestPart) -> PartView:
     return _part_view(part)
 
 
+def _may_be_absent(*names: str) -> Callable[[JsonDict], None]:
+    """The contract lists these fields as optional, so a Portal built before them reads a reply
+    without them."""
+
+    def schema_of(schema: JsonDict) -> None:
+        required = schema.get("required")
+        if isinstance(required, list):
+            for name in names:
+                if name in required:
+                    required.remove(name)
+
+    return schema_of
+
+
 class Reply(WireModel):
     """An answer on Home. The contract lists each field as always sent, defaults included, so
-    the Portal never reads one as optional."""
+    the Portal never reads one as optional, except `request` and a card's `constraints`, which
+    the task state adds (ADR 0083) and which are left out while it is off."""
 
-    model_config = ConfigDict(extra="forbid", json_schema_serialization_defaults_required=True)
+    model_config = ConfigDict(
+        extra="forbid",
+        json_schema_serialization_defaults_required=True,
+        json_schema_extra=_may_be_absent("request"),
+    )
 
     parts: list[PartView] = Field(
         default_factory=list[PartView],
@@ -282,6 +306,15 @@ class Reply(WireModel):
         description="The trace of this turn, when the runtime's answer is shown. The Portal sends "
         "it back as previous.trace_id with the next message (ADR 0050). Null for a chip, an "
         "answer the platform gives alone, the offline answer, and an answer inside another.",
+    )
+    request: str | None = Field(
+        default=None,
+        description="The whole request the runtime composed from the task before and this "
+        "follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, "
+        "with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it "
+        "with any n8n block drafts from it. The Portal sends it back as previous.request. Left "
+        "out when the answer was read from the typed words alone.",
+        exclude_if=lambda request: request is None,
     )
 
 
@@ -304,10 +337,22 @@ class RemovalMatch(ListedSoftware):
 
 DRAFT_WORDS_FIELD: Final = Field(
     default=None,
-    description="The request's words, unchanged, when the Workflow drafter may build it with any "
+    description="The request's words, unchanged, or the whole request the runtime composed for a "
+    "follow-up (request), when the Workflow drafter may build it with any "
     "n8n block: for an Operator, on a card from our blocks, or on a can't when a part it can't do "
     "is not one the platform refuses (ADR 0051, ADR 0053). The card shows Build it with any n8n "
     "block, which sends these words. Null otherwise, and on an answer inside another answer.",
+)
+
+
+CONSTRAINTS_FIELD: Final = Field(
+    default_factory=list[Constraint],
+    description="The constraints the person stated for the task, in their own words, kept on "
+    "the card and never crossed, as Never post to Teams (ADR 0083, decision 6). A note says what "
+    "on the card needs what one rules out, as the Teams notice of an Ask an Approver step, so "
+    "the person decides. Left out when there are none, as always unless PLANNER_TASK_STATE is "
+    "on.",
+    exclude_if=lambda constraints: not constraints,
 )
 
 
@@ -320,6 +365,8 @@ ASK_BEFORE_WRITES_FIELD: Final = Field(
 
 
 class SetupCardReply(Reply):
+    model_config = ConfigDict(json_schema_extra=_may_be_absent("request", "constraints"))
+
     answer: Literal["setup_card"] = "setup_card"
     name: str
     rows: list[UnderstoodRowView]
@@ -334,9 +381,12 @@ class SetupCardReply(Reply):
     )
     draft_words: str | None = DRAFT_WORDS_FIELD
     ask_before_writes: bool = ASK_BEFORE_WRITES_FIELD
+    constraints: list[Constraint] = CONSTRAINTS_FIELD
 
 
 class PartReply(Reply):
+    model_config = ConfigDict(json_schema_extra=_may_be_absent("request", "constraints"))
+
     answer: Literal["part"] = "part"
     name: str
     rows: list[UnderstoodRowView]
@@ -344,18 +394,12 @@ class PartReply(Reply):
     similar: SimilarWorkflow | None
     draft_words: str | None = DRAFT_WORDS_FIELD
     ask_before_writes: bool = ASK_BEFORE_WRITES_FIELD
-
-
-def _covers_may_be_absent(schema: JsonDict) -> None:
-    """A Portal built before `covers` reads a reply without it, so the contract lists it as
-    optional."""
-    required = schema.get("required")
-    if isinstance(required, list) and "covers" in required:
-        required.remove("covers")
+    constraints: list[Constraint] = CONSTRAINTS_FIELD
 
 
 class WatchlistReply(Reply):
-    model_config = ConfigDict(json_schema_extra=_covers_may_be_absent)
+    # A Portal built before `covers` reads a reply without it.
+    model_config = ConfigDict(json_schema_extra=_may_be_absent("request", "covers"))
 
     answer: Literal["watchlist"] = "watchlist"
     word: str
@@ -1211,11 +1255,14 @@ class PlannerFront:
         if isinstance(reply, NoSuchWorkflow):
             return reply
         if operator:
-            if self._drafted is not None and body.text is not None and to_the_drafter(reply, task):
+            # A follow-up the runtime composed into the whole request is drafted from that,
+            # never from the follow-up's words alone (ADR 0083).
+            words = reply.request or body.text
+            if self._drafted is not None and words is not None and to_the_drafter(reply, task):
                 left_out = left_out_of(drafted)
-                started = await self._draft(body.text, viewer, self._drafted, left_out, key)
+                started = await self._draft(words, viewer, self._drafted, left_out, key)
                 return started.model_copy(update={"trace_id": reply.trace_id, "parts": drafted})
-            return self._offer_draft(reply, body.text)
+            return self._offer_draft(reply, words)
         return questions_only(reply, body.text).model_copy(update={"trace_id": reply.trace_id})
 
     async def _draft(
@@ -1323,10 +1370,12 @@ class PlannerFront:
                     else "trouble"
                 )
                 return offline(why, may_change_settings(viewer.roles)), False, []
-            case Answered(answer=answer, parts=parts, asks_for_a_task=task):
+            case Answered(answer=answer, parts=parts, asks_for_a_task=task, request=composed):
                 reply = await self._finish(answer, viewer)
                 parts_seen = [_part_view(p) for p in parts]
-                seen = reply.model_copy(update={"parts": parts_seen, "trace_id": trace.id})
+                seen = reply.model_copy(
+                    update={"parts": parts_seen, "trace_id": trace.id, "request": composed}
+                )
                 return seen, task, [as_drafted(p) for p in parts]
 
     async def _finish(self, answer: PlannerAnswer, viewer: Principal) -> PlannerReply:
@@ -1338,6 +1387,7 @@ class PlannerFront:
                     similar=await self._similar(name, ask),
                     also=await self._rest(also, viewer),
                     ask_before_writes=ask,
+                    constraints=list(answer.constraints),
                 )
             case PartAnswer(name=name, rows=rows, cant=cant, ask_before_writes=ask):
                 return PartReply(
@@ -1346,6 +1396,7 @@ class PlannerFront:
                     cant=[_cant_row(c) for c in cant],
                     similar=await self._similar(name, ask),
                     ask_before_writes=ask,
+                    constraints=list(answer.constraints),
                 )
             case CantAnswer(cant=cant, alternative=alternative):
                 return CantReply(
@@ -1404,12 +1455,13 @@ class PlannerFront:
         match alternative:
             case None:
                 return None
-            case SetupCardAnswer(name=name, rows=rows, ask_before_writes=ask):
+            case SetupCardAnswer(name=name, rows=rows, ask_before_writes=ask, constraints=kept):
                 return SetupCardReply(
                     name=await self._free(name),
                     rows=_rows(rows),
                     similar=await self._similar(name, ask),
                     ask_before_writes=ask,
+                    constraints=list(kept),
                 )
             case WatchlistAnswer() as watch:
                 return await self._watch(watch, viewer)

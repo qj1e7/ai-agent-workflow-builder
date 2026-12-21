@@ -44,6 +44,7 @@ from agent_runtime.abilities import (
     without_the_phrase,
     words,
 )
+from agent_runtime.composed import composed_request
 from agent_runtime.contract import (
     SOFTWARE_LIMIT,
     AbilitiesAnswer,
@@ -55,6 +56,7 @@ from agent_runtime.contract import (
     CheckPartRequest,
     CheckPartResult,
     CheckWorkflowsAnswer,
+    Constraint,
     DidntFollowAnswer,
     EditAnswer,
     ExplainAnswer,
@@ -168,6 +170,13 @@ from agent_runtime.reading import (
 )
 from agent_runtime.removals import name_key, removal_of
 from agent_runtime.summary import ChatFor
+from agent_runtime.task_state import (
+    TEAMS_NOTICE,
+    SaidConstraint,
+    constraints_in,
+    task_state_on,
+    title_in,
+)
 from agent_runtime.tools import tools_text
 from agent_runtime.watch_words import (
     A_WATCH_OF_IT,
@@ -447,6 +456,11 @@ def _theirs(text: str, said: str | None) -> str | None:
 
 
 def _name_of(said: str | None, request: str) -> str:
+    """The card's name: the title the request gives, with the task state on, else the model's
+    guess, else the request's own words."""
+    title = title_in(request, clauses_of(request)) if task_state_on() else None
+    if title is not None:
+        return plain(title.title, NAME_LIMIT)
     return plain(said, NAME_LIMIT) or plain(request, NAME_LIMIT)
 
 
@@ -1496,8 +1510,46 @@ def _answer_of(
     if refused is not None:
         return refused
     asked = _asked_of_approval(read, text)
-    answer = _decided(read, text, facts, changes_workflows, list(asked.covered))
-    return _without_the_step(answer) if asked.no_step else answer
+    said = _constraints_said(read, text, asked.no_step) if task_state_on() else []
+    covered = [*asked.covered, *(c.span for c in said)]
+    if task_state_on() and (title := title_in(text, clauses_of(text))) is not None:
+        covered.append(title.span)
+    answer = _decided(read, text, facts, changes_workflows, covered)
+    answer = _without_the_step(answer) if asked.no_step else answer
+    return _with_constraints(answer, said) if said else answer
+
+
+def _constraints_said(read: TaskRead, text: str, no_step: bool) -> list[SaidConstraint]:
+    """The constraints the request states, which a card keeps (ADR 0083, decision 6): every rule
+    never to send something somewhere, and a request to ask before the write when the request
+    writes and asks for no approval besides. A request to ask beside words that skip the yes
+    keeps today's answer, which asks about it."""
+    found = constraints_in(text, clauses_of(text))
+    writes = _writes(read, text)
+    return [c for c in found if c.kind == "never" or (writes and not no_step)]
+
+
+def _with_constraints[A: PlannerAnswer](answer: A, said: list[SaidConstraint]) -> A:
+    """Each card in the answer with the constraints the request states. A constraint never to
+    send to Teams beside an Ask an Approver step, whose notice goes to Teams, says so: the
+    Planner drops neither."""
+    match answer:
+        case SetupCardAnswer() | PartAnswer():
+            kept = [_constraint(c, answer.ask_before_writes) for c in said]
+            also = answer.also if isinstance(answer, SetupCardAnswer) else None
+            update: dict[str, object] = {"constraints": kept}
+            if also is not None:
+                update["also"] = _with_constraints(also, said)
+            return answer.model_copy(update=update)
+        case CantAnswer(alternative=SetupCardAnswer() as card):
+            return answer.model_copy(update={"alternative": _with_constraints(card, said)})
+        case _:
+            return answer
+
+
+def _constraint(said: SaidConstraint, asks: bool) -> Constraint:
+    note = TEAMS_NOTICE if said.kind == "never" and said.place == "Teams" and asks else None
+    return Constraint(text=plain(said.said, TEXT_LIMIT), note=note)
 
 
 def _decided(
@@ -1973,6 +2025,14 @@ def answer_task(
     explained = explained_first(request)
     if explained is not None:
         return explained
+    composed = composed_request(request) if task_state_on() else None
+    if composed is not None:
+        # The whole request code composed is answered as if typed whole, every check again.
+        whole = request.model_copy(update={"task": composed.request, "previous": None})
+        result = answer_task(whole, chat_for, free_reply, verify_with, read_timeout, sleep)
+        if isinstance(result, Answered):
+            return result.model_copy(update={"request": composed.request})
+        return result
     read = ask_model(
         chat_for,
         ANSWER_SYSTEM,

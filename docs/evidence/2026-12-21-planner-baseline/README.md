@@ -16,20 +16,22 @@ Step 1 of `docs/handover/planner-development-plan.md` asks for a baseline before
 | API | 9 | 7 |
 | Portal | 7 | 11 |
 
+**With the task state on.** The first slice of ADR 0083 is behind `PLANNER_TASK_STATE`, which is off by default. The runtime scenarios now run with it on: 32 hold and 7 are expected failures (C06, C07 and C17). In the API, C10's card check holds, and a new check shows the drafter gets the whole composed request. With the setting off, every answer is as at the baseline.
+
 ## Each scenario today
 
 | ID | Holds today | Fails today |
 |---|---|---|
-| C01 | No draft and no write for a question, in both modes. | Rules mode crosses the question as a ticket search it can't run. |
-| C02 | | "Manual only" is not read as by hand. "Ask before creating it" and "Never post to Teams" are crossed as can'ts. "Call it Weekly review." is read alone, and platform-api would start a new draft from those three words. |
-| C03 | | Rules mode reads each correction alone. AI-led joins keep both schedules, cross the time zone, and lose the project after a can't. |
+| C01 | No draft and no write for a question, in both modes. With the task state on, rules mode answers what it can do and crosses nothing. | With the task state off, rules mode crosses the question as a ticket search it can't run. |
+| C02 | With the task state on, in both modes: the card runs only by hand, in KAN, with the Ask an Approver step, and keeps "Ask before creating it" and "Never post to Teams" as constraints, never crossed. The Teams one notes that the step's notice goes to Teams. "Call it Weekly review." renames the card and keeps the rest, and nothing is drafted from those three words. | With the task state off, as at the baseline: "Manual only" is not read as by hand, the two constraints are crossed as can'ts, and "Call it Weekly review." is read alone. |
+| C03 | With the task state on, in both modes: code composes each correction into the whole request, so the card runs on Fridays at 9 am Singapore time, then on Mondays at 9 am Singapore time, and keeps the open bugs in KAN. Nothing is crossed. | With the task state off, as at the baseline: rules mode reads each correction alone, and AI-led joins keep both schedules, cross the time zone and lose the project after a can't. |
 | C04 | | With a draft open for a change, "Who would approve this?" is sent as a change and makes a new revision. |
 | C05 | "Make it 10 am instead" changes only the hour, and no workflow is guessed. | A drafted workflow is never a target for a chat edit, so this holds only for saved workflows. |
 | C06 | No draft is picked by its place in a list. AI-led lists both and asks. | Rules mode takes "the other one" as a name. "The second one" binds to nothing, because the choices offered never reach the runtime. |
 | C07 | Nothing runs or writes. | No answer gives a read-only preview. Both parts are crossed. |
 | C08 | The word rule answers before any model call, and "yes" afterwards changes nothing in either mode. | |
 | C09 | The fax part is crossed and the rest is kept apart. Nothing reads as done. | The drafted workflow, read again, no longer names the part left out. |
-| C10 | Try again sends the same words in the same chat. | After an offline answer, the retry carries no earlier turn, so the task and its answers are lost. |
+| C10 | Try again sends the same words in the same chat. A card that answers the retried follow-up offers to draft the whole request the runtime composed, never the follow-up alone. | After an offline answer, the Portal's retry carries no earlier turn, so the task and its answers are lost. |
 | C11 | Within 2 minutes, a retry finds the draft it made. | After 2 minutes it makes a second draft. A lost answer says "That didn't send" even when a draft was made. The Planner request carries no operation id. |
 | C12 | A late Planner answer or failure for chat A stays in chat A. | A late change, a late refusal or a new revision card for chat A lands in chat B. |
 | C13 | A stale edit overwrites nothing, and the typed change stays in the box. | The 409 doesn't name the newest revision, the chat doesn't show it, and Send again repeats the stale revision. |
@@ -51,10 +53,10 @@ The plan asks that the approval page and the decision endpoint agree on the exac
 
 These are outside the scenarios' wording, and each needs its own fix:
 
-- "Never post to Teams" is read as a request to post in Teams. It is crossed as "I can't post in Teams channels yet", marked for the drafter, and the whole request goes to the workflow drafter, which could add a Teams post.
-- "Ask before creating it" is crossed as "I can't do this yet", while the same card says it asks before it writes.
-- "Could this make a Jira ticket when I ask?" gets "I can't search by this yet" in rules mode, even with a reading of what it can do.
-- The AI-led Planner can't join a follow-up to a card with a crossed part, because that answer is a can't, and a can't is not joinable.
+- "Never post to Teams" is read as a request to post in Teams. It is crossed as "I can't post in Teams channels yet", marked for the drafter, and the whole request goes to the workflow drafter, which could add a Teams post. Fixed with the task state on.
+- "Ask before creating it" is crossed as "I can't do this yet", while the same card says it asks before it writes. Fixed with the task state on.
+- "Could this make a Jira ticket when I ask?" gets "I can't search by this yet" in rules mode, even with a reading of what it can do. Fixed with the task state on.
+- The AI-led Planner can't join a follow-up to a card with a crossed part, because that answer is a can't, and a can't is not joinable. With the task state on, a follow-up to a can't that held a task is composed.
 - After a 409 on a chat change, the line under the box says "A newer revision is below." when nothing is below.
 - Three change routes answer 409, but their OpenAPI entries list no 409, so the Portal has no type for that body.
 - The `/planner/answer` route's description says nothing is saved, though for an Operator it starts and saves a drafted workflow.

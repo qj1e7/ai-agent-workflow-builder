@@ -147,6 +147,14 @@ _Avoid_: Reply, response, intent (in the app)
 The Planner when `PLANNER_MODE` is `ai_led`: the model leads each conversation through seven tools that code checks, on top of the rules. The word rule still refuses first, the rules' refusal wins, the rules build every card, and a part of the request no tool reaches is crossed with Ask this on its own. The rules Planner stays the default until the team lead reads the eval runs (ADR 0049).
 _Avoid_: Agent mode, autopilot
 
+**Composed request**:
+The whole request code builds when a follow-up after a set-up card, a can't or the Planner's own question changes one detail of the task before, as "Call it Weekly review." or "No, Mondays. Keep everything else.". Code keeps the task before as it was and replaces only what the follow-up names: the day, time or time zone it runs at, running only by hand, the title, the Jira project, or a stated constraint. The Planner reads it as if typed whole, with every check, and the Workflow drafter starts from it. A model never writes it, and earlier messages are never joined. Only with `PLANNER_TASK_STATE` on, while ADR 0083 is proposed.
+_Avoid_: Joined request (ADR 0049's join of two turns, which it replaces when the setting is on), merged prompt
+
+**Stated constraint**:
+A rule the person gives for the task, as "Never post to Teams" or "Ask before creating it". The set-up card keeps it, never crosses it, and every composed request carries it. When something on the card needs what it rules out, as the Teams notice an Ask an Approver step sends, the card says so and drops neither (ADR 0083, decision 6). Only with `PLANNER_TASK_STATE` on.
+_Avoid_: Restriction, negative, rules (the rules are the Planner's own)
+
 **Edit card**:
 The Planner's reply when someone asks to change a workflow they already have: only what changes, before and after. Saving it publishes a new version, with Undo (ADR 0043).
 _Avoid_: New draft (for a change to an existing workflow)

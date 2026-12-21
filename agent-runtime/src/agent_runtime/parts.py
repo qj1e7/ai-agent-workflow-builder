@@ -18,6 +18,7 @@ from agent_runtime.abilities import (
     drafter_does,
     orders_only_what_it_can,
     other_systems,
+    unread_field_in,
     why_not,
 )
 from agent_runtime.contract import (
@@ -71,6 +72,7 @@ from agent_runtime.reading import (
     without_runs_by_itself,
 )
 from agent_runtime.removals import another, points_back, removal_of
+from agent_runtime.task_state import task_state_on
 from agent_runtime.watch_words import surely_watches_them
 
 NOT_FOLLOWED: Final = "I didn’t follow this part."
@@ -120,6 +122,19 @@ HOW_TO_START: Final = re.compile(
 """A question about how to start using the app, as "how do I start", "list the steps to use this
 app" or "help". "what is this" counts only about the app, or on its own, with nothing after it but
 marks, so "what is this error?" or "what is this app error?" is left to the other lanes."""
+CAN_IT: Final = re.compile(
+    r"^(?:so\s+)?(?:can|could|would|will|does|is)\s+(?:this|it|the\s+(?:app|platform|planner|"
+    r"tool|workflow))\s+(?:be\s+able\s+to\s+|able\s+to\s+)?(?P<rest>\w.*)$",
+    re.IGNORECASE,
+)
+"""A question whether the app can do something, as "Could this make a Jira ticket when I ask?".
+The app, not the person, is who would do it, so it orders nothing."""
+WHEN_THEY_ASK: Final = re.compile(
+    r"\s+(?:only\s+)?(?:when(?:ever)?|if)\s+(?:I|we)\s+(?:ask|ask\s+for\s+it|run\s+it|want|"
+    r"want\s+it|need\s+it|say\s+so)$",
+    re.IGNORECASE,
+)
+"""Words that only say it runs when the person asks, as "when I ask", which ask for no change."""
 SET_UP_BY_THEM: Final = re.compile(r"\b(?:i|we)\s+(?:have\s+|had\s+)?set\s+up\b", re.IGNORECASE)
 """A workflow already set up, as "what I set up"."""
 
@@ -299,10 +314,32 @@ def _whole_message(
 
 def _about_the_app(clause: str) -> bool:
     """Whether the clause asks what the Planner can do or how to start using the app, and orders
-    nothing, so "help me close the done tickets" is no question about the app."""
+    nothing, so "help me close the done tickets" is no question about the app. With the task
+    state on, a question whether the app can do one thing its abilities do is one too
+    (`can_it_do`)."""
     asks = ABOUT_THE_PLANNER.search(clause) or HOW_TO_START.search(clause)
     how = re.sub(A_WORKFLOW, " ", clause, flags=re.IGNORECASE)
-    return bool(asks) and not _orders(clause) and not _writes(how)
+    if bool(asks) and not _orders(clause) and not _writes(how):
+        return True
+    return task_state_on() and can_it_do(clause)
+
+
+def can_it_do(clause: str) -> bool:
+    """Whether the clause asks if the app can do what one of its abilities does, as "Could this
+    make a Jira ticket when I ask?": it opens with "can", "could" or the like and the app, and
+    what it asks about orders only what an ability gives, with no other system, no change beyond
+    the abilities and no field it can't see. "you" is left out, so "Could you make a ticket in
+    KAN" stays a request."""
+    found = CAN_IT.match(clause.strip())
+    if found is None:
+        return False
+    rest = WHEN_THEY_ASK.sub("", found.group("rest"))
+    return (
+        orders_only_what_it_can([rest])
+        and not other_systems(rest)
+        and not changes_beyond_the_abilities(rest)
+        and unread_field_in(rest) is None
+    )
 
 
 def _writes(clause: str) -> bool:

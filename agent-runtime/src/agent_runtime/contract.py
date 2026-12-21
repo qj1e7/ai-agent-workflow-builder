@@ -1106,7 +1106,11 @@ class PlannerFacts(WireModel):
 class PreviousTurn(WireModel):
     """The turn before the one being answered, sent by the Portal with the next typed request."""
 
-    request: str = Field(max_length=2000, description="What the person typed, or the chip's words.")
+    request: str = Field(
+        max_length=2000,
+        description="What the person typed, or the chip's words, or the whole request code "
+        "composed for that turn (Answered.request).",
+    )
     software: str | None = Field(
         default=None,
         max_length=SOFTWARE_LIMIT,
@@ -1168,8 +1172,10 @@ class AnswerRequest(WireModel):
     )
     previous: PreviousTurn | None = Field(
         default=None,
-        description="The turn before this one. Context for the question lane only: the Planner "
-        "never builds request text from it.",
+        description="The turn before this one. Context for the question lane. With "
+        "PLANNER_TASK_STATE on, code also composes a follow-up that answers or changes the task "
+        "before into one whole request, from previous.request and the field phrases the "
+        "follow-up's own words give (ADR 0083). It never joins raw messages.",
     )
     facts: PlannerFacts | None = Field(
         default=None,
@@ -1229,6 +1235,26 @@ class CantRow(WireModel):
     )
 
 
+class Constraint(WireModel):
+    """A constraint the person stated for the task, kept on the card and never crossed (ADR 0083,
+    decision 6), as "Never post to Teams" or "Ask before creating it"."""
+
+    text: str = Field(max_length=200, description="The constraint in the person's own words.")
+    note: str | None = Field(
+        default=None,
+        max_length=300,
+        description="What on the card needs what the constraint rules out, as the Teams notice an "
+        "Ask an Approver step sends, said so the person decides. None when nothing does.",
+    )
+
+
+CONSTRAINTS_FIELD_DESCRIPTION: Final = (
+    "The constraints the person stated for the task, in their own words, each kept on the card and "
+    "carried into every later request composed from it (ADR 0083, decision 6). Only with "
+    "PLANNER_TASK_STATE on. Left out when empty."
+)
+
+
 class SetupCardAnswer(WireModel):
     kind: Literal["setup_card"] = "setup_card"
     name: str = Field(
@@ -1257,6 +1283,12 @@ class SetupCardAnswer(WireModel):
         description="False when the words ask for no approval on each run, so the set-up card "
         "starts with its Approval step removed and its risk note shown (ADR 0061, section 6).",
     )
+    constraints: list[Constraint] = Field(
+        default_factory=list[Constraint],
+        max_length=8,
+        description=CONSTRAINTS_FIELD_DESCRIPTION,
+        exclude_if=lambda constraints: not constraints,
+    )
 
 
 class PartAnswer(WireModel):
@@ -1275,6 +1307,12 @@ class PartAnswer(WireModel):
         default=True,
         description="False when the words ask for no approval on each run, so the set-up card "
         "starts with its Approval step removed and its risk note shown (ADR 0061, section 6).",
+    )
+    constraints: list[Constraint] = Field(
+        default_factory=list[Constraint],
+        max_length=8,
+        description=CONSTRAINTS_FIELD_DESCRIPTION,
+        exclude_if=lambda constraints: not constraints,
     )
 
 
@@ -1772,6 +1810,16 @@ class Answered(WireModel):
         "the answer can't lay out the whole task with our blocks (ADR 0057). Left out when "
         "false, so a platform from before it reads the answer as it did.",
         exclude_if=lambda task: not task,
+    )
+    request: str | None = Field(
+        default=None,
+        max_length=2000,
+        description="The composed request this answer was read from, when code built it from the "
+        "task before and this message, a follow-up that answers or changes it (ADR 0083, "
+        "decision 5). The parts mark it, and the platform drafts from it, never from the "
+        "follow-up's words alone. The Portal sends it back as previous.request. Null, and left "
+        "out, when the answer was read from the message alone.",
+        exclude_if=lambda request: request is None,
     )
 
 

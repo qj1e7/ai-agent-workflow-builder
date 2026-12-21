@@ -243,6 +243,9 @@ QUESTION = "What should the ticket be called?"
 FOLLOW_UP = "Call it Weekly review."
 EARLIER = {"request": TASK, "answer": QUESTION, "kind": "reply_clarify"}
 """The turn before the one that went offline, as the Portal sends it back with a retry."""
+COMPOSED = f"{TASK} {FOLLOW_UP}"
+"""The whole request the runtime composes from the task and the follow-up, with the task state
+on (ADR 0083), which it sends back as the answer's request."""
 KAN_CARD = SetupCardAnswer(
     name="Weekly review",
     rows=[
@@ -266,7 +269,8 @@ async def follow_up_retried(chat: Chat) -> dict[str, Any]:
     chat.answers.result = ModelProblem(reason="too_slow", message="The model took too long.")
     offline = await chat.say("carol", FOLLOW_UP, previous=EARLIER)
     assert (offline["answer"], offline["why"]) == ("offline", "too_slow")
-    chat.answers.result = a_task(KAN_CARD, RequestPart(text=FOLLOW_UP, mark="will_do"))
+    card = a_task(KAN_CARD, RequestPart(text=FOLLOW_UP, mark="will_do"))
+    chat.answers.result = card.model_copy(update={"request": COMPOSED})
     return await chat.say("carol", FOLLOW_UP, previous=EARLIER)
 
 
@@ -286,11 +290,6 @@ async def test_c10_a_retry_after_an_offline_answer_reaches_the_planner_with_the_
     assert chat.drafter.asked == [] and await chat.kept() == []
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="C10: a follow-up's card offers Build it with any n8n block on the follow-up's words "
-    "alone",
-)
 async def test_c10_a_card_after_the_retry_never_offers_to_draft_the_follow_up_alone(chat: Chat):
     """The retry keeps the whole intent. A card that answers a follow-up never offers to draft
     from the follow-up's words alone, which would lose KAN, the manual trigger, the approval and
@@ -298,6 +297,18 @@ async def test_c10_a_card_after_the_retry_never_offers_to_draft_the_follow_up_al
     retried = await follow_up_retried(chat)
 
     assert retried["draft_words"] != FOLLOW_UP
+    assert retried["draft_words"] == retried["request"] == COMPOSED
+
+
+async def test_c10_a_follow_up_the_drafter_builds_gets_the_whole_request(chat: Chat):
+    """When the composed request asks for a part only the drafter can build, the drafter starts
+    on the whole request, never on the follow-up's words alone."""
+    chat.answers.result = mail_task().model_copy(update={"request": f"{MAIL_WORDS} {FOLLOW_UP}"})
+
+    reply = await chat.say("carol", FOLLOW_UP, previous=EARLIER)
+
+    assert reply["answer"] == "draft_started" and reply["drafted_id"] is not None
+    assert [words for words, _, _ in chat.drafter.asked] == [f"{MAIL_WORDS} {FOLLOW_UP}"]
 
 
 # C11: the response is lost after the draft is made, then Retry is clicked twice.

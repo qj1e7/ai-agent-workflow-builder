@@ -13,8 +13,8 @@ import re
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
-from functools import lru_cache
-from typing import Final, Literal
+from functools import lru_cache, wraps
+from typing import Concatenate, Final, Literal, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -39,6 +39,25 @@ from agent_runtime.planner import (
     said_in,
     visible_words,
 )
+from agent_runtime.task_state import BY_HAND_ROW, MANUAL, TEAM_ZONE, task_state_on, title_in
+
+
+def _per_task_state[**P, R](read: Callable[P, R]) -> Callable[P, R]:
+    """Kept per request like `lru_cache`, and per whether the task state is on (ADR 0083), since
+    the schedule's own words differ with it."""
+
+    def keyed(_on: bool, *args: P.args, **kwargs: P.kwargs) -> R:
+        return read(*args, **kwargs)
+
+    # lru_cache's wrapper keeps no parameter types, so the cast gives them back.
+    cached = cast(Callable[Concatenate[bool, P], R], lru_cache(maxsize=64)(keyed))
+
+    @wraps(read)
+    def kept(*args: P.args, **kwargs: P.kwargs) -> R:
+        return cached(task_state_on(), *args, **kwargs)
+
+    return kept
+
 
 type StatusRead = Literal["open", "done"]
 type DayHow = Literal["within", "before", "since_last_run"]
@@ -1233,40 +1252,64 @@ def _schedule_tokens(text: str) -> list[tuple[str, int, int, bool]]:
     number, or any word of a range of times, a bound on one or a schedule it can't hold, as
     "till" in "16:00 till 17:00", "around" in "around 4pm" or "second" in "every second
     Tuesday"."""
-    return list(_scheduled(text))
+    return list(_scheduled(text, task_state_on()))
 
 
 @lru_cache(maxsize=64)
-def _scheduled(text: str) -> tuple[tuple[str, int, int, bool], ...]:
-    """Kept per request, since each of its readers asks."""
+def _scheduled(text: str, task_state: bool = False) -> tuple[tuple[str, int, int, bool], ...]:
+    """Kept per request, since each of its readers asks. With the task state on, the team's own
+    time zone beside a run time, as "Singapore time", is the schedule's too, and a title the
+    request gives, as "Weekly" in "Call it Weekly review", never is (ADR 0083)."""
     tokens = _request_tokens(text)
-    ranges = [r.whole for r in time_ranges(text)] + [
-        m.span()
-        for pattern in (
-            DAY_RANGE,
-            BOUND_TIME,
-            SCHEDULE_PHRASE,
-            RELATIVE_TIME,
-            APPROXIMATE,
-            VAGUE_TIME,
-            LEFT_OUT,
-        )
-        for m in pattern.finditer(text)
-    ]
+    zones = _team_zones(text) if task_state else []
+    title = title_in(text, clauses_of(text)) if task_state else None
+    named = (0, 0) if title is None else title.span
+    ranges = (
+        [r.whole for r in time_ranges(text)]
+        + zones
+        + [
+            m.span()
+            for pattern in (
+                DAY_RANGE,
+                BOUND_TIME,
+                SCHEDULE_PHRASE,
+                RELATIVE_TIME,
+                APPROXIMATE,
+                VAGUE_TIME,
+                LEFT_OUT,
+            )
+            for m in pattern.finditer(text)
+        ]
+    )
     return tuple(
         (
             raw,
             start,
             end,
-            any(a <= start and end <= b for a, b in ranges)
-            or (
-                _schedule_token(raw)
-                and not (raw.isdigit() and COUNTED.match(text, end))
-                and not (n > 0 and tokens[n - 1][0].isdigit() and _low(raw) in UNITS)
+            not named[0] <= start < named[1]
+            and (
+                any(a <= start and end <= b for a, b in ranges)
+                or (
+                    _schedule_token(raw)
+                    and not (raw.isdigit() and COUNTED.match(text, end))
+                    and not (n > 0 and tokens[n - 1][0].isdigit() and _low(raw) in UNITS)
+                )
             ),
         )
         for n, (raw, start, end) in enumerate(tokens)
     )
+
+
+def _team_zones(text: str) -> list[tuple[int, int]]:
+    """Where the words name the team's own time zone right after a run time, as "9 am Singapore
+    time". Every schedule runs in it, so it asks for nothing more. A zone anywhere else, or any
+    other zone, is no schedule word."""
+    clocks = [m.end() for m in CLOCK.finditer(text)]
+    return [
+        m.span()
+        for m in TEAM_ZONE.finditer(text)
+        if any(not text[end : m.start()].strip(" ,(") for end in clocks)
+    ]
 
 
 def _a_schedule_word(token: str) -> bool:
@@ -1521,7 +1564,7 @@ class Phrase:
 CHANGE_VERBS: Final = words("change set move push shift switch reschedule bring make run")
 
 
-@lru_cache(maxsize=64)
+@_per_task_state
 def _runs(text: str) -> tuple[Phrase, ...]:
     """Every run of schedule words within a clause. Kept per request, since its readers ask
     more than once."""
@@ -1772,6 +1815,13 @@ def _kept(schedule: str | None) -> list[str]:
     return [t for t in (visible_words(schedule) or "").split() if _schedule_token(t.strip(",."))]
 
 
+def schedule_phrases(text: str) -> list[tuple[int, int]]:
+    """Where the words say when the task runs, each phrase of the schedule's own words, as
+    "Every day at 8am" in "Every day at 8am, list the open bugs". A day in a filter or a label
+    is none."""
+    return [(p.start, p.end) for p in _own(text)]
+
+
 def schedule_stretch(schedule: str | None, text: str) -> tuple[int, int] | None:
     """Where the request says when it runs, with every schedule word beside it, or None."""
     run = _schedule_run(text, _schedule_span(text, " ".join(_kept(schedule)).strip(" ,")))
@@ -1964,7 +2014,7 @@ def _tied(text: str, tokens: list[Token], first: int, last: int) -> bool:
     )
 
 
-@lru_cache(maxsize=64)
+@_per_task_state
 def _own(text: str) -> tuple[Phrase, ...]:
     """The runs of schedule words that are the schedule's own: a phrase with "every", "daily" or
     a day in the plural, a clause that speaks only of when it runs, as "Run it at 9am", and a
@@ -2056,7 +2106,7 @@ def _unplaced(text: str) -> tuple[tuple[int, int], ...]:
     return tuple(span for span, left in _days_named(text) if not left)
 
 
-@lru_cache(maxsize=64)
+@_per_task_state
 def _days_named(text: str, everywhere: bool = False) -> tuple[tuple[tuple[int, int], bool], ...]:
     """Each day the schedule's own words name without saying to run on it, with whether the
     words leave it out. The schedule's own words are a clause that holds the schedule's own
@@ -2267,7 +2317,7 @@ def _a_label(text: str, tokens: list[Token], clause_of: list[int], day: _Day) ->
     )
 
 
-@lru_cache(maxsize=64)
+@_per_task_state
 def _days_in(text: str) -> tuple[tuple[_Day, bool], ...]:
     """Every day the words name, as `DAY_NAMED` reads one, with whether a filter or a ticket's
     date holds its run of schedule words, as "created on Monday" or "the due date to Friday". A
@@ -2389,7 +2439,7 @@ def _tied_whole(text: str, tokens: list[Token], clause_of: list[int], day: _Day)
     return low(n) in FILTERED and joined(n, n + 1)
 
 
-@lru_cache(maxsize=64)
+@_per_task_state
 def _days_held(text: str) -> tuple[tuple[tuple[int, int], bool], ...]:
     """Where every day the words name stands, with whether a filter, a ticket's date or a label
     holds it, as "tickets created on Monday", "the due date to Friday" or "Monday's tickets". A
@@ -2489,7 +2539,7 @@ def _talk_beside(
     return talk, "edge", None
 
 
-@lru_cache(maxsize=64)
+@_per_task_state
 def when_said(words: str) -> WhenSaid:
     """The run time the words give, read from what a schedule holds, as the card's schedule row
     is. Only the schedule's own words count: a phrase with "every", "daily" or a day in the
@@ -2670,6 +2720,8 @@ def _unheld_words(phrase: str, context: str | None = None) -> list[str]:
     )
     for pattern in patterns:
         phrase = pattern.sub(" ", phrase)
+    if task_state_on():
+        phrase = TEAM_ZONE.sub(" ", phrase)
     return unheld + [
         t
         for t, _, _ in _request_tokens(phrase)
@@ -2778,15 +2830,25 @@ def _by_hand(schedule: str | None, text: str) -> Rendered | None:
     if names_one or schedule_stretch(schedule, text) is not None or how_often(text) is not None:
         return None
     clauses = clauses_of(text)
-    for found in BY_HAND.finditer(text):
+    more = list(MANUAL.finditer(text)) if task_state_on() else []
+    for found in sorted([*BY_HAND.finditer(text), *more], key=lambda m: m.start()):
         a, b = next(((a, b) for a, b in clauses if a <= found.start() < b), found.span())
         if NOT_BY_HAND.search(text[a:b]):
             continue
         said = found.group(0)
-        row = UnderstoodRow(
-            kind="schedule",
-            text=plain(said[:1].upper() + said[1:], TEXT_LIMIT),
-            state="understood",
+        row = (
+            UnderstoodRow(
+                kind="schedule",
+                text=BY_HAND_ROW,
+                state="understood",
+                note=READ_FROM.format(plain(said, SAID_LIMIT)),
+            )
+            if BY_HAND.fullmatch(said) is None
+            else UnderstoodRow(
+                kind="schedule",
+                text=plain(said[:1].upper() + said[1:], TEXT_LIMIT),
+                state="understood",
+            )
         )
         who = WHO_RUNS_IT.search(text, a, found.start())
         start = found.start() if who is None else who.start()

@@ -115,6 +115,7 @@ from agent_runtime.summary import (
     TemplateSummarizer,
     model_factory,
 )
+from agent_runtime.task_state import task_state
 from agent_runtime.tools import tool_list, value_problem
 from agent_runtime.troubleshooting import find_cause
 from agent_runtime.turn_time import TurnClock
@@ -237,6 +238,16 @@ def _planner_mode(env: Mapping[str, str]) -> PlannerMode:
     raise SettingsError(f"PLANNER_MODE must be one of {', '.join(PLANNER_MODES)}")
 
 
+TASK_STATE_SETTINGS: Final = ("off", "on")
+
+
+def _task_state(env: Mapping[str, str]) -> bool:
+    named = env.get("PLANNER_TASK_STATE", "").strip().casefold() or "off"
+    if named not in TASK_STATE_SETTINGS:
+        raise SettingsError(f"PLANNER_TASK_STATE must be one of {', '.join(TASK_STATE_SETTINGS)}")
+    return named == "on"
+
+
 PLANNER_READ_TIMEOUT_RANGE: Final = (1.0, 25.0)
 """The shortest and longest the Planner's reading of a task may wait. Every call of a turn waits at
 most for what is left of the turn's 32 seconds (`turn_time`), so a long reading leaves less time
@@ -337,6 +348,10 @@ class Settings:
     planner_mode: PlannerMode = "rules"
     """PLANNER_MODE: rules, today's Planner and the default, or ai_led, where the model leads
     through checked tools on top of the rules (ADR 0049)."""
+    task_state: bool = False
+    """PLANNER_TASK_STATE: off, the default, or on, where a follow-up that answers or changes the
+    task before is composed by code into the whole request, and the constraints a person states
+    are kept on the card (ADR 0083, decisions 3, 5 and 6, a first slice). Off answers as before."""
     planner_read_timeout: float = ANSWER_TIMEOUT_SECONDS
     """PLANNER_READ_TIMEOUT_SECONDS: how long the Planner's reading of the task waits for the
     model. 8 seconds fits a cloud model; a model the team hosts itself can take longer on the same
@@ -377,6 +392,7 @@ class Settings:
             verifier_model=env.get("PLANNER_VERIFIER_MODEL", "").strip() or None,
             langfuse=_langfuse(env),
             planner_mode=_planner_mode(env),
+            task_state=_task_state(env),
             planner_read_timeout=_planner_read_timeout(env),
             drafter_model=env.get("DRAFTER_MODEL", "").strip() or DEFAULT_DRAFTER_MODEL,
             n8n_catalogue=Path(env.get("N8N_CATALOGUE", "").strip() or IN_THE_IMAGE),
@@ -737,7 +753,12 @@ def create_app(
             return NO_MODEL
         verifier = verifier_for(body.model) or chat
         clock = TurnClock()
-        with not_ready_here(body.not_ready_here), traces.turn(body) as turn, noting() as failed:
+        with (
+            not_ready_here(body.not_ready_here),
+            task_state(config.task_state),
+            traces.turn(body) as turn,
+            noting() as failed,
+        ):
             traced, verify = clock.bound(turn.models(chat)), clock.bound(turn.models(verifier))
             if config.planner_mode == "ai_led":
                 done = led(body, traced, verify_with=verify)
