@@ -1,4 +1,4 @@
-import { MutationObserver, QueryClient } from '@tanstack/react-query'
+import { QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import newerRevision from '../../../contracts/fixtures/builder/drafted.newer-revision.json'
 import readyDraft from '../../../contracts/fixtures/builder/drafted.ready.json'
@@ -10,6 +10,7 @@ import waiting from '../../../contracts/fixtures/builder/planner-deploy.waiting.
 import { ApiError, type ApiClient } from './client'
 import { deployPlannerOptions, draftedKey, keepDraftedOptions, keyForChange, newestRevisionOf, plannerDeployKey, plannerMoving, readAgainOnceLive } from './draftedQueries'
 import { keys } from './queries'
+import { ALICE, AS_CAROL, pressedThenSwitched } from './testing'
 import type { DraftedWorkflowView, PlannerDeployView } from './types'
 
 const view = (fixture: unknown) => fixture as PlannerDeployView
@@ -102,24 +103,6 @@ describe('the newest revision a refusal names', () => {
 
 describe('an answer that lands after a switch of account or Act as (C15)', () => {
   const DRAFT = readyDraft as DraftedWorkflowView
-  const ALICE = 'dev:alice'
-  const AS_CAROL = 'dev:alice>carol'
-
-  /**
-   * A press made as Alice whose answer is held back until the page has re-rendered as Carol. React hands a waiting mutation the newest
-   * render's options, as `setOptions` does here, so `onSuccess` is the one built for Carol.
-   */
-  async function pressedThenSwitched<T>(queryClient: QueryClient, options: (scope: string) => object, data: T) {
-    let answer: (value: T) => void = () => undefined
-    const held = new Promise<T>((resolve) => (answer = resolve))
-    const mutationFn = () => held
-    const observer = new MutationObserver<T, Error, void, string>(queryClient, { ...options(ALICE), mutationFn })
-    const pending = observer.mutate()
-    await new Promise((settle) => setTimeout(settle, 0))
-    observer.setOptions({ ...options(AS_CAROL), mutationFn })
-    answer(data)
-    await pending
-  }
 
   it('keeps a drafted workflow’s change for the person who asked, never in the cache of the one they now act as', async () => {
     const queryClient = new QueryClient()

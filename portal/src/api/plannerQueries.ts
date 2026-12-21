@@ -1,8 +1,8 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
-import { ApiError, unwrap } from './client'
-import { useApiClient, useCacheScope } from './context'
-import type { CheckPartIn, DraftIn, PlanOut, PlannerAnswerIn } from './types'
-import { useRereadWorkflow } from './workflowQueries'
+import { ApiError, unwrap, type ApiClient } from './client'
+import { pressedAs, useApiClient, useCacheScope } from './context'
+import type { CheckPartIn, DraftIn, PlanOut, PlannerAnswerIn, PlannerReply } from './types'
+import { rereadWorkflow } from './workflowQueries'
 
 export const CAPABILITIES_STALE_MS = 60_000
 
@@ -27,16 +27,22 @@ export interface PlannerTurn {
 }
 
 /** A mutation, not a query: an answer is not cached, and asking again with the same words is a new question. */
+export function plannerAnswerOptions(client: ApiClient, queryClient: QueryClient, user: string) {
+  return {
+    mutationFn: async ({ body, key }: PlannerTurn) => unwrap(await client.POST('/api/v1/planner/answer', { params: { header: { 'Idempotency-Key': key } }, body })),
+    ...pressedAs(user),
+    // A pause or a resume answer is the one answer that changed a workflow, so its views are read again, for whoever asked (`pressedAs`).
+    onSuccess: (reply: PlannerReply, _turn?: unknown, pressed: string = user) => {
+      if ((reply.answer === 'pause' || reply.answer === 'resume') && reply.use_case_id !== null) rereadWorkflow(queryClient, pressed, reply.use_case_id)
+    },
+  }
+}
+
 export function usePlannerAnswer() {
   const client = useApiClient()
-  const reread = useRereadWorkflow()
-  return useMutation({
-    mutationFn: async ({ body, key }: PlannerTurn) => unwrap(await client.POST('/api/v1/planner/answer', { params: { header: { 'Idempotency-Key': key } }, body })),
-    // A pause or a resume answer is the one answer that changed a workflow, so its views are read again.
-    onSuccess: (reply) => {
-      if ((reply.answer === 'pause' || reply.answer === 'resume') && reply.use_case_id !== null) reread(reply.use_case_id)
-    },
-  })
+  const queryClient = useQueryClient()
+  const user = useCacheScope()
+  return useMutation(plannerAnswerOptions(client, queryClient, user))
 }
 
 /** The Planner’s check of one part the person changed, so a change can’t bring in something the platform can’t do. */

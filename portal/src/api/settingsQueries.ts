@@ -1,10 +1,10 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { unwrap, type ApiClient } from './client'
-import { useApiClient, useCacheScope } from './context'
+import { pressedAs, useApiClient, useCacheScope } from './context'
 import { useCapabilities } from './plannerQueries'
-import type { AddPersonIn, ApprovalChoiceIn, ConfirmationDecisionIn, ChangeableDefault, RemindAfter } from './types'
+import type { AddPersonIn, ApprovalChoiceIn, ConfirmationDecisionIn, ChangeableDefault, RemindAfter, TeamDefaultsOut } from './types'
 
-const settingsKeys = {
+export const settingsKeys = {
   people: (user: string) => ['people', user] as const,
   confirmations: (user: string) => ['confirmations', user] as const,
   myN8n: (user: string) => ['my-n8n', user] as const,
@@ -313,13 +313,21 @@ export async function sendTeamDefault(client: ApiClient, key: ChangeableDefault,
   return unwrap(await client.PUT('/api/v1/settings/team-defaults/{key}', { params: { path: { key } }, body: { value } }))
 }
 
-/** A new default is what the Planner fills in on the next draft, so the answer is the list now. */
+/**
+ * A new default is what the Planner fills in on the next draft, so the answer is the list now. It is kept for whoever pressed
+ * (`pressedAs`), so an answer that lands after a switch of account or Act as never reaches the new identity's cache.
+ */
+export function setTeamDefaultOptions(client: ApiClient, queryClient: QueryClient, user: string) {
+  return {
+    mutationFn: ({ key, value }: { key: ChangeableDefault; value: string | null }) => sendTeamDefault(client, key, value),
+    ...pressedAs(user),
+    onSuccess: (view: TeamDefaultsOut, _variables?: unknown, pressed: string = user) => queryClient.setQueryData(settingsKeys.teamDefaults(pressed), view),
+  }
+}
+
 export function useSetTeamDefault() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  return useMutation({
-    mutationFn: ({ key, value }: { key: ChangeableDefault; value: string | null }) => sendTeamDefault(client, key, value),
-    onSuccess: (view) => queryClient.setQueryData(settingsKeys.teamDefaults(user), view),
-  })
+  return useMutation(setTeamDefaultOptions(client, queryClient, user))
 }
