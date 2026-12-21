@@ -187,10 +187,12 @@ function controlsOf(html: string): Control[] {
   return controls
 }
 
-/** The run a control acts on: a link that opens it, or Retry inside its stopped item. */
+/** The run or request a control acts on: a link that opens it, or Retry inside its stopped item. */
 function actionOf(control: Control): string | null {
   const opens = /^\/runs\/([^/?#]+)$/.exec(control.href ?? '')?.[1]
   if (opens) return `open ${opens}`
+  const request = /^\/approvals\/([^/?#]+)$/.exec(control.href ?? '')?.[1]
+  if (request) return `request ${request}`
   const stopped = /^stopped:(.+)$/.exec(control.item ?? '')?.[1]
   return stopped && control.href === null ? `retry ${stopped}` : null
 }
@@ -214,7 +216,9 @@ function see(situation: Situation): Seen {
   return { situation, runs, home, controls, listed, actions: controls.map(actionOf).filter((action): action is string => action !== null) }
 }
 
-const reaches = (seen: Seen, run: string) => seen.actions.includes(`open ${run}`) || seen.actions.includes(`retry ${run}`)
+const opensRequest = (seen: Seen, approvalId: string) => seen.actions.includes(`request ${approvalId}`)
+const reaches = (seen: Seen, run: string) =>
+  seen.actions.includes(`open ${run}`) || seen.actions.includes(`retry ${run}`) || seen.home.approvals.some((item) => item.run_id === run && opensRequest(seen, item.approval_id))
 
 function describeSituation({ situation, home }: Seen): string {
   const shape = `${situation.me.id}, ${situation.workflows} workflows, API returned ${home.approvals.length} of ${home.approvals_total} approvals, ${home.stopped.length} of ${home.stopped_total} stopped, ${home.confirmations.length} confirmations, ${home.replied.length} replies, ${home.connections.length} connections, ${home.addresses.length} addresses`
@@ -229,7 +233,7 @@ function unreachable(seen: Seen): string[] {
     return newer.length ? `, older than ${newer.join(' and ')} on the same workflow` : ''
   }
   return [
-    ...home.approvals.filter((item) => !reaches(seen, item.run_id)).map((item) => `approval ${item.approval_id} (run ${item.run_id}, ${item.use_case_id}${newerOnSameWorkflow(item.run_id, item.use_case_id)}): no button acts on its run`),
+    ...home.approvals.filter((item) => !opensRequest(seen, item.approval_id)).map((item) => `approval ${item.approval_id} (run ${item.run_id}, ${item.use_case_id}${newerOnSameWorkflow(item.run_id, item.use_case_id)}): no button opens this request`),
     ...home.stopped.filter((item) => !reaches(seen, item.run_id)).map((item) => `stopped run ${item.run_id} (${item.use_case_id}): no button acts on it`),
     ...home.confirmations.filter((item) => !controls.some((control) => control.item === `confirmation:${item.confirmation_id}`)).map((item) => `confirmation ${item.confirmation_id}: no button`),
     ...home.connections.filter((item) => !controls.some((control) => control.item === `connection:${item.id}` && control.href === '/settings?tab=systems')).map((item) => `connection ${item.id}: no link to the Systems tab`),
@@ -362,7 +366,7 @@ describe(`Needs you on Home and the list on Workflows, in ${SITUATIONS.length} s
     expect(shapes.severalRequestsOnOneWorkflow).toBeGreaterThanOrEqual(30)
   })
 
-  it('reaches every item the platform returns by a button that acts on that exact run', () => {
+  it('reaches every item the platform returns by a button that acts on that exact run or request', () => {
     expect(failing(unreachable)).toEqual(NONE)
   })
 

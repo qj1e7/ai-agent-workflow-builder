@@ -341,8 +341,10 @@ describe('what each item lets you do', () => {
   const [approval, address, approver] = needsOf(BOB).shown as [Need, Need, Need]
   const [stopped] = needsOf(ALICE).shown as [Need]
 
-  it('opens the run at the decision, and never decides on Home', () => {
-    expect(actionsOf(approval)).toEqual([{ kind: 'open', label: 'Review and decide', to: '/runs/run_01JB8', item: { kind: 'approval', id: 'run_01JB8' } }])
+  it('opens the request it names at the decision, and never decides on Home', () => {
+    expect(actionsOf(approval)).toEqual([{ kind: 'open', label: 'Review and decide', to: '/approvals/apr_01JB8', item: { kind: 'approval', id: 'apr_01JB8' } }])
+    expect(panelItemOf(approval)).toEqual({ kind: 'approval', id: 'apr_01JB8' })
+    expect(openPathOf(approval)).toBe('/approvals/apr_01JB8')
   })
 
   it('sends a confirmation to its Settings tab', () => {
@@ -561,10 +563,10 @@ describe('the pinned line', () => {
     expect(pinnedOf(DAY_ONE)).toBeNull()
   })
 
-  it('opens the item’s own page: the run for a stop or a request, Settings for a key, its own page for software', () => {
+  it('opens the item’s own page: the run for a stop, the request for a request, Settings for a key, its own page for software', () => {
     const open = (home: HomeOut, key: string) => openPathOf(needsOf(home).shown.find((need) => need.key === key) as Need)
     expect(open(ALICE, 'stopped:run_01JB9')).toBe('/runs/run_01JB9')
-    expect(open(BOB, 'approval:apr_01JB8')).toBe('/runs/run_01JB8')
+    expect(open(BOB, 'approval:apr_01JB8')).toBe('/approvals/apr_01JB8')
     expect(open(ALICE, 'connection:jira')).toBe('/settings?tab=systems')
     expect(open(ALICE, `address:${(ALICE.addresses[0] as AddressItem).software_id}`)).toBe(`/software/${(ALICE.addresses[0] as AddressItem).software_id}`)
   })

@@ -414,6 +414,23 @@ async def test_a_party_or_someone_who_is_not_an_approver_can_t_decide(
     assert decided == DecisionRefused(refusal)
 
 
+async def test_an_approver_who_loses_the_role_after_opening_the_request_can_t_decide_it(
+    lab: Lab, db: Database
+):
+    """Planner plan step 1: the decision is judged on the roles at the moment it is sent, not on
+    those the page read when it opened."""
+    request = await lab.approvals.send(ASK, PRESS)
+    assert [s.request.id for s in await lab.approvals.waiting_for(BOB)] == [request.id]
+    async with db.transaction("orchestration") as uow:
+        await uow.conn.execute(
+            "UPDATE orchestration.people SET is_approver = false WHERE id = %s", (BOB.user_id,)
+        )
+
+    decided = await lab.approvals.decide(request.id, BOB, Verdict.APPROVE, DIGEST, None)
+
+    assert decided == DecisionRefused(Refusal.NOT_AN_APPROVER)
+
+
 async def test_a_yes_on_another_digest_is_refused(lab: Lab):
     request = await lab.approvals.send(ASK, PRESS)
 

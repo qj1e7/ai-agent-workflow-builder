@@ -1,7 +1,7 @@
 import { useState } from 'react'
 import { ApiError } from '../../api/client'
 import { useSession } from '../../api/context'
-import { awaitsFirstAnswer, useRun } from '../../api/queries'
+import { awaitsFirstAnswer, useApproval, useRun } from '../../api/queries'
 import { useNow } from '../../api/ticking'
 import type { RunView } from '../../api/types'
 import { Button } from '../../ui/Button'
@@ -20,7 +20,7 @@ import { RunDecision } from './RunDecision'
 import { RunLine } from './RunLine'
 import { RunPill } from './RunPill'
 import { isFinished, type RunModel } from './runModel'
-import { statusWords } from './RunPage'
+import { NewerRequest, statusWords } from './RunPage'
 import { useRunStory, type RunStory } from './useRunStory'
 import { nextRunOf } from '../workflows/workflow'
 import { declinedNext, declinedNowWords, feedTroubleOf, logRowsOf, messageRowsOf, RUN_PROBLEM, stageWords } from './words'
@@ -71,29 +71,39 @@ export function RunPanel({ id }: { id: string }) {
   return <PanelFor id={id} />
 }
 
-/** A request opened from the chat: the same panel as its run, with the request in every state, for Bob and Alice alike, and its record once decided. */
+/**
+ * A request opened from the chat: the same panel as its run, with the request in every state, for Bob and Alice alike, and its
+ * record once decided. It shows the request it was opened for and no other, so a later request on the same run is only pointed to
+ * (review F01).
+ */
 export function ApprovalPanel({ id }: { id: string }) {
-  return <PanelFor id={id} />
+  const approval = useApproval(id)
+  if (approval.isError) {
+    const gone = approval.error instanceof ApiError && approval.error.status === 404
+    return gone ? <p className="muted">That request isn’t here any more.</p> : <Problem onRetry={() => void approval.refetch()} />
+  }
+  if (!approval.data) return LOADING_APPROVAL
+  return <PanelFor id={approval.data.run_id} pinnedApprovalId={id} />
 }
 
-function PanelFor({ id }: { id: string }) {
+function PanelFor({ id, pinnedApprovalId = null }: { id: string; pinnedApprovalId?: string | null }) {
   const run = useRun(id)
   if (run.isError) {
     const gone = run.error instanceof ApiError && run.error.status === 404
     return gone ? <p className="muted">That run isn’t here any more.</p> : <Problem onRetry={() => void run.refetch()} />
   }
   if (!run.data) return <Loading />
-  return <LiveRunPanel run={run.data} />
+  return <LiveRunPanel run={run.data} pinnedApprovalId={pinnedApprovalId} />
 }
 
-function LiveRunPanel({ run }: { run: RunView }) {
+function LiveRunPanel({ run, pinnedApprovalId }: { run: RunView; pinnedApprovalId: string | null }) {
   const { live, restart, tryAgain } = useLiveRun(run.run_id)
   const failed = live.head.phase.state === 'failed'
   const latest = useRun(run.run_id, { poll: failed ? POLL_FAILED_MS : false }).data ?? run
   useReconnectWhenBehind(failed && live.loaded && latest.last_seq > live.head.seq, restart)
   const ready = live.loaded || live.connection.is === 'live' || live.connection.is === 'settled'
   if (!ready) return <FeedNotReady connection={live.connection} onRetry={tryAgain} />
-  return <RunSummary run={latest} live={live} />
+  return <RunSummary run={latest} live={live} pinnedApprovalId={pinnedApprovalId} />
 }
 
 const LOADING_APPROVAL = (
@@ -120,8 +130,8 @@ function useDeciding(run: RunView, story: RunStory) {
 /** While the agents work, and where a run stopped, the history is open, so the line shows the work or the break. */
 const LIVE = new Set<RunModel['phase']['state']>(['pending', 'working', 'proposed', 'acting', 'failed'])
 
-function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
-  const story = useRunStory(run, live)
+function RunSummary({ run, live, pinnedApprovalId }: { run: RunView; live: LiveRun; pinnedApprovalId: string | null }) {
+  const story = useRunStory(run, live, pinnedApprovalId)
   const { me, nameOf, approval, stations, arrivedLive, useCase } = story
   const shown = story.model
   const { decision, questions, next, party } = useDeciding(run, story)
@@ -149,9 +159,10 @@ function RunSummary({ run, live }: { run: RunView; live: LiveRun }) {
       <StopAnswers failure={failure} {...story.stopped} safeId={safeId} />
       <FixSection {...fixAsk} stopped={failure.message} fix={shown.fix} />
     </>
-  ) : story.approvalId !== null && holdsARequest(shown.phase.state) ? (
+  ) : story.approvalId !== null && (holdsARequest(shown.phase.state) || story.newerApprovalId !== null) ? (
     approval ? (
       <>
+        {story.newerApprovalId !== null ? <NewerRequest approvalId={story.newerApprovalId} /> : null}
         <RunDecision
           approval={approval}
           found={found}
