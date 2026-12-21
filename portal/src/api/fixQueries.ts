@@ -1,6 +1,6 @@
 import { skipToken, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap } from './client'
-import { useApiClient, useCacheScope } from './context'
+import { pressedAs, useApiClient, useCacheScope } from './context'
 import type { FixView } from './types'
 
 export const FIX_POLL_MS = 3000
@@ -26,11 +26,12 @@ export function useFix(fixId: string | null) {
   })
 }
 
+/** What a press on a fix answered is the fix now, kept for whoever pressed (`pressedAs`), so a switch of account or Act as never sees it. */
 function useKeepFix() {
   const queryClient = useQueryClient()
   const user = useCacheScope()
   return {
-    keep: (view: FixView) => queryClient.setQueryData(fixKey(user, view.fix_id), view),
+    keep: { ...pressedAs(user), onSuccess: (view: FixView, _variables: unknown, pressed: string) => queryClient.setQueryData(fixKey(pressed, view.fix_id), view) },
     reread: () => Promise.all(['fix', 'run', 'home', 'troubleshooting'].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   }
 }
@@ -39,13 +40,13 @@ function useKeepFix() {
 export function useStartFix(runId: string) {
   const client = useApiClient()
   const queryClient = useQueryClient()
-  const user = useCacheScope()
   const { keep, reread } = useKeepFix()
   return useMutation({
     mutationFn: async () => unwrap(await client.POST('/api/v1/runs/{run_id}/fixes', { params: { path: { run_id: runId } } })),
-    onSuccess: (view) => {
-      keep(view)
-      queryClient.setQueryData(startedKey(user, runId), view)
+    onMutate: keep.onMutate,
+    onSuccess: (view, variables, pressed) => {
+      keep.onSuccess(view, variables, pressed)
+      queryClient.setQueryData(startedKey(pressed, runId), view)
     },
     onSettled: reread,
   })
@@ -57,7 +58,7 @@ export function useDeployFix(fixId: string) {
   const { keep, reread } = useKeepFix()
   return useMutation({
     mutationFn: async () => unwrap(await client.POST('/api/v1/fixes/{fix_id}/deploy', { params: { path: { fix_id: fixId } } })),
-    onSuccess: keep,
+    ...keep,
     onSettled: reread,
   })
 }
@@ -74,7 +75,7 @@ export function useDiscardFix(fixId: string) {
   const { keep, reread } = useKeepFix()
   return useMutation({
     mutationFn: async () => unwrap(await client.POST('/api/v1/fixes/{fix_id}/discard', { params: { path: { fix_id: fixId } } })),
-    onSuccess: keep,
+    ...keep,
     onSettled: reread,
   })
 }
@@ -85,7 +86,7 @@ export function useAnswerFix(fixId: string) {
   const { keep, reread } = useKeepFix()
   return useMutation({
     mutationFn: async (body: FixAnswer) => unwrap(await client.POST('/api/v1/fixes/{fix_id}/answers', { params: { path: { fix_id: fixId } }, body })),
-    onSuccess: keep,
+    ...keep,
     onSettled: reread,
   })
 }

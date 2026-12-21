@@ -34,7 +34,7 @@ Step 1 of `docs/handover/planner-development-plan.md` asks for a baseline before
 | C12 | A late Planner answer or failure for chat A stays in chat A. | A late change, a late refusal or a new revision card for chat A lands in chat B. |
 | C13 | A stale edit overwrites nothing, and the typed change stays in the box. | The 409 doesn't name the newest revision, the chat doesn't show it, and Send again repeats the stale revision. |
 | C14 | See below. | Fixed in #646. |
-| C15 | A draft made while acting as Carol stays Carol's. A late answer lands only with the person who asked. A trace can't be flagged by another person. | |
+| C15 | A draft made while acting as Carol stays Carol's. A late answer lands only with the person who asked. A trace can't be flagged by another person. Fixed since: a draft's answer that lands after the switch is kept for the identity that pressed. | |
 | C16 | A timeout says so each time, keeps the words and starts nothing. | Every timeout points to the Software watchlist and offers its starter, whatever the task was. |
 | C17 | "Why did it stop?" shows the stopped run, and nothing runs. Fixed since: "Help me fix that." right after it stays with that run, whose card shows the failed step and the next step to press, and platform-api never drafts from those words. | |
 | C18 | A card Teams took and one it refused read differently. Fixed since: a post that timed out, and may have gone, reads as not confirmed, apart from a refusal, and the box names who reads a request before it is saved. | |
@@ -58,7 +58,7 @@ These are outside the scenarios' wording, and each needs its own fix:
 - After a 409 on a chat change, the line under the box says "A newer revision is below." when nothing is below.
 - Three change routes answer 409, but their OpenAPI entries list no 409, so the Portal has no type for that body.
 - The `/planner/answer` route's description says nothing is saved, though for an Operator it starts and saves a drafted workflow.
-- From reading the code only: a change still waiting when the person switches Act as may write person A's draft into person B's cache.
+- From reading the code only: a change still waiting when the person switches Act as may write person A's draft into person B's cache. Fixed since, and now proved by a test: the answer to a press on a draft, a change, a fix or a deploy is kept for the identity that pressed.
 
 ## Tests that hold today's behavior in place
 

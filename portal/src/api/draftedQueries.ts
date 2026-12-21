@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ApiError, unwrap, type ApiClient } from './client'
-import { useApiClient, useCacheScope } from './context'
+import { pressedAs, useApiClient, useCacheScope } from './context'
 import { newIdempotencyKey } from './idempotency'
 import type { AfterYesView, DraftAnswerIn, DraftedItemView, DraftedWorkflowView, DeployAgainView, DeployApprovalView, DeployDecisionIn, NewerRevisionOut, PlannerDeployView } from './types'
 
@@ -60,11 +60,21 @@ function useRereadDrafted() {
   return () => Promise.all(['drafted', 'deploy-approval', ...READ_ONCE_LIVE].map((key) => queryClient.invalidateQueries({ queryKey: [key] })))
 }
 
-/** What a change or a deploy answered is the drafted workflow now, so its cards show it before the next read. */
+/**
+ * What a change or a deploy answered is the drafted workflow now, so its cards show it before the next read. It is kept under the
+ * identity the press was made as (`pressedAs`), so an answer that lands after a switch of account or Act as never reaches the new one.
+ */
+export function keepDraftedOptions(queryClient: QueryClient, user: string) {
+  return {
+    ...pressedAs(user),
+    onSuccess: (view: DraftedWorkflowView, _variables: unknown, pressed: string = user) => queryClient.setQueryData(draftedKey(pressed, view.drafted_id), view),
+  }
+}
+
 function useKeepDrafted() {
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  return (view: DraftedWorkflowView) => queryClient.setQueryData(draftedKey(user, view.drafted_id), view)
+  return keepDraftedOptions(queryClient, user)
 }
 
 export interface StartDrafting {
@@ -115,7 +125,7 @@ export function useChangeDrafted() {
       const { draftedId, words, revision, key } = (last.current = keyForChange(last.current, change))
       return unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/changes', { params: { path: { drafted_id: draftedId }, header: { 'Idempotency-Key': key } }, body: { words, revision } }))
     },
-    onSuccess: keep,
+    ...keep,
     onSettled: reread,
   })
 }
@@ -157,7 +167,7 @@ export function useDeployDrafted(draftedId: string) {
   return useMutation({
     mutationFn: async ({ revision, digest = null }: DeployPress) =>
       unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/deploy', { params: { path: { drafted_id: draftedId } }, body: { revision, digest } })),
-    onSuccess: keep,
+    ...keep,
     onSettled: reread,
   })
 }
@@ -169,7 +179,7 @@ export function useAnswerDrafted(draftedId: string) {
   const keep = useKeepDrafted()
   return useMutation({
     mutationFn: async (body: DraftAnswerIn) => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/answers', { params: { path: { drafted_id: draftedId } }, body })),
-    onSuccess: keep,
+    ...keep,
     onSettled: reread,
   })
 }
@@ -181,7 +191,7 @@ export function useEditInN8n(draftedId: string) {
   const keep = useKeepDrafted()
   return useMutation({
     mutationFn: async (revision: number) => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/n8n', { params: { path: { drafted_id: draftedId } }, body: { revision } })),
-    onSuccess: keep,
+    ...keep,
     onSettled: reread,
   })
 }
@@ -193,7 +203,7 @@ export function useDoneInN8n(draftedId: string) {
   const keep = useKeepDrafted()
   return useMutation({
     mutationFn: async () => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/n8n/done', { params: { path: { drafted_id: draftedId } } })),
-    onSuccess: keep,
+    ...keep,
     onSettled: () => void reread(),
   })
 }
@@ -205,7 +215,7 @@ export function useStopInN8n(draftedId: string) {
   const keep = useKeepDrafted()
   return useMutation({
     mutationFn: async () => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/n8n/stop', { params: { path: { drafted_id: draftedId } } })),
-    onSuccess: keep,
+    ...keep,
     onSettled: reread,
   })
 }
@@ -217,7 +227,7 @@ export function useDiscardDrafted(draftedId: string) {
   const keep = useKeepDrafted()
   return useMutation({
     mutationFn: async () => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/discard', { params: { path: { drafted_id: draftedId } } })),
-    onSuccess: keep,
+    ...keep,
     onSettled: reread,
   })
 }
@@ -229,7 +239,7 @@ export function useSimulateAgain(draftedId: string) {
   const keep = useKeepDrafted()
   return useMutation({
     mutationFn: async (revision: number) => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/simulation', { params: { path: { drafted_id: draftedId } }, body: { revision } })),
-    onSuccess: keep,
+    ...keep,
     onSettled: reread,
   })
 }
@@ -241,7 +251,7 @@ export function useRefine(draftedId: string) {
   const keep = useKeepDrafted()
   return useMutation({
     mutationFn: async (revision: number) => unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/refinements', { params: { path: { drafted_id: draftedId } }, body: { revision } })),
-    onSuccess: keep,
+    ...keep,
     onSettled: reread,
   })
 }
@@ -329,7 +339,8 @@ const REREAD_AFTER_DEPLOY = ['planner-deploy', 'deploy-approval', ...READ_ONCE_L
 export function deployPlannerOptions(client: ApiClient, queryClient: QueryClient, user: string, useCaseId: string) {
   return {
     mutationFn: async (digest: string | null) => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/deploy', { params: { path: { use_case_id: useCaseId } }, body: { digest } })),
-    onSuccess: (view: PlannerDeployView) => queryClient.setQueryData(plannerDeployKey(user, useCaseId), view),
+    ...pressedAs(user),
+    onSuccess: (view: PlannerDeployView, _digest?: unknown, pressed: string = user) => queryClient.setQueryData(plannerDeployKey(pressed, useCaseId), view),
     onSettled: () => Promise.all(REREAD_AFTER_DEPLOY.map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   }
 }
@@ -377,7 +388,8 @@ export function useDeployAgainPress(useCaseId: string) {
   const user = useCacheScope()
   return useMutation({
     mutationFn: async () => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/deploy-again', { params: { path: { use_case_id: useCaseId } } })),
-    onSuccess: (view: DeployAgainView) => queryClient.setQueryData(deployAgainKey(user, useCaseId), view),
+    ...pressedAs(user),
+    onSuccess: (view: DeployAgainView, _variables: unknown, pressed: string) => queryClient.setQueryData(deployAgainKey(pressed, useCaseId), view),
     onSettled: () => Promise.all(['deploy-again', 'deploy-approval', ...READ_ONCE_LIVE].map((key) => queryClient.invalidateQueries({ queryKey: [key] }))),
   })
 }
