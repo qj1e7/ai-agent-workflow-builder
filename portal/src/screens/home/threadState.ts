@@ -40,7 +40,7 @@ export type ThreadAction =
   /** `chat` names the chat the request went in. An answer for a chat they left, with New chat, is dropped, never shown under another request. */
   | { readonly type: 'answered'; readonly reply: PlannerReply; readonly typed: string; readonly chat?: string }
   /** `restore` goes back in the box and `problem` under it, only while the request's chat is still the one shown. */
-  | { readonly type: 'failed'; readonly chat?: string; readonly restore?: string | null; readonly problem?: string }
+  | { readonly type: 'failed'; readonly chat?: string; readonly restore?: string | null; readonly problem?: string; readonly lost?: KeyedTurn }
   /**
    * A version someone published in n8n, found while the chat is open. It comes with no message from the person before it. Like every
    * action that adds a message, it names the chat, which a chat with no id yet takes, so a card in the thread always knows its chat.
@@ -147,6 +147,22 @@ export function askOf(text: string, thread: Thread): PlannerAnswerIn {
   return previous === null ? { text } : { text, previous }
 }
 
+/** A turn sent to the Planner, with the Idempotency-Key it went with. */
+export interface KeyedTurn {
+  readonly chat: string
+  readonly text: string
+  readonly key: string
+}
+
+/**
+ * The key a turn goes with. Sending the same words in the same chat again, after the answer to them was lost, reuses that turn's
+ * key, so the platform finds the draft the turn made, however late, and never makes a second (C11). Any other turn gets a new key.
+ */
+export function keyForTurn(lost: KeyedTurn | null, chat: string, text: string, fresh: () => string = newIdempotencyKey): KeyedTurn {
+  if (lost !== null && lost.chat === chat && lost.text.trim() === text.trim()) return lost
+  return { chat, text, key: fresh() }
+}
+
 /** The chat a message to the Planner goes in: the thread's own, or a new one for its first message. */
 export const chatOf = (thread: Thread, fresh: () => string = newIdempotencyKey): string => thread.chat ?? fresh()
 
@@ -175,9 +191,14 @@ export function softwareNamed(reply: PlannerReply): string | null {
   }
 }
 
+/**
+ * The turn before: the newest answer the Planner read. An offline answer read nothing, so it is passed over, and Try again, a
+ * changed request, or a second failure in a row all still follow the task and the question it answered (C10). New chat starts an
+ * empty thread, so a chat never follows another.
+ */
 export function previousOf(thread: Thread): PreviousTurn | null {
-  const last = thread.messages.findLast((m) => m.kind === 'reply')
-  if (last === undefined || last.kind !== 'reply' || last.reply.answer === 'offline') return null
+  const last = thread.messages.findLast((m) => m.kind === 'reply' && m.reply.answer !== 'offline')
+  if (last === undefined || last.kind !== 'reply') return null
   const { reply, typed } = last
   return {
     request: typed,

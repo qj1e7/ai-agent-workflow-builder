@@ -20,12 +20,18 @@ export function useCapabilities({ enabled = true }: { enabled?: boolean } = {}) 
   })
 }
 
+/** A turn for the Planner, with its Idempotency-Key, which binds a drafted workflow the turn starts to it. */
+export interface PlannerTurn {
+  readonly body: PlannerAnswerIn
+  readonly key: string
+}
+
 /** A mutation, not a query: an answer is not cached, and asking again with the same words is a new question. */
 export function usePlannerAnswer() {
   const client = useApiClient()
   const reread = useRereadWorkflow()
   return useMutation({
-    mutationFn: async (body: PlannerAnswerIn) => unwrap(await client.POST('/api/v1/planner/answer', { body })),
+    mutationFn: async ({ body, key }: PlannerTurn) => unwrap(await client.POST('/api/v1/planner/answer', { params: { header: { 'Idempotency-Key': key } }, body })),
     // A pause or a resume answer is the one answer that changed a workflow, so its views are read again.
     onSuccess: (reply) => {
       if ((reply.answer === 'pause' || reply.answer === 'resume') && reply.use_case_id !== null) reread(reply.use_case_id)

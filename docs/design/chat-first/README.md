@@ -1172,3 +1172,11 @@ When the Planner took too long to read a task, or couldn't read it, its fallback
 The sketch has no fallback answer, so its words are here.
 
 New words: "The Planner took too long to read your task. Nothing was saved, started or sent. Try again sends the same words.", "The Planner couldn’t read your task just now. Nothing was saved, started or sent. Try again sends the same words.", "The Planner took too long again. Nothing was saved, started or sent. You can change your words first, or try them again." and "The Planner couldn’t read your task again. Nothing was saved, started or sent. You can change your words first, or try them again."
+
+## Try again keeps the conversation, and a lost answer is told apart, 21 Dec 2026 (C10, C11)
+
+Try again after a slow or failed read used to send the person's last words alone, with nothing before them. The Planner then read "Friday at 9 am" without the task it answered. An offline answer reads nothing, so the chat now passes over it: Try again, a changed request, or a second failure in a row all still carry the task and the question the person was answering. New chat still starts with nothing before it.
+
+When no answer comes back at all, the platform may still have done what was asked, such as starting a draft. "That didn’t send. Try again." was not true then. Every turn now carries a key, and sending the same words again in the same chat reuses it, so the platform finds the draft that turn started rather than making a second. A refusal from the platform keeps the old words, because nothing happened.
+
+New words: "No answer came back, so this may have gone through. Send it again to check. It won’t make a second draft."

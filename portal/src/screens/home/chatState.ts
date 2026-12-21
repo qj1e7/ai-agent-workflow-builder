@@ -1,6 +1,6 @@
 import type { PanelItem } from '../../ui/sidePanel'
 import { panelKey } from '../../ui/sidePanel'
-import { EMPTY, sameChat, showsRevision, threadReducer, type Thread, type ThreadAction } from './threadState'
+import { EMPTY, sameChat, showsRevision, threadReducer, type KeyedTurn, type Thread, type ThreadAction } from './threadState'
 
 /** What Home keeps for one person between visits: the conversation, the words in the box and the line under it, and a message waiting to be read. */
 export interface Desk {
@@ -11,6 +11,8 @@ export interface Desk {
   readonly panel: PanelState | null
   /** The drafted workflow the next message changes, once they pressed Ask for a change. The next message goes to it, never to the Planner. */
   readonly changing: Changing | null
+  /** Their last turn to the Planner whose answer never came back, so sending the same words again reuses its key (C11). */
+  readonly lost?: KeyedTurn | null
 }
 
 export interface Changing {
@@ -115,9 +117,12 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
       return { ...desk, thread: threadReducer(desk.thread, action), text: action.keepsBox === true ? desk.text : '', problem: null }
     case 'failed':
       if (!sameChat(desk.thread, action.chat)) return desk
-      return { ...desk, thread: threadReducer(desk.thread, action), text: action.restore ?? desk.text, problem: action.problem ?? desk.problem }
+      return { ...desk, thread: threadReducer(desk.thread, action), text: action.restore ?? desk.text, problem: action.problem ?? desk.problem, lost: action.lost ?? null }
+    case 'answered':
+      if (!sameChat(desk.thread, action.chat)) return desk
+      return { ...desk, thread: threadReducer(desk.thread, action), lost: null }
     case 'new_chat':
-      return { ...desk, thread: threadReducer(desk.thread, action), text: '', problem: null, panel: null, changing: null }
+      return { ...desk, thread: threadReducer(desk.thread, action), text: '', problem: null, panel: null, changing: null, lost: null }
     default:
       return { ...desk, thread: threadReducer(desk.thread, action) }
   }

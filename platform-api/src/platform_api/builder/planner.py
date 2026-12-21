@@ -1176,7 +1176,11 @@ class PlannerFront:
         self._registry = registry
         self._connections = connections
 
-    async def answer(self, body: AnswerIn, viewer: Principal) -> PlannerReply | NoSuchWorkflow:
+    async def answer(
+        self, body: AnswerIn, viewer: Principal, key: str | None = None
+    ) -> PlannerReply | NoSuchWorkflow:
+        """`key` is the turn's Idempotency-Key. A drafted workflow the turn starts is bound to it,
+        so a retry of the turn after a lost answer finds that one, however late it comes (C11)."""
         if body.previous is not None and body.previous.trace_id is not None:
             flag = typed_again(
                 body.previous.trace_id, datetime.now(UTC), self._trace_ids, viewer.user_id
@@ -1189,7 +1193,7 @@ class PlannerFront:
             and not YES_WORDS.search(body.text)
             and self._drafted is not None
         ):
-            return await self._draft(body.text, viewer, self._drafted)
+            return await self._draft(body.text, viewer, self._drafted, key=key)
         if body.text is not None and N8N_WORD.search(body.text) and not YES_WORDS.search(body.text):
             return self._n8n(viewer)
         operator = Role.OPERATOR in viewer.roles
@@ -1207,7 +1211,7 @@ class PlannerFront:
         if operator:
             if self._drafted is not None and body.text is not None and to_the_drafter(reply, task):
                 left_out = left_out_of(drafted)
-                started = await self._draft(body.text, viewer, self._drafted, left_out)
+                started = await self._draft(body.text, viewer, self._drafted, left_out, key)
                 return started.model_copy(update={"trace_id": reply.trace_id, "parts": drafted})
             return self._offer_draft(reply, body.text)
         return questions_only(reply, body.text).model_copy(update={"trace_id": reply.trace_id})
@@ -1218,6 +1222,7 @@ class PlannerFront:
         viewer: Principal,
         drafted: DraftedWorkflows,
         left_out: Sequence[str] = (),
+        key: str | None = None,
     ) -> PlannerReply:
         """Answered by the platform, never a model: only an Operator may draft, and the drafter
         starts on the words unchanged (ADR 0051, flow step 1). A request that names approval goes
@@ -1226,7 +1231,7 @@ class PlannerFront:
         if Role.OPERATOR not in viewer.roles:
             return OperatorsReply(parts=[_cross(text, "operators")])
         match await drafted.start(
-            viewer, text, same_words_within=SAME_WORDS_WITHIN, left_out=left_out
+            viewer, text, key, same_words_within=SAME_WORDS_WITHIN, left_out=left_out
         ):
             case DraftRefused(words=words):
                 return DraftStartedReply(drafted_id=None, refused=words)

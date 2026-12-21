@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CantRowView, PlannerReply, WatchlistReply } from '../../api/types'
 import { EMPTY_FORM } from './card'
-import { askOf, chatOf, EMPTY, failedAgain, isThinking, previousOf, sayInRegion, threadReducer, type Thread as ThreadState } from './threadState'
+import { askOf, chatOf, EMPTY, failedAgain, isThinking, keyForTurn, previousOf, sayInRegion, threadReducer, type Thread as ThreadState } from './threadState'
 
 const REPLY: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: false, parts: [] }
 
@@ -40,6 +40,20 @@ describe('the thread', () => {
     const said = ask({ trace_id: null, answer: 'question', text: 'LangGraph is at 1.2.14.', looked_at: ['watchlist'], about_software: [], parts: [] }, 'What is the newest version of LangGraph?')
     expect(previousOf(said)).toEqual({ request: 'What is the newest version of LangGraph?', software: null, answer: 'LangGraph is at 1.2.14.', kind: 'question', trace_id: null })
     expect(previousOf(ask({ trace_id: null, answer: 'offline', why: 'trouble', message: 'x', starters: [], parts: [] }, 'x'))).toBeNull()
+  })
+
+  it('passes over offline answers, so a retry, a changed request or a second failure still follows the task (C10)', () => {
+    const offline: PlannerReply = { trace_id: null, answer: 'offline', why: 'too_slow', message: 'x', starters: [], parts: [] }
+    const asked: PlannerReply = { trace_id: 't1', answer: 'reply', form: 'clarify', text: 'Which day should it run?', choices: [], offer: null, looked_at: [], about: [], software: null, parts: [] }
+    const turn = (thread: ThreadState, typed: string, reply: PlannerReply) => threadReducer(threadReducer(thread, { type: 'sent', text: typed, chat: 'c1' }), { type: 'answered', reply, typed, chat: 'c1' })
+    const task = turn(EMPTY, 'Schedule my Jira report for KAN', asked)
+    const before = previousOf(task)
+    expect(before).toMatchObject({ request: 'Schedule my Jira report for KAN', answer: 'Which day should it run?', kind: 'reply_clarify' })
+    const once = turn(task, 'Friday at 9 am', offline)
+    expect(previousOf(once)).toEqual(before)
+    expect(askOf('Friday at 9 am', once)).toEqual({ text: 'Friday at 9 am', previous: before })
+    expect(previousOf(turn(once, 'Friday at 9 am', offline)), 'a second failure in a row').toEqual(before)
+    expect(previousOf(threadReducer(once, { type: 'new_chat', chat: 'c2' })), 'New chat starts clean').toBeNull()
   })
 
   it('hands over the one software any answer named, so “keep track of it” after it means that software', () => {
@@ -196,5 +210,22 @@ describe('a card asked for from a chat', () => {
     expect(threadReducer(EMPTY, { type: 'resumed', start: { form: EMPTY_FORM, plan: null, draftId: 'drf-1', similar: null }, chat: 'c1' }).chat).toBe('c1')
     expect(threadReducer(EMPTY, { type: 'asked_behind', text: 'Which software is behind?', chat: 'c1' }).chat).toBe('c1')
     expect(threadReducer(EMPTY, { type: 'change_sent', chat: 'c1' })).toEqual({ ...EMPTY, chat: 'c1' })
+  })
+})
+
+describe('the key a turn goes with (C11)', () => {
+  const counter = () => {
+    let n = 0
+    return () => `k${String((n += 1))}`
+  }
+
+  it('reuses a lost turn’s key only for the same words in the same chat', () => {
+    const fresh = counter()
+    const lost = keyForTurn(null, 'c1', 'Sum up closed bugs', fresh)
+    expect(lost).toEqual({ chat: 'c1', text: 'Sum up closed bugs', key: 'k1' })
+    expect(keyForTurn(lost, 'c1', ' Sum up closed bugs ', fresh)).toBe(lost)
+    expect(keyForTurn(lost, 'c1', 'Sum up open bugs', fresh).key, 'other words').toBe('k2')
+    expect(keyForTurn(lost, 'c2', 'Sum up closed bugs', fresh).key, 'another chat').toBe('k3')
+    expect(keyForTurn(null, 'c1', 'Sum up closed bugs', fresh).key, 'nothing was lost').toBe('k4')
   })
 })

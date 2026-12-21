@@ -275,3 +275,27 @@ describe('a change of a revision that is no longer the newest (C13)', () => {
     expect(again.problem).toBeNull()
   })
 })
+
+describe('the turn whose answer was lost (C11)', () => {
+  const lost = { chat: 'c1', text: 'Sum up closed bugs', key: 'k1' }
+  const failed = run([
+    ['alice', { type: 'sent', text: lost.text, chat: 'c1' }],
+    ['alice', { type: 'failed', chat: 'c1', restore: lost.text, problem: 'x', lost }],
+  ])
+
+  it('is kept for the person whose send failed, and nobody else', () => {
+    expect(deskOf(failed, 'alice').lost).toEqual(lost)
+    expect(deskOf(failed, 'bob').lost ?? null).toBeNull()
+  })
+
+  it('is forgotten once an answer in that chat arrives, and by New chat', () => {
+    const answered = run([['alice', { type: 'sent', text: lost.text, chat: 'c1' }], ['alice', { type: 'answered', reply: REPLY, typed: lost.text, chat: 'c1' }]], failed)
+    expect(deskOf(answered, 'alice').lost).toBeNull()
+    expect(deskOf(run([['alice', { type: 'new_chat', chat: 'c2' }]], failed), 'alice').lost).toBeNull()
+  })
+
+  it('stays when an answer for another chat arrives late', () => {
+    const late = run([['alice', { type: 'answered', reply: REPLY, typed: 'b', chat: 'c0' }]], failed)
+    expect(deskOf(late, 'alice').lost).toEqual(lost)
+  })
+})

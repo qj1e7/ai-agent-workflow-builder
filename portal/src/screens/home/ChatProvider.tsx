@@ -1,4 +1,5 @@
 import { createContext, useCallback, useContext, useMemo, useReducer, useRef, type ReactNode } from 'react'
+import { ApiError } from '../../api/client'
 import { useCacheScope, useErrorWords } from '../../api/context'
 import { newestRevisionOf, useChangeDrafted, useReadDrafted } from '../../api/draftedQueries'
 import { newIdempotencyKey } from '../../api/idempotency'
@@ -9,11 +10,16 @@ import { revisionWords } from '../drafted/drafted'
 import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Desks, type Note } from './chatState'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import type { CardStart } from './SetupCard'
-import { askOf, chatOf, isThinking, type Thread } from './threadState'
+import { askOf, chatOf, isThinking, keyForTurn, type Thread } from './threadState'
 import { SAVED_DRAFTS } from './SavedDrafts'
 import { overLimit } from './PlannerBox'
 
 export const SEND_FAILED = 'That didn’t send. Try again.'
+/** No answer came back, so the turn may have gone through. Sending it again finds what it made, under the same key (C11). */
+export const OUTCOME_UNKNOWN = 'No answer came back, so this may have gone through. Send it again to check. It won’t make a second draft.'
+
+/** What to say when a turn fails: the platform refused it, so nothing happened, or no answer came back, so it may have. */
+export const sendProblem = (error: unknown): string => (error instanceof ApiError && error.status < 500 ? SEND_FAILED : OUTCOME_UNKNOWN)
 export const DRAFT_SAVED = `Your draft is saved. Find it under ${SAVED_DRAFTS}.`
 export const DRAFT_NOT_SAVED = 'Your draft didn’t save, so this chat is still here. Try New chat again in a moment.'
 const CHANGED_SINCE = 'The draft changed since you opened it, so nothing was changed.'
@@ -129,12 +135,13 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       // Words from a chip or an example leave what they typed in the box, so a failed send never loses it.
       to({ type: 'sent', text: shown, chat, at: Date.now(), keepsBox: restore === null })
       // The reply and a failure both name the chat, so one that comes back after New chat never lands in the next chat.
-      askPlanner({ ...ask, chat }).then(
+      const turn = keyForTurn(desk.lost ?? null, chat, shown)
+      askPlanner({ body: { ...ask, chat }, key: turn.key }).then(
         (reply) => to({ type: 'answered', reply, typed: shown, chat }),
-        () => to({ type: 'failed', chat, restore, problem: SEND_FAILED }),
+        (error: unknown) => to({ type: 'failed', chat, restore, problem: sendProblem(error), lost: turn }),
       )
     },
-    [act, askPlanner, thread, user],
+    [act, askPlanner, desk.lost, thread, user],
   )
 
   const scroll = useMemo(() => ({ get: () => scrolls.current.get(user) ?? 0, set: (top: number) => void scrolls.current.set(user, top) }), [user])

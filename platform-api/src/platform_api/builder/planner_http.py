@@ -1,6 +1,6 @@
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, HTTPException, Request
+from fastapi import APIRouter, Depends, Header, HTTPException, Request
 
 from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
 from platform_api.builder.answer_limit import TOO_MANY, AnswerLimit
@@ -51,8 +51,10 @@ CurrentLimit = Annotated[AnswerLimit, Depends(current_limit)]
     "Operator asks questions only (ADR 0043): they get the question kinds, `decided` for their "
     "own decisions and `decide` for an approve or decline, which goes to the request. Anything "
     "else answers `operators`, and a change beside a question is a part marked `operators`. "
-    "Nothing is saved or written. One person may send typed words 20 times a minute; past that "
-    "it answers 429 in plain words.",
+    "One person may send typed words 20 times a minute; past that it answers 429 in plain words. "
+    "A typed request that starts a drafted workflow is bound to its Idempotency-Key: the same key "
+    "from the same person answers the drafted workflow it started, however late it comes, so a "
+    "retry after a lost answer never makes a second one.",
     responses={
         **SIGNED_IN,
         404: error_response("No such workflow"),
@@ -65,11 +67,14 @@ async def answer(
     front: CurrentFront,
     limit: CurrentLimit,
     request: Request,
+    idempotency_key: Annotated[
+        str | None, Header(alias="Idempotency-Key", min_length=1, max_length=200)
+    ] = None,
 ) -> PlannerReply:
     # Counted against the person really signed in, so acting as others gives no extra model calls.
     if body.text is not None and not limit.allow((principal.real or principal).user_id):
         raise HTTPException(429, TOO_MANY)
-    match await front.answer(body, principal):
+    match await front.answer(body, principal, idempotency_key):
         case NoSuchWorkflow():
             raise HTTPException(404, "No such workflow")
         case reply:

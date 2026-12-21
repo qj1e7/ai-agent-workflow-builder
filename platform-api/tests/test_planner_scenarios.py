@@ -318,11 +318,6 @@ async def test_c11_a_retry_after_a_lost_answer_finds_the_draft_it_made(chat: Cha
     assert await chat.listed("carol") == [first["drafted_id"]]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="C11: the Planner route takes no operation id, and its same-words check lasts only 2 "
-    "minutes",
-)
 async def test_c11_a_retry_after_two_minutes_still_finds_the_one_draft(chat: Chat):
     """A retry bound to the same turn finds the draft that turn made however late it comes, so
     there is exactly one record. The retries carry the turn's Idempotency-Key, as the other POST
@@ -339,6 +334,24 @@ async def test_c11_a_retry_after_two_minutes_still_finds_the_one_draft(chat: Cha
     assert [r["drafted_id"] for r in retries] == [first["drafted_id"]] * 2
     assert len(chat.drafter.asked) == 1
     assert len(await chat.kept()) == 1
+
+
+async def test_c11_a_turn_key_never_finds_another_person_s_draft(chat: Chat):
+    """A key binds a turn to the drafted workflow of the person who sent it. Another Operator
+    sending the same key gets a drafted workflow of their own, and a new key starts a new one
+    once the same-words window has passed."""
+    chat.answers.result = mail_task()
+    carol = await chat.say("carol", MAIL_WORDS, key="turn-1")
+    alice = await chat.say("alice", MAIL_WORDS, key="turn-1")
+    async with chat.db.transaction("builder") as uow:
+        await uow.conn.execute(
+            "UPDATE builder.drafted_workflows SET created_at = created_at - interval '3 minutes'"
+        )
+    later = await chat.say("carol", MAIL_WORDS, key="turn-2")
+
+    assert alice["drafted_id"] not in (None, carol["drafted_id"])
+    assert later["drafted_id"] not in (None, carol["drafted_id"])
+    assert len(chat.drafter.asked) == 3
 
 
 # C13: a draft's revision changes on the server, then an edit is applied to the old one.

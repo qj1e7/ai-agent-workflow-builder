@@ -203,13 +203,11 @@ describe('C10: Try again after an offline reply', () => {
     expect(h.seen.filter(isPlanner).map((seen) => seen.body)).toEqual([expect.objectContaining({ text: TITLE, chat: CHAT_A })])
   })
 
-  // Missing today: previousOf returns null when the newest reply is offline. threadState.test.ts asserts that null.
-  it.fails('C10: the retried answer still carries the task and the question it answers', () => {
+  it('C10: the retried answer still carries the task and the question it answers', () => {
     expect(askOf(TITLE, timedOut)).toMatchObject({ text: TITLE, previous: { request: TASK, answer: CLARIFY.text } })
   })
 
-  // Missing today: the request Try again sends has no previous turn, so the Planner sees "Call it Weekly review." alone.
-  it.fails('C10: the request Try again sends keeps the task and the earlier answer', async () => {
+  it('C10: the request Try again sends keeps the task and the earlier answer', async () => {
     const h = harness({ [ALICE]: { ...EMPTY_DESK, thread: timedOut } }, () => json(ANSWER))
     h.chat(signedIn(ALICE)).sendWords(TITLE)
     await settle()
@@ -220,8 +218,7 @@ describe('C10: Try again after an offline reply', () => {
 })
 
 describe('C11: the reply to a send is lost', () => {
-  // Missing today: any failure says "That didn't send. Try again.", though the platform may have made the draft.
-  it.fails('C11: a lost reply says the outcome is unknown and offers to check again', async () => {
+  it('C11: a lost reply says the outcome is unknown and offers to check again', async () => {
     const h = harness({ [ALICE]: { ...EMPTY_DESK, text: TASK } }, lost)
     h.chat(signedIn(ALICE)).sendText()
     await settle()
@@ -231,8 +228,7 @@ describe('C11: the reply to a send is lost', () => {
     expect(problem ?? '').toMatch(/check/i)
   })
 
-  // Missing today: the Planner request carries no operation id, so each retry is a new request the platform can't match.
-  it.fails('C11: sending again twice after lost replies names one operation, so the platform keeps one record', async () => {
+  it('C11: sending again twice after lost replies names one operation, so the platform keeps one record', async () => {
     const h = harness({ [ALICE]: { ...EMPTY_DESK, text: TASK } }, lost)
     for (let press = 0; press < 3; press += 1) {
       h.chat(signedIn(ALICE)).sendText()
