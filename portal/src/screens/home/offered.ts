@@ -7,7 +7,8 @@ import type { Thread } from './threadState'
  * by the next message. The Planner looks each id up among the person's own workflows, so it trusts none of them.
  */
 export function offeredOf(thread: Thread): string[] {
-  const last = thread.messages.findLast((m) => m.kind === 'reply')
+  // An offline answer read nothing, so a retry after it still carries the list before it, as previousOf does (C10).
+  const last = thread.messages.findLast((m) => m.kind === 'reply' && m.reply.answer !== 'offline')
   if (last?.kind !== 'reply' || last.reply.answer !== 'reply') return []
   return last.reply.offered ?? []
 }

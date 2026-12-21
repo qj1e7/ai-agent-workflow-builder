@@ -8,7 +8,7 @@ const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`../.
 const TASK = 'TEST - please ignore. Schedule my Jira report for KAN'
 const ANSWER = 'Friday at 9 am'
 const ASKED = 'Which day should it run, and at what time?'
-const CLARIFY = { trace_id: null, answer: 'reply', form: 'clarify', text: ASKED, choices: [], offer: null, looked_at: [], about: [], software: null, parts: [] }
+const CLARIFY = { trace_id: null, answer: 'reply', form: 'clarify', text: ASKED, choices: [], offer: null, looked_at: [], about: [], software: null, offered: [], parts: [] }
 const TOO_SLOW = fixture('planner/answer.offline.too_slow')
 const CARD = fixture('planner/answer.setup_card')
 const OUTCOME_UNKNOWN = 'No answer came back, so this may have gone through. Send it again to check. It won’t make a second draft.'

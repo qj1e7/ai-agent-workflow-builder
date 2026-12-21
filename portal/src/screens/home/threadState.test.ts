@@ -54,7 +54,7 @@ describe('the thread', () => {
 
   it('passes over offline answers, so a retry, a changed request or a second failure still follows the task (C10)', () => {
     const offline: PlannerReply = { trace_id: null, answer: 'offline', why: 'too_slow', message: 'x', starters: [], parts: [] }
-    const asked: PlannerReply = { trace_id: 't1', answer: 'reply', form: 'clarify', text: 'Which day should it run?', choices: [], offer: null, looked_at: [], about: [], software: null, parts: [] }
+    const asked: PlannerReply = { trace_id: 't1', answer: 'reply', form: 'clarify', text: 'Which day should it run?', choices: [], offer: null, looked_at: [], about: [], software: null, offered: [], parts: [] }
     const turn = (thread: ThreadState, typed: string, reply: PlannerReply) => threadReducer(threadReducer(thread, { type: 'sent', text: typed, chat: 'c1' }), { type: 'answered', reply, typed, chat: 'c1' })
     const task = turn(EMPTY, 'Schedule my Jira report for KAN', asked)
     const before = previousOf(task)
