@@ -47,6 +47,25 @@ const withAnswers = (over: Partial<TroubleshootingOut['answers']>, retry: Troubl
 })
 
 describe('the answer says one thing', () => {
+  it('keeps uncertainty visible and offers a read-only check before continuing', () => {
+    const advice = withAnswers({ what_affected: 'The ticket may exist.' }, { possible: true, asks_again: false })
+    const failure = failed({ reason: 'WriteUnconfirmed', stage: 'acting', message: 'Check this Jira label.' })
+    const html = renderToStaticMarkup(
+      <QueryClientProvider client={new QueryClient()}>
+        <ApiProvider session={createDevSession(null)} platformFetch={fetch} origin="http://portal.test">
+          <Troubleshooting runId="run_1" failure={failure} advice={advice} loading={false} me={OPERATOR} reports={[]} nameOf={nameOf} />
+        </ApiProvider>
+      </QueryClientProvider>,
+    )
+    expect(text(html.split('<details')[0] ?? '')).toContain('The ticket may exist.')
+    expect(text(html)).toContain('Check Jira')
+    expect(html).not.toContain('>Retry<')
+    expect(html).not.toContain('Continue run')
+    const other = draw(failure, advice, APPROVER)
+    expect(other).toContain('An Operator can check Jira')
+    expect(other).not.toContain('<button')
+  })
+
   it('gives the cause in one sentence, then what to do in one, and no list of questions', () => {
     const html = draw(failed(), ADVICE)
     const lines = [...html.matchAll(/<div class="[^"]*answer[^"]*"[^>]*>([\s\S]*?)<\/div>/g)].flatMap((match) => [...(match[1] ?? '').matchAll(/<p[^>]*>([\s\S]*?)<\/p>/g)].map((line) => text(line[1] ?? '')))

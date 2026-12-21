@@ -160,6 +160,15 @@ class Sealer(Protocol):
 class DispatchFailure(Exception): ...
 
 
+# Stable value stored in outbox.last_error and setup_jobs.error. The event retains the
+# transport detail separately. Only an ambiguous Teams attempt gets this marker.
+UNCONFIRMED_POST = "Teams delivery unconfirmed"
+
+
+class DeliveryUnconfirmed(DispatchFailure):
+    """The flow may have taken the card. Do not send it again on a missing reply."""
+
+
 class DispatchRefused(DispatchFailure):
     """n8n can't take it however often it is tried, so the run stops at once and is not offered
     a retry."""

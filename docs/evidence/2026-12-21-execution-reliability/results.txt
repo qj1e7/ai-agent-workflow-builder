@@ -1,0 +1,53 @@
+Phase 1 baseline only. See the Phase 2 handover for the current results.
+Workflow execution reliability · 2026-12-21 · 9e8999db
+Windows, Python 3.14.5, pytest 9.1.1, isolated source copy, Docker PostgreSQL 17
+All external service calls in these checks used fixtures or mock transports.
+
+Existing test groups
+Run in platform-api after uv sync --frozen. Use a clean environment with
+PLATFORM_TEST_DATABASE_URL and the JIRA_CONTRACT_* variables unset. The database
+fixture initializes and clears its database. Do not point it at application data.
+
+Group A
+python -m pytest -q -m "not cosmos" -ra --tb=short tests/test_jira_contract.py tests/test_write_gateway.py tests/test_write_actions.py tests/test_jira_fixtures.py tests/test_n8n_write.py tests/test_teams_flows.py tests/test_teams_posts.py tests/test_n8n_tell.py tests/test_n8n_failures.py tests/test_stopped_reads.py tests/test_confluence.py tests/test_confluence_cloud.py tests/test_jira_target_switch.py tests/test_watchlist_runs.py tests/test_run_fix_offer.py tests/test_stop_advice.py tests/test_stop_cards.py tests/test_our_block_stops.py tests/test_live_check_run_start.py tests/test_fix_approval.py
+773 passed, 51 skipped in 498.38s (0:08:18)
+49 skips for an unset JIRA_CONTRACT_URL and two flavor-specific skips.
+
+Group B
+python -m pytest -q -m "not cosmos" -ra --tb=short tests/test_n8n_engine.py tests/test_teams_announce.py tests/test_orchestrator.py tests/test_runs.py tests/test_team_requests.py tests/test_outcome_channel.py
+264 passed in 237.09s (0:03:57)
+
+Additional probes
+uv run --frozen python -m pytest -q -s --tb=short -c pyproject.toml ../docs/evidence/2026-12-21-execution-reliability/replay_checks.py
+
+Selected output follows. For the first four rows, False is a visible ticket
+and True is an injected empty search after creation. The mock flow counts
+accepted HTTP requests, not human views or decisions. Progress characters
+and machine-specific paths have been omitted.
+
+cloud False recorded 3 failed False [('MOCK-1', 'A'), ('MOCK-2', 'B'), ('MOCK-3', 'C')]
+datacenter False recorded 3 failed False [('MOCK-1', 'A'), ('MOCK-2', 'B'), ('MOCK-3', 'C')]
+cloud True recorded 3 failed False [('MOCK-1', 'A'), ('MOCK-2', 'B'), ('MOCK-3', 'B'), ('MOCK-4', 'C')]
+datacenter True recorded 3 failed False [('MOCK-1', 'A'), ('MOCK-2', 'B'), ('MOCK-3', 'B'), ('MOCK-4', 'C')]
+losses 0 accepted 1 state sent approval_announced
+losses 1 accepted 2 state sent approval_announced
+losses 6 accepted 6 state failed approval_announce_failed
+write reply WriteAnswer(made=0, of=1, results=(ChangeResult(change='Create Jira ticket in MOCK: Upgrade LangGraph', status='not_made', reference=None, url=None, made_in=None, detail='jira create_ticket failed: Jira did not answer.'),))
+committed tickets ['MOCK-1']
+{'what_happened': 'The approved write action could not be completed.', 'what_affected': 'The approved write may or may not have reached Jira.', 'safe_to_retry': 'Yes. A retry carries on from the write that was already approved, so nobody has to approve again. It checks the approval before it writes, and it finds a ticket an earlier try made instead of making a second one.', 'retry': {'possible': True, 'asks_again': False}, 'next': 'retry'}
+FAILED ::test_lost_answer_in_partial_batch[late-cloud] - assert 2 == 1
+FAILED ::test_lost_answer_in_partial_batch[late-datacenter] - assert 2 == 1
+2 failed, 6 passed in 37.43s
+
+Test environment note
+An earlier standalone invocation using -p tests.conftest selected the Windows
+Proactor event loop and timed out connecting to disposable PostgreSQL. The
+published probe imports the project's anyio_backend fixture directly. The exact
+command above was rerun with that fixture. Only the two duplicate checks failed.
+
+Desktop browser, intercepted responses
+The stopped-run summary said 0 of 1 made. The API field what_affected was
+hidden until Details was opened. A delayed HTTP 503 on Retry yielded one POST.
+During the wait the button was disabled with aria-busy=true. Chrome displayed
+"Could not retry the run. The platform had a problem. Try again in a moment."
+No request escaped the mock handlers.

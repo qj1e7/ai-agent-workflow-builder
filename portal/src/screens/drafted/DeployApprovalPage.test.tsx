@@ -94,6 +94,13 @@ describe('when the request ends (ADR 0076)', () => {
     expect(sender).toContain('Waiting for an Approver.')
   })
 
+  it('asks people to check Teams before sharing a deploy approval with a lost delivery reply', () => {
+    const view = bobSetUp as DeployApprovalView
+    const words = text(draw({ ...view, approval: { ...view.approval, posted: 'unconfirmed' } }, null))
+    expect(words).toContain('Check the Teams channel before sharing the approval link.')
+    expect(words).toContain('Delivery is unconfirmed.')
+  })
+
   it('keeps who was reminded and when, under the end', () => {
     const reminded = [{ at: '2026-11-18T01:30:00Z', said: 'Reminded Bob. Asked Dan, the backup.' }]
     for (const you_can_decide of [true, false]) {

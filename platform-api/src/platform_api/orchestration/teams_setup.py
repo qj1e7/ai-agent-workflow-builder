@@ -90,6 +90,10 @@ _history = ConfirmationStore()
 class FlowDidNotAnswer(Exception):
     """The post may or may not have gone. Its message names no address, only why."""
 
+    def __init__(self, why: str, *, before_send: bool = False) -> None:
+        super().__init__(why)
+        self.before_send = before_send
+
 
 class FlowPoster:
     """Every post to a Teams flow: the test post, approval cards, team request cards and Tells.
@@ -116,7 +120,10 @@ class FlowPoster:
                 record.call_answered(response.status_code)
                 await response.aclose()
         except Exception as error:
-            raise FlowDidNotAnswer(type(error).__name__) from None
+            before = isinstance(
+                error, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+            )
+            raise FlowDidNotAnswer(type(error).__name__, before_send=before) from None
         return response.status_code
 
     async def close(self) -> None:

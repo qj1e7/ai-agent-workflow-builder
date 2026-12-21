@@ -74,11 +74,13 @@ from platform_api.orchestration.cards import (
 )
 from platform_api.orchestration.dispatch import (
     RETRY_POLICY,
+    UNCONFIRMED_POST,
     WAKE_POLICY,
     ApprovalChannel,
     AskedStep,
     CardNotice,
     Delivered,
+    DeliveryUnconfirmed,
     DispatchFailure,
     DispatchRefused,
     Gone,
@@ -224,6 +226,7 @@ from platform_api.orchestration.write_actions import (
     ProposedIntent,
     UnboundIntent,
     WriteGateway,
+    WriteRefused,
     WritingRun,
     at_sites,
     bind,
@@ -300,6 +303,8 @@ class Sent:
 class NotSent:
     """A request whose post to Teams failed after every try. An Approver can still decide it in
     the app."""
+
+    unconfirmed: bool = False
 
 
 type Post = Sent | NotSent
@@ -654,8 +659,8 @@ def _post_on_the_wire(post: Post | None) -> TeamsPost:
     match post:
         case Sent():
             return "sent"
-        case NotSent():
-            return "failed"
+        case NotSent(unconfirmed=unknown):
+            return "unconfirmed" if unknown else "failed"
         case None:
             return "waiting"
 
@@ -1556,6 +1561,27 @@ class Orchestrator:
         self.nudge()
         return Retried(resumes)
 
+    async def check_jira(self, run_id: RunId) -> str | None | NotFound:
+        """Read the stopped action from the run. Release the transaction before calling Jira."""
+        async with self._db.transaction("orchestration") as uow:
+            record = await self._store.load_run(uow, run_id)
+            if record is None:
+                return NotFound()
+            state = record.state
+            if (
+                not isinstance(state, Failed)
+                or state.failure.reason != FailureReason.WRITE_UNCONFIRMED
+                or state.failure.unconfirmed_index is None
+                or not isinstance(state.resume, ResumeAct)
+            ):
+                raise WriteRefused("This run has no unconfirmed Jira action to check.")
+            proposal = await self._store.load_proposal(uow, state.resume.proposal_id)
+            if proposal is None or proposal.run_id != run_id:
+                raise WriteRefused("The original proposal is unavailable.")
+        return await self._gateway.check_jira(
+            record.spec.use_case_id, proposal, state.failure.unconfirmed_index
+        )
+
     async def check_retry(self, run_id: RunId) -> RetryCheck | None:
         """The one answer to whether a stopped run can be retried now, which the press acts on and
         every read that offers Retry says. None for a run that hasn't stopped."""
@@ -1788,7 +1814,8 @@ class Orchestrator:
         Approvers are read only when one was."""
         posted = await self._store.posted_at(uow, approval_ids)
         posts: dict[ApprovalId, Post] = {
-            aid: NotSent() for aid in await self._store.announce_given_up(uow, approval_ids)
+            aid: NotSent(unknown)
+            for aid, unknown in (await self._store.announce_given_up(uow, approval_ids)).items()
         }
         if posted:
             approvers = await self._store.approvers(uow)
@@ -1930,7 +1957,11 @@ class Orchestrator:
                 raise DispatchFailure(f"unknown outbox kind {row.kind}")
         except DispatchFailure as error:
             await self._dispatch_failed(
-                row, now, str(error), retryable=not isinstance(error, DispatchRefused)
+                row,
+                now,
+                str(error),
+                retryable=not isinstance(error, (DispatchRefused, DeliveryUnconfirmed)),
+                unconfirmed=isinstance(error, DeliveryUnconfirmed),
             )
 
     async def _dispatch_leg(self, row: OutboxRow) -> None:
@@ -2130,7 +2161,9 @@ class Orchestrator:
                 ],
             )
 
-    async def _reminder_failed(self, row: OutboxRow, now: datetime, error: str) -> None:
+    async def _reminder_failed(
+        self, row: OutboxRow, now: datetime, error: str, unconfirmed: bool
+    ) -> None:
         """A reminder is tried until an hour before the next one, or until the request ends. It
         never changes the request."""
         due = _reminder_in(row)
@@ -2142,7 +2175,7 @@ class Orchestrator:
             again_at = go.at if isinstance(go, Later) else None
             if isinstance(go, Go):
                 again_at = next_try(row.attempt + 1, now, go.until, self._time_zone)
-            if again_at is not None:
+            if again_at is not None and not unconfirmed:
                 await self._store.outbox_retry(uow, row.id, again_at, error)
                 return
             await self._store.outbox_give_up(uow, row.id, error)
@@ -2156,7 +2189,9 @@ class Orchestrator:
                     PendingEvent(
                         PLATFORM,
                         "approval_reminder_failed",
-                        f"The reminder to {names_of(go.people)} could not be posted to Teams.",
+                        "Teams reminder delivery is unconfirmed."
+                        if unconfirmed
+                        else f"The reminder to {names_of(go.people)} could not be posted to Teams.",
                         ApprovalReminderFailedData(
                             approval_id=due.approval_id,
                             step=due.step,
@@ -2331,13 +2366,15 @@ class Orchestrator:
             why = "n8n could not be reached for a day"
             await self._lose(uow, record, approval_id, row.payload["decision"], why)
 
-    async def _stop_card_failed(self, row: OutboxRow, now: datetime, error: str) -> None:
+    async def _stop_card_failed(
+        self, row: OutboxRow, now: datetime, error: str, unconfirmed: bool
+    ) -> None:
         """A stop's card is tried for a day, as a wake is, so a Teams outage never loses it. It
         never changes the run."""
         assert row.created_at is not None
         again_at = self._wake_policy.next_try(row.attempt + 1, row.created_at, now)
         async with self._db.transaction("orchestration") as uow:
-            if again_at is not None:
+            if again_at is not None and not unconfirmed:
                 await self._store.outbox_retry(uow, row.id, again_at, error)
                 return
             await self._store.outbox_give_up(uow, row.id, error)
@@ -2347,7 +2384,13 @@ class Orchestrator:
         )
 
     async def _dispatch_failed(
-        self, row: OutboxRow, now: datetime, error: str, retryable: bool = True
+        self,
+        row: OutboxRow,
+        now: datetime,
+        error: str,
+        retryable: bool = True,
+        *,
+        unconfirmed: bool = False,
     ) -> None:
         tried = row.attempt + 1
         said = without_addresses(error)
@@ -2356,10 +2399,10 @@ class Orchestrator:
             await self._wake_failed(row, now, error)
             return
         if row.kind == TELL_STOPPED:
-            await self._stop_card_failed(row, now, error)
+            await self._stop_card_failed(row, now, error, unconfirmed)
             return
         if row.kind == REMIND:
-            await self._reminder_failed(row, max(now, self._db.clock()), error)
+            await self._reminder_failed(row, max(now, self._db.clock()), error, unconfirmed)
             return
         failures = row.attempt + 1
         if retryable and failures <= len(self._retry.delays):
@@ -2374,7 +2417,9 @@ class Orchestrator:
             log.warning("gave up showing the outcome of %s in Teams: %s", row.payload, error)
             return
         async with self._db.transaction("orchestration") as uow:
-            await self._store.outbox_give_up(uow, row.id, error)
+            await self._store.outbox_give_up(
+                uow, row.id, UNCONFIRMED_POST if unconfirmed else error
+            )
             record = await self._store.load_run(uow, row.run_id, lock=True)
             if record is None:
                 return
@@ -2389,9 +2434,12 @@ class Orchestrator:
                         PendingEvent(
                             PLATFORM,
                             "approval_announce_failed",
-                            "The approval request could not be posted to Teams. Share the "
+                            "Check Teams before sharing the link. Delivery is unconfirmed."
+                            if unconfirmed
+                            else "The approval request could not be posted to Teams. Share the "
                             "approval link by hand.",
                             ApprovalAnnounceFailedData(
+                                unconfirmed=unconfirmed,
                                 approval_id=ApprovalId(approval_id),
                                 channel=await self._channel.name_now(),
                                 message=error,

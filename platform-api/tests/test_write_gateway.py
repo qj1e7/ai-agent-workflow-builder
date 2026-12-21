@@ -13,7 +13,7 @@ from platform_api.orchestration.approvals import (
     Decision,
     Verdict,
 )
-from platform_api.orchestration.jira import PRACTICE_SITE
+from platform_api.orchestration.jira import PRACTICE_SITE, jira_site
 from platform_api.orchestration.runs import Acting, ByApproval, Pending, WriteDone
 from platform_api.orchestration.store import RunRecord, Store
 from platform_api.orchestration.write_actions import (
@@ -28,6 +28,8 @@ from platform_api.orchestration.write_actions import (
     WriteAction,
     WriteGateway,
     WriteKey,
+    WriteRefused,
+    WriteUnconfirmed,
     WritingRun,
     check,
     digest,
@@ -345,3 +347,38 @@ async def test_safety_a_subject_made_by_one_run_is_never_made_again_by_another(d
         f"{RUN}/{PRP}/1",
         f"{RUN}/{PRP}/2",
     ]
+
+
+async def test_unknown_change_stops_batch_and_distinguishes_skipped_work(db: Database):
+    from platform_api.orchestration.n8n_calls import write_answer
+
+    class LostReply(BlockingConnector):
+        async def execute(self, action: WriteAction, key: WriteKey) -> str:
+            if action.fields["title"] == "B":
+                raise WriteUnconfirmed("Check Jira.")
+            return await super().execute(action, key)
+
+    proposal = three(RUN, PRP)
+    await seed_run(db, proposal)
+    connector = LostReply()
+    connector.release.set()
+    carried = await WriteGateway(db, [connector]).execute(authorized(connector, proposal))
+    assert carried.failure is not None and carried.failure.retryable
+    assert carried.failure.reason.value == "WriteUnconfirmed"
+    assert carried.failure.unconfirmed_index == 1
+    assert carried.failure.message == "1 confirmed, 1 unconfirmed, 1 not tried. Check Jira."
+    assert len(connector.calls) == 1
+    assert [r.status for r in write_answer(carried).results] == ["made", "unconfirmed", "not_tried"]
+
+
+async def test_jira_status_does_not_look_up_a_ticket_on_a_replacement_site(db: Database):
+    class ChangedSite(BlockingConnector):
+        async def check_existing(self, action: WriteAction, key: WriteKey) -> str | None:
+            pytest.fail("must not query Jira at the new address")
+
+    proposal = three(RUN, PRP)
+    connector = ChangedSite()
+    connector.site = jira_site("https://other.example.test")
+    gateway = WriteGateway(db, [connector])
+    with pytest.raises(WriteRefused, match="destination"):
+        await gateway.check_jira(SPEC.use_case_id, proposal, 1)

@@ -15,7 +15,13 @@ from platform_api.orchestration.approvals import (
     Ended,
     Verdict,
 )
-from platform_api.orchestration.dispatch import RETRY_POLICY, HeldWait, Identity, MessageRef
+from platform_api.orchestration.dispatch import (
+    RETRY_POLICY,
+    UNCONFIRMED_POST,
+    HeldWait,
+    Identity,
+    MessageRef,
+)
 from platform_api.orchestration.n8n_calls import Asked, GuardedStep
 from platform_api.orchestration.questions import asked_by
 from platform_api.orchestration.reminders import REMIND_AFTER_NOW, RemindAfter
@@ -1031,18 +1037,20 @@ class Store:
 
     async def announce_given_up(
         self, uow: UnitOfWork, approval_ids: Collection[ApprovalId]
-    ) -> set[ApprovalId]:
-        """The requests whose post to Teams the outbox gave up on."""
+    ) -> dict[ApprovalId, bool]:
+        """Requests whose post stopped, with whether delivery is still uncertain."""
         if not approval_ids:
-            return set()
+            return {}
         rows = await (
             await uow.conn.execute(
-                "SELECT DISTINCT payload->>'approval_id' AS approval_id FROM orchestration.outbox "
-                "WHERE kind = %s AND status = 'given_up' AND payload->>'approval_id' = ANY(%s)",
-                (ANNOUNCE, list(approval_ids)),
+                "SELECT payload->>'approval_id' AS approval_id, "
+                "bool_or(last_error = %s) AS unconfirmed FROM orchestration.outbox "
+                "WHERE kind = %s AND status = 'given_up' AND payload->>'approval_id' = ANY(%s) "
+                "GROUP BY payload->>'approval_id'",
+                (UNCONFIRMED_POST, ANNOUNCE, list(approval_ids)),
             )
         ).fetchall()
-        return {ApprovalId(row["approval_id"]) for row in rows}
+        return {ApprovalId(row["approval_id"]): bool(row["unconfirmed"]) for row in rows}
 
     async def posted_at(
         self, uow: UnitOfWork, approval_ids: Collection[ApprovalId]

@@ -76,6 +76,7 @@ class FailureReason(Enum):
     TIMED_OUT = "TimedOut"
     DISPATCH_FAILED = "DispatchFailed"
     WRITE_FAILED = "WriteFailed"
+    WRITE_UNCONFIRMED = "WriteUnconfirmed"
     SAFETY_DENIED = "SafetyDenied"
     UNBOUND_INTENT = "UnboundIntent"
     OUT_OF_ORDER_STEP = "OutOfOrderStep"
@@ -148,6 +149,8 @@ class Failure:
     """Where n8n says that block's own error is, when it stopped on one."""
     live_check: LiveCheckStop | None = None
     """What the live check found, when it stopped the run (reason LiveCheck)."""
+    unconfirmed_index: int | None = None
+    """Position in the saved proposal. A read-only check never accepts an action from a caller."""
 
 
 @dataclass(frozen=True)

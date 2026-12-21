@@ -579,3 +579,23 @@ async def test_a_post_teams_did_not_take_shows_as_failed(lab: Lab, db: Database)
 
     state = await lab.approvals.latest("dw_1")
     assert state is not None and state.post == "failed"
+
+
+async def test_deploy_request_with_lost_reply_is_not_posted_twice(
+    lab: Lab, db: Database, monkeypatch: pytest.MonkeyPatch
+):
+    from platform_api.orchestration.dispatch import DeliveryUnconfirmed
+
+    posted = []
+
+    async def accepted(notice):
+        posted.append(notice.approval_id)
+        raise DeliveryUnconfirmed("Teams did not answer")
+
+    monkeypatch.setattr(lab.channel, "announce", accepted)
+    request = await lab.approvals.send(ASK, PRESS)
+    await lab.approvals.work_once()
+    await lab.approvals.work_once(db.clock() + timedelta(minutes=2))
+    state = await lab.approvals.latest("dw_1")
+    assert state is not None and state.post == "unconfirmed"
+    assert posted == [request.id]

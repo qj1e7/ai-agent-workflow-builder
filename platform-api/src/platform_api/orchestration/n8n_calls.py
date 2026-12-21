@@ -80,6 +80,7 @@ from platform_api.orchestration.runs import (
 from platform_api.orchestration.spec import CardRun, RunSpec
 from platform_api.orchestration.tell import TellWhat, TellWhere, Told
 from platform_api.orchestration.write_actions import (
+    NOT_TRIED,
     ActionResult,
     Carried,
     DenyReason,
@@ -1071,7 +1072,7 @@ class NotAsked:
 
 type AskAnswer = Waiting | NothingToChange | NotAsked
 
-type ChangeStatus = Literal["made", "already_made", "not_made"]
+type ChangeStatus = Literal["made", "already_made", "not_made", "unconfirmed", "not_tried"]
 
 
 @dataclass(frozen=True)
@@ -2063,8 +2064,11 @@ def _change(result: ActionResult) -> ChangeResult:
             return ChangeResult(
                 describe(action).line, "already_made", reference, url, run_id, detail
             )
-        case NotMade(action, why):
-            return ChangeResult(describe(action).line, "not_made", detail=why)
+        case NotMade(action, why, unconfirmed):
+            status: ChangeStatus = "unconfirmed" if unconfirmed else "not_made"
+            if why == NOT_TRIED:
+                status = "not_tried"
+            return ChangeResult(describe(action).line, status, detail=why)
 
 
 def write_answer(carried: Carried) -> WriteAnswer:
@@ -2079,6 +2083,8 @@ def after_write(acting: Acting, carried: Carried) -> Moved[Succeeded] | Moved[Fa
     if carried.failure is None:
         return acting.made(carried.written, carried.fresh)
     of = len(carried.results)
-    message = f"{carried.made} of {of} made. {sentence(carried.failure.message)}"
+    message = carried.failure.message
+    if carried.failure.reason != FailureReason.WRITE_UNCONFIRMED:
+        message = f"{carried.made} of {of} made. {sentence(message)}"
     failed = acting.fail(replace(carried.failure, message=message))
     return failed.preceded_by(*(write_done(w) for w in carried.fresh))

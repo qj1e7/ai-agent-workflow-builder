@@ -552,7 +552,10 @@ async def test_the_label_search_and_the_done_check_quote_every_value(flavor: Jir
     search = "/search/jql" if flavor == "cloud" else "/search"
     listed = "search-jql.json" if flavor == "cloud" else "search.json"
     jira = jira_answering(flavor, {("GET", search): (200, listed)}, seen)
-    await jira.find_by_label("OPS", "wab-run_1-prp_1-0")
+    # Both captured pages contain two tickets. Never choose one arbitrarily.
+    with pytest.raises(JiraUnavailable, match="More than one ticket"):
+        await jira.find_by_label("OPS", "wab-run_1-prp_1-0")
+    assert seen[0].url.params["maxResults"] == "2"
     await jira.done_tickets(["OPS-7", "OPS-8"])
     assert [request.url.params["jql"] for request in seen] == [
         'project = "OPS" AND labels = "wab-run_1-prp_1-0" ORDER BY created ASC',

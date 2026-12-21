@@ -62,7 +62,7 @@ from platform_api.orchestration.service import (
 from platform_api.orchestration.service import RetryLater as RetryLaterError
 from platform_api.orchestration.stop_cards import FixOffers
 from platform_api.orchestration.teams import AdaptiveCard, TeamsStub
-from platform_api.orchestration.write_actions import Proposal
+from platform_api.orchestration.write_actions import Proposal, WriteRefused, WriteUnconfirmed
 from platform_api.shared import (
     ASK_WHO_RUNS_IT,
     ApprovalId,
@@ -842,6 +842,38 @@ async def get_run(
     return await with_fix_offer(
         run_view(detail, principal), getattr(request.app.state, "fixes", None), run_id
     )
+
+
+class JiraStatus(WireModel):
+    reference: str | None
+    """A verified Jira key. An empty search does not prove that no ticket exists."""
+
+
+@router.get(
+    "/api/v1/runs/{run_id}/jira-status",
+    tags=["orchestration"],
+    description="Check the unconfirmed Jira ticket without resuming the run or making changes.",
+    responses={
+        **OPERATORS_ONLY,
+        404: error_response("No such run"),
+        409: error_response("No unconfirmed action is available to check"),
+        503: error_response("Jira could not confirm this ticket"),
+    },
+)
+async def check_jira(
+    run_id: RunId, principal: Operator, orchestrator: CurrentOrchestrator
+) -> JiraStatus:
+    try:
+        reference = await orchestrator.check_jira(run_id)
+    except WriteRefused as error:
+        raise HTTPException(status_code=409, detail=str(error)) from error
+    except WriteUnconfirmed as error:
+        raise HTTPException(
+            status_code=503, detail="Jira could not confirm this ticket."
+        ) from error
+    if isinstance(reference, NotFound):
+        raise HTTPException(status_code=404, detail="No such run")
+    return JiraStatus(reference=reference)
 
 
 @router.post(

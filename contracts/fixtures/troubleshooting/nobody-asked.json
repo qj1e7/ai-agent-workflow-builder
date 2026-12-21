@@ -19,7 +19,7 @@
   "answers": {
     "what_happened": "The write action could not be completed.",
     "what_affected": "The write may or may not have reached Jira.",
-    "safe_to_retry": "Yes. A retry carries on from the write, after the Ask an Approver step, so nobody is asked. It checks the step\u2019s count before it writes, and it finds a ticket an earlier try made instead of making a second one.",
+    "safe_to_retry": "Yes. A retry checks the step\u2019s count again, so nobody is asked. It checks for an unconfirmed ticket before continuing.",
     "retry": {
       "possible": true,
       "asks_again": false

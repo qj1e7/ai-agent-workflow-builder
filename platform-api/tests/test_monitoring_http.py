@@ -493,7 +493,7 @@ async def test_troubleshoot_never_says_nothing_was_written_when_jira_made_the_ti
     assert answers["what_affected"] == "The approved write may or may not have reached Jira."
     assert answers["retry"] == {"possible": True, "asks_again": False}
     assert answers["next"] == "retry"
-    assert "finds a ticket an earlier try made" in answers["safe_to_retry"]
+    assert "checks for an unconfirmed ticket" in answers["safe_to_retry"]
 
 
 async def engine_timed_out(h: Harness) -> None:

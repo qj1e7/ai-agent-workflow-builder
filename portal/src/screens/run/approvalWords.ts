@@ -2,7 +2,7 @@ import { connectorLabel } from '../../api/labels'
 import type { ApprovalActionView, ApprovalStepView, ApprovalView, Refusal, WriteActionView } from '../../api/types'
 import { runWhen } from '../workflows/times'
 import type { Standing } from './decision'
-import { andList, count, sentence, stageWords, UNSENT_WORDS, type NameOf, type StageFacts, type StageTone } from './words'
+import { andList, CHECK_TEAMS, count, sentence, stageWords, UNSENT_WORDS, type NameOf, type StageFacts, type StageTone } from './words'
 
 const isTicket = (action: Pick<WriteActionView, 'connector' | 'operation'>) => action.connector === 'jira' && action.operation === 'create_ticket'
 
@@ -134,6 +134,7 @@ export function leadWords(requests: number, yours: boolean, waiting: readonly st
 /** The page's Sent row, in the sketch's words: "Today, 9:01, in Teams", or that it couldn't be sent. Null before it is tried. */
 export function sentRowWords(steps: readonly ApprovalStepView[], now: Date): string | null {
   const open = stepAt(steps)
+  if (open?.post === 'unconfirmed') return CHECK_TEAMS
   if (open?.post === 'failed') return UNSENT_WORDS
   return open?.post === 'sent' && open.sent_at ? `${runWhen(open.sent_at, now)}, in Teams` : null
 }

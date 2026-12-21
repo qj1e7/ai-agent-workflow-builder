@@ -123,6 +123,7 @@ type FailureReason = Literal[
     "TimedOut",
     "DispatchFailed",
     "WriteFailed",
+    "WriteUnconfirmed",
     "SafetyDenied",
     "UnboundIntent",
     "OutOfOrderStep",
@@ -157,7 +158,7 @@ type QuestionText = Annotated[
 """A question on a request, or its answer. It is a message, and decides nothing."""
 
 
-type TeamsPost = Literal["waiting", "sent", "failed"]
+type TeamsPost = Literal["waiting", "sent", "failed", "unconfirmed"]
 
 
 class ApproverRef(WireModel):
@@ -181,7 +182,7 @@ class ApprovalStepView(WireModel):
     )
     post: TeamsPost = Field(
         default="waiting",
-        description="Where the request's post to Teams stands: waiting to be posted, sent, or "
+        description="Where the request's post to Teams stands: waiting, sent, unconfirmed, or "
         "failed after every try. Only a sent request names who it went to.",
     )
     sent_to: list[ApproverRef] = Field(

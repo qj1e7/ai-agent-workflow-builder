@@ -223,6 +223,7 @@ export function lineOf(item: ChatItem, nameOf: NameOf, declinedNext: string | nu
     case 'said':
       return { speaker: { kind: 'agent', agent: item.speaker }, text: item.text, tone: item.bad ? 'bad' : 'plain' }
     case 'asked':
+      if (item.posted === 'unconfirmed') return { speaker: gate, text: CHECK_TEAMS, tone: 'bad' }
       if (item.posted === false && item.channel) {
         return { speaker: gate, text: `Could not post in Teams, in ${item.channel}. An Approver can still decide on this page.`, tone: 'bad' }
       }
@@ -489,6 +490,8 @@ export function sentToWords(to: readonly string[], small: boolean): string {
 }
 
 /** Under the waiting gate when its request could not be posted. An Approver can still decide in the app. */
+export const DELIVERY_UNCONFIRMED = 'Teams delivery unconfirmed'
+export const CHECK_TEAMS = 'Check the Teams channel before sharing the approval link. Delivery is unconfirmed.'
 export const UNSENT_WORDS = 'Couldn’t send to Teams'
 
 /** How a finished run ended, said once under its line. */
@@ -613,7 +616,10 @@ export function logRowsOf(items: readonly ChatItem[], nameOf: NameOf, quick: rea
         text = declinedSentence(item.record, nameOf, quick)
         break
       case 'asked':
-        if (item.posted === false && item.channel) {
+        if (item.posted === 'unconfirmed') {
+          text = CHECK_TEAMS
+          tone = 'bad'
+        } else if (item.posted === false && item.channel) {
           text = `Couldn’t send to Teams, in ${item.channel}. An Approver can still decide on this page.`
           tone = 'bad'
         } else {

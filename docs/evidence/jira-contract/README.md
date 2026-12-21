@@ -8,7 +8,7 @@
 
 ## The jira-contract job
 
-`.github/workflows/jira-contract.yml` runs the suite against a Jira Cloud sandbox, by hand and every Monday. Its summary lists each test that passed, failed or was skipped. 23 tests always skip, because only the practice Jira can be told to fail.
+`.github/workflows/jira-contract.yml` runs the suite against a Jira Cloud sandbox, by hand and every Monday. Its summary lists each test that passed, failed or was skipped. Some tests run only against practice Jira because only that adapter can be told to fail.
 
 **It writes.** Each run makes 16 tickets in one project and moves 3 of them to Done. Every ticket has the label `wab-contract-test`. The job deletes nothing. To clear them, search Jira for `labels = "wab-contract-test"` and use Bulk change.
 
@@ -23,7 +23,7 @@
 
 Each run also signs in about 15 times with a made-up token, to check what a wrong key looks like. If Atlassian then asks the account for a CAPTCHA, sign in to the site once in a browser. If the account's own token is refused, the run stops at that first sign-in and says so.
 
-With a secret missing, the job skips and names it. With no project named, a run by hand fails, and a weekly run skips. Either way nothing is read or written.
+With a secret missing, the job skips and names it. With no project named, a run by hand fails, and a weekly run skips. In each case the summary says **Jira Cloud not tested**. A green settings check alone gives no evidence of a Cloud pass. The summary looks back through up to 12 completed workflow runs for a suite job whose sandbox step ran, linking its result when available. That lookup reads only GitHub Actions metadata. The settings check makes no Jira calls.
 
 ## Before the first run
 

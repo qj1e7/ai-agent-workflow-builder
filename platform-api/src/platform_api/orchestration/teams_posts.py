@@ -13,6 +13,7 @@ from platform_api.db import Database
 from platform_api.orchestration.dispatch import (
     PRACTICE,
     CardNotice,
+    DeliveryUnconfirmed,
     DispatchFailure,
     Identity,
     MessageRef,
@@ -129,7 +130,10 @@ class TeamsApprovals:
         try:
             answer = await self._setup.poster.post(on.url, webhook_message(card))
         except FlowDidNotAnswer as error:
-            raise DispatchFailure(f"Teams did not answer ({error})") from None
+            failed = DispatchFailure if error.before_send else DeliveryUnconfirmed
+            raise failed(f"Teams did not answer ({error})") from None
+        if answer == 408 or answer >= 500:
+            raise DeliveryUnconfirmed(f"Teams answered {answer}")
         if not 200 <= answer < 300:
             raise DispatchFailure(f"Teams answered {answer}")
 

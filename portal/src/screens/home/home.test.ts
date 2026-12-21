@@ -350,6 +350,13 @@ describe('what each item lets you do', () => {
     expect(actionsOf(address)).toEqual([{ kind: 'open', label: 'Review in Settings', to: '/settings?tab=model' }])
   })
 
+  it('opens the original run to check an unconfirmed ticket before any retry', () => {
+    const uncertain = { ...stopped, item: { ...STOP, reason: 'WriteUnconfirmed' } } as Need
+    expect(actionsOf(uncertain)).toEqual([
+      { kind: 'open', label: 'Review the Jira ticket', to: '/runs/run_01JB9', item: { kind: 'run', id: 'run_01JB9' } },
+    ])
+  })
+
   it('retries a stopped run the platform can retry, and otherwise opens it', () => {
     expect(actionsOf(stopped)).toEqual([
       { kind: 'retry', label: 'Retry the run', runId: 'run_01JB9' },

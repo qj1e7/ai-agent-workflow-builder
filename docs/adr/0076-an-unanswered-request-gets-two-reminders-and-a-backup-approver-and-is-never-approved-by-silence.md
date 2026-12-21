@@ -95,7 +95,7 @@ Reminders can't be turned off, because then a request could sit unseen. A change
 - Each request keeps its reminder times, and one row for each reminder: the step, when it was due and sent, who it named, where it went, and whether Teams took it.
 - **It uses the queue that sends the request.** A run's reminder is a row in the run outbox, and a deploy's is a deploy job. Both already take a row with a lease, so two copies of platform-api don't send the same one at once (`_tick` in `service.py`, `work_once` in `deploy_approvals.py`). A key for the request, the step and the moment means each reminder is queued once. The deploy jobs allow one row of a kind for each request today, so their key gains the step and the moment. Each reminder goes in a task of its own, as a stop's card does, so a slow Teams holds up nothing behind it.
 - **A restart can send one twice.** If platform-api stops after Teams took the message and before it kept that, the lease runs out and the message goes again. Both open the same page, and a decision counts once, as ADR 0036 says of the request's own card.
-- When Teams doesn't take a reminder, the platform tries again until the next moment is due, then gives up. That never changes the request.
+- After a definite delivery failure, the platform retries the reminder until the next moment is due. Since 21 Dec 2026 an uncertain reply ends that attempt without resending the same reminder (ADR 0036). Neither outcome changes the request.
 - The run's or the deploy's log says "Reminded Bob. Asked Dan, the backup." The waiting page says when the request ends and who was asked.
 - The settings history keeps each change of the two settings.
 

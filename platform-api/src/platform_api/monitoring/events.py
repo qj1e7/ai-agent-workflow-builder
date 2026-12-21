@@ -152,6 +152,7 @@ class ApprovalAnnouncedData(WireModel):
 
 
 class ApprovalAnnounceFailedData(WireModel):
+    unconfirmed: bool = False
     approval_id: ApprovalId
     channel: str
     message: str

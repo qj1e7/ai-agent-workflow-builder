@@ -89,7 +89,12 @@ from platform_api.orchestration.store import RETRY, START, RunRecord, Store
 from platform_api.orchestration.teams_posts import TellFlowPost
 from platform_api.orchestration.teams_setup import FlowPoster
 from platform_api.orchestration.tell import FixedTells, Told
-from platform_api.orchestration.write_actions import WriteGateway
+from platform_api.orchestration.write_actions import (
+    WriteAction,
+    WriteGateway,
+    WriteKey,
+    WriteUnconfirmed,
+)
 from platform_api.settings import N8nOwner
 from platform_api.shared import (
     NO_START_BLOCK,
@@ -1283,7 +1288,7 @@ async def test_a_stop_at_the_write_n8n_failed_at_one_of_ours_is_carried_on_by_n8
     assert e.records.retries == [execution]
 
 
-KEYED = "it finds a ticket an earlier try made"
+KEYED = "It checks for an unconfirmed ticket"
 """Safe to retry's claim for a retry at the write step, which holds only where our keyed write
 is what runs again."""
 
@@ -1784,3 +1789,48 @@ async def test_a_run_s_own_page_waits_for_its_retry_check(e: Engine):
 
     detail = await page
     assert detail is not None and isinstance(detail.retry, CanRetry)
+
+
+async def test_only_an_operator_can_check_the_stopped_jira_action_without_resuming_it(
+    e: Engine,
+    postgres: PostgresUrls,
+    monkeypatch: pytest.MonkeyPatch,
+):
+    attempts: list[tuple[WriteAction, WriteKey]] = []
+    checks: list[tuple[WriteAction, WriteKey]] = []
+
+    async def lose_reply(action: WriteAction, key: WriteKey) -> str:
+        attempts.append((action, key))
+        raise WriteUnconfirmed("Jira did not answer.")
+
+    async def find(action: WriteAction, key: WriteKey) -> str | None:
+        checks.append((action, key))
+        if len(checks) == 1:
+            raise WriteUnconfirmed("Cannot reach Jira.")
+        return None if len(checks) == 2 else "MOCK-1"
+
+    monkeypatch.setattr(e.flaky, "execute", lose_reply)
+    monkeypatch.setattr(e.flaky, "check_existing", find, raising=False)
+    run = await e.start()
+    await e.tick()
+    execution = e.trigger.executions[-1]
+    await e.acting(execution)
+    app = app_for(e.h.log, postgres)
+    app.state.orchestrator = e.orchestrator
+    path = f"/api/v1/runs/{run}/jira-status"
+    async with httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app), base_url="http://test"
+    ) as reader:
+        assert (await reader.get(path, headers=DEV_ALICE)).status_code == 409
+        await e.write(execution)
+        e.stopped_at(execution, {"name": "Make the changes", "type": TYPE_OF["write"]})
+        before = await e.h.kinds(run)
+        assert (await reader.get(path, headers={"X-Dev-User": "bob"})).status_code == 403
+        assert (await reader.get(path, headers=DEV_ALICE)).status_code == 503
+        assert (await reader.get(path, headers=DEV_ALICE)).json() == {"reference": None}
+        assert (await reader.get(path, headers=DEV_ALICE)).json() == {"reference": "MOCK-1"}
+        assert len(attempts) == 1 and checks == attempts * 3
+        assert await e.h.kinds(run) == before
+        assert (await reader.get(f"/api/v1/runs/{run}", headers=DEV_ALICE)).json()[
+            "state"
+        ] == "failed"

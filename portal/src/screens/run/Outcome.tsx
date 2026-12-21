@@ -1,6 +1,7 @@
 import { useId, type ReactNode } from 'react'
-import { useUseCase } from '../../api/queries'
+import { useJiraStatus, useUseCase } from '../../api/queries'
 import type { TroubleshootingOut } from '../../api/types'
+import { Button } from '../../ui/Button'
 import { useShownInPanel } from '../../ui/sidePanel'
 import { RetryButton, TestAgainButton } from '../home/HomeItem'
 import { stoppedActions } from '../home/home'
@@ -95,19 +96,21 @@ export function AnswerList({ answers, children }: { answers: readonly Answer[]; 
 
 /**
  * The AI troubleshooter's answer says one thing: one sentence on the cause, then one on what to do, as Safe to retry answers it.
- * What it affected and the likely cause, with the platform's failure text, wait behind Details. Until it answers, there is no answer
+ * An unconfirmed write keeps its impact visible. Other impact and the likely cause wait behind Details. Until it answers, there is no answer
  * to give, only the note and the failure text. `named` is for a card that already says AI troubleshooter. Someone who isn't an
  * Operator reads the answer, and a note where the buttons are.
  */
 export function StopAnswers({ failure, advice, loading, modelOff = false, safeId, named = false, happenedInBox = false }: Pick<TroubleshootingProps, 'failure' | 'advice' | 'loading' | 'modelOff'> & { safeId: string; named?: boolean; happenedInBox?: boolean }) {
   const cause = advice ? withCurrentNames(advice.advice.likely_cause) : ''
   const waitsForModel = advice?.answers.retry.possible === true && modelOff
-  const details = [advice?.answers.what_affected ?? '', cause, failureLine(failure.message)].filter((part) => part !== '')
+  const uncertain = failure.reason === 'WriteUnconfirmed'
+  const details = [uncertain ? '' : advice?.answers.what_affected ?? '', cause, failureLine(failure.message)].filter((part) => part !== '')
   return (
     <>
       {advice ? (
         <div className={styles['answer']}>
           {happenedInBox ? null : <p>{withCurrentNames(advice.answers.what_happened)}</p>}
+          {uncertain ? <p>{withCurrentNames(advice.answers.what_affected)}</p> : null}
           <p id={safeId}>{waitsForModel ? NOT_YET_NO_MODEL : withCurrentNames(advice.answers.safe_to_retry)}</p>
         </div>
       ) : (
@@ -146,7 +149,12 @@ export function StopNext({ runId, useCaseId, failure, advice, loading = false, m
   const checking = advice === undefined && loading && failure.retryable
   if (waitsForModel || beside || checking) return null
   if (retry) {
-    // With a fix leading the page, the Operator's Retry waits in More.
+    if (failure.reason === 'WriteUnconfirmed') {
+      return me?.operator
+        ? <CheckJira key={runId + failure.message} runId={runId} safeId={safeId} />
+        : <p className={styles['note']}>An Operator can check Jira and continue the run.</p>
+    }
+    // With a fix leading the page, the Operator's ordinary Retry waits in More.
     if (quiet && me?.operator) return null
     return me?.operator ? <RetryButton runId={runId} label="Retry" primary={!quiet} describedBy={safeId} /> : <p className={styles['note']}>{OPERATORS_RETRY}</p>
   }
@@ -167,6 +175,29 @@ export function StopNext({ runId, useCaseId, failure, advice, loading = false, m
     <ReportToSupport runId={runId} found={found} me={me?.id} meName={me?.name ?? 'A teammate'} reports={reports} nameOf={nameOf} quiet={quiet} />
   ) : (
     <p className={styles['note']}>{OPERATORS_REPORT}</p>
+  )
+}
+
+/** Checking has no side effects. Continuing uses the normal retry gate, which verifies the ticket again. */
+function CheckJira({ runId, safeId }: { runId: string; safeId: string }) {
+  const check = useJiraStatus(runId)
+  const reference = check.data?.reference
+  if (reference) {
+    return (
+      <>
+        <p role="status">Found {reference}. The run is still stopped.</p>
+        <RetryButton runId={runId} label="Continue run" primary describedBy={safeId} />
+      </>
+    )
+  }
+  return (
+    <>
+      <Button variant="primary" onClick={() => check.mutate()} loading={check.isPending} aria-describedby={safeId}>
+        {check.isPending ? 'Checking Jira' : 'Check Jira'}
+      </Button>
+      {check.isError ? <p className={styles['error']} role="alert">Could not verify the ticket. The run is still stopped. Check Jira or contact support.</p> : null}
+      {check.isSuccess ? <p className={styles['note']} role="status">No verified ticket yet. Jira may still be updating. Wait a moment and check again.</p> : null}
+    </>
   )
 }
 
