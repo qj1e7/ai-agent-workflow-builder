@@ -24,10 +24,13 @@ from platform_api.builder.planner import (
     PartReply,
     PartView,
     PlannerReply,
+    PreviousIn,
     RefusedReply,
     ReplyReason,
     SetupCardReply,
+    fixes_the_stopped_run,
     left_out_of,
+    only_a_yes,
     to_the_drafter,
 )
 from platform_api.builder.planner_facts import PlannerFactsReader
@@ -247,6 +250,46 @@ async def test_a_task_goes_to_the_drafter_only_where_the_answer_can_t_lay_it_out
     reply: PlannerReply, task: bool, drafted: bool
 ):
     assert to_the_drafter(reply, task) is drafted
+
+
+@pytest.mark.parametrize(
+    ("text", "yes"),
+    [
+        ("yes", True),
+        ("Yes please", True),
+        ("ok, go ahead", True),
+        ("Sure, do it!", True),
+        ("yes, every Monday email the open bugs", False),
+        ("Yes but skip the approval step", False),
+        ("Yesterday's tickets", False),
+    ],
+)
+def test_only_a_yes_is_told_from_a_yes_with_a_task_beside_it(text: str, yes: bool):
+    """C08: a yes alone names no task, so it never starts a draft. A task beside it goes on."""
+    assert only_a_yes(text) is yes
+
+
+AFTER_THE_STOPPED_RUN = PreviousIn(request="Why did it stop?", kind="why_stopped")
+
+
+@pytest.mark.parametrize(
+    ("text", "previous", "fixes"),
+    [
+        ("Help me fix that.", AFTER_THE_STOPPED_RUN, True),
+        ("How do I fix it?", AFTER_THE_STOPPED_RUN, True),
+        ("can you sort that out", AFTER_THE_STOPPED_RUN, True),
+        ("Help me fix that and email the team", AFTER_THE_STOPPED_RUN, False),
+        ("Fix the Jira summary every Friday", AFTER_THE_STOPPED_RUN, False),
+        ("Help me fix that.", PreviousIn(request="Why did it stop?", kind="question"), False),
+        ("Help me fix that.", None, False),
+    ],
+)
+def test_only_fix_it_right_after_the_stopped_run_stays_with_that_run(
+    text: str, previous: PreviousIn | None, fixes: bool
+):
+    """C17: words that only ask to fix the run just shown name no task, so they never start a
+    draft. Anything more, or the same words after any other answer, goes on as before."""
+    assert fixes_the_stopped_run(previous, text) is fixes
 
 
 def test_a_draft_is_set_up_without_each_part_the_planner_crossed_as_the_set_up_card_keeps_them():
@@ -504,3 +547,30 @@ async def test_the_same_words_sent_twice_in_a_row_start_one_draft(chat: Chat):
 
     assert first["drafted_id"] == again["drafted_id"]
     assert len(chat.drafter.asked) == 1
+
+
+async def test_the_offered_ids_go_to_the_runtime_and_come_back_to_the_portal(chat: Chat):
+    """C06: a reply's offered reaches the Portal, and the Portal's previous.offered reaches the
+    runtime as it was sent, for the runtime to look up in the facts."""
+    which = "Which workflow do you mean? Tap one, then say what to change."
+    chat.answers.result = Answered(
+        answer=FreeReplyAnswer(
+            form="clarify",
+            text=which,
+            choices=["Weekly KAN bug list", "Weekly OPS bug list"],
+            offered=["uc_kan", "uc_ops"],
+        )
+    )
+    reply = await chat.say("carol", "Change the other one.")
+    assert (reply["answer"], reply["offered"]) == ("reply", ["uc_kan", "uc_ops"])
+
+    offered = ["uc_kan", "uc_ops"]
+    previous = {"request": "Change the other one.", "kind": "reply_clarify", "offered": offered}
+    r = await chat.client.post(
+        ANSWER,
+        json={"text": "The second one.", "previous": previous},
+        headers={"X-Dev-User": "carol"},
+    )
+    assert r.status_code == 200, r.text
+    sent = chat.answers.previous[-1]
+    assert sent is not None and sent.offered == ["uc_kan", "uc_ops"]

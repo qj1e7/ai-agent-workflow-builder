@@ -62,8 +62,8 @@ const CHANGE = 'Make it 10 am instead.'
 const B_TASK = 'Summarise open bugs in KAN'
 const B_MORE = 'and send it to me'
 
-const CLARIFY: PlannerReply = { trace_id: null, answer: 'reply', form: 'clarify', text: 'What should the ticket be called?', choices: ['Weekly review', 'Release check'], offer: null, looked_at: [], about: [], software: null, parts: [] }
-const ANSWER: PlannerReply = { trace_id: null, answer: 'reply', form: 'answer', text: 'An Approver who is not a party approves it.', choices: [], offer: null, looked_at: [], about: [], software: null, parts: [] }
+const CLARIFY: PlannerReply = { trace_id: null, answer: 'reply', form: 'clarify', text: 'What should the ticket be called?', choices: ['Weekly review', 'Release check'], offer: null, looked_at: [], about: [], offered: [], software: null, parts: [] }
+const ANSWER: PlannerReply = { trace_id: null, answer: 'reply', form: 'answer', text: 'An Approver who is not a party approves it.', choices: [], offer: null, looked_at: [], about: [], offered: [], software: null, parts: [] }
 const DRAFT_STARTED: PlannerReply = { trace_id: null, answer: 'draft_started', drafted_id: DRAFTED_ID, refused: null, parts: [] }
 const TOO_SLOW = tooSlow as OfflineReply
 const TROUBLE = trouble as OfflineReply
@@ -178,8 +178,7 @@ async function moveOnToChatB(h: ReturnType<typeof harness>): Promise<void> {
 }
 
 describe('C04: a question while a draft is open for changes', () => {
-  // Missing today: sendText sends anything typed in change mode to the changes endpoint, a question included.
-  it.fails('C04: "Who would approve this?" and "Does that create a ticket now?" read the draft and make no new revision', async () => {
+  it('C04: "Who would approve this?" and "Does that create a ticket now?" read the draft and make no new revision', async () => {
     const h = harness({ [ALICE]: changingDesk('') }, (request) => (isChange(pathOf(request)) ? json(REVISION_3, 202) : json(ANSWER)))
     for (const question of ['Who would approve this?', 'Does that create a ticket now?']) {
       h.act(ALICE, { type: 'typed', text: question })
@@ -189,6 +188,56 @@ describe('C04: a question while a draft is open for changes', () => {
     }
     expect(h.seen.filter(isDraftWrite)).toEqual([])
     expect(h.desk(ALICE).thread.messages.filter((m) => m.kind === 'drafted')).toEqual([])
+  })
+
+  it('C04: a question names the draft it is about, and the draft stays open for a change', async () => {
+    const h = harness({ [ALICE]: changingDesk('') }, (request) => (isChange(pathOf(request)) ? json(REVISION_3, 202) : json(ANSWER)))
+    h.act(ALICE, { type: 'typed', text: 'Who would approve this?' })
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isPlanner).map((seen) => seen.body)).toEqual([expect.objectContaining({ text: 'Who would approve this?', drafted_id: DRAFTED_ID })])
+    expect(h.desk(ALICE).changing).toEqual(CHANGING)
+  })
+
+  it('C04: a change typed in the same box still goes to the draft as a change', async () => {
+    const h = harness({ [ALICE]: changingDesk('') }, (request) => (isChange(pathOf(request)) ? json(REVISION_3, 202) : json(ANSWER)))
+    h.act(ALICE, { type: 'typed', text: CHANGE })
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isChange).map((seen) => seen.body)).toEqual([expect.objectContaining({ words: CHANGE })])
+    expect(h.seen.filter(isPlanner)).toEqual([])
+  })
+})
+
+describe('C06: two similar drafts and "The second one."', () => {
+  const WHICH: PlannerReply = { ...CLARIFY, text: 'Which workflow do you mean? Tap one, then say what to change.', choices: ['Weekly KAN bug list', 'Weekly OPS bug list'], offered: ['uc_kan', 'uc_ops'] }
+  const listed = (): Desk => ({ ...EMPTY_DESK, thread: answeredIn(EMPTY, 'Change the other one.', WHICH) })
+
+  it('C06: "The second one." goes with the ids of the drafts listed before, in the order they were shown', async () => {
+    const h = harness({ [ALICE]: listed() }, () => json(ANSWER))
+    h.act(ALICE, { type: 'typed', text: 'The second one.' })
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    const [body] = h.seen.filter(isPlanner).map((seen) => seen.body as { text: string; previous: Record<string, unknown> })
+    expect(body?.text).toBe('The second one.')
+    expect(body?.previous).toMatchObject({ kind: 'reply_clarify', offered: ['uc_kan', 'uc_ops'] })
+  })
+
+  it('C06: a tapped choice goes with the same ids', async () => {
+    const h = harness({ [ALICE]: listed() }, () => json(ANSWER))
+    h.chat(signedIn(ALICE)).sendWords('Weekly OPS bug list')
+    await settle()
+    const [body] = h.seen.filter(isPlanner).map((seen) => seen.body as { previous: Record<string, unknown> })
+    expect(body?.previous).toMatchObject({ offered: ['uc_kan', 'uc_ops'] })
+  })
+
+  it('C06: a reply that listed nothing to pick sends no ids', async () => {
+    const h = harness({ [ALICE]: { ...EMPTY_DESK, thread: answeredIn(EMPTY, TASK, CLARIFY) } }, () => json(ANSWER))
+    h.act(ALICE, { type: 'typed', text: 'The second one.' })
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    const [body] = h.seen.filter(isPlanner).map((seen) => seen.body as { previous: Record<string, unknown> })
+    expect(body?.previous).not.toHaveProperty('offered')
   })
 })
 

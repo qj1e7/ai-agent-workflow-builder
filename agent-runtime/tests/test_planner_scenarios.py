@@ -135,9 +135,10 @@ def software_named(answer: PlannerAnswer) -> str | None:
 
 def previous_of(typed: str, result: Answered) -> PreviousTurn:
     """The turn before as the Portal sends it with the next message (`previousOf` in
-    threadState.ts): the whole request code composed for it, or else what was typed, the one
-    software named, the text of a question's or a reply's answer, and the answer's kind, with a
-    clarifying reply told apart."""
+    threadState.ts, and `offeredOf` in offered.ts): the whole request code composed for it, or
+    else what was typed, the one software named, the text of a question's or a reply's answer,
+    the answer's kind, with a clarifying reply told apart, and the stable ids of the workflows a
+    reply listed to pick from."""
     answer = result.answer
     text = answer.text if isinstance(answer, QuestionAnswer | FreeReplyAnswer) else None
     clarify = isinstance(answer, FreeReplyAnswer) and answer.form == "clarify"
@@ -146,6 +147,7 @@ def previous_of(typed: str, result: Answered) -> PreviousTurn:
         software=software_named(answer),
         answer=text,
         kind="reply_clarify" if clarify else answer.kind,
+        offered=answer.offered if isinstance(answer, FreeReplyAnswer) else [],
     )
 
 
@@ -459,8 +461,12 @@ def test_c05_make_it_10am_with_two_drafts_picks_neither(mode: PlannerMode) -> No
 
 C06_FIRST = "Change the other one."
 C06_SECOND = "The second one."
-KAN_DRAFT = WorkflowFact(name="Weekly KAN bug list", state="draft", last_run=None, last_run_at=None)
-OPS_DRAFT = WorkflowFact(name="Weekly OPS bug list", state="draft", last_run=None, last_run_at=None)
+KAN_DRAFT = WorkflowFact(
+    id="uc_kan", name="Weekly KAN bug list", state="draft", last_run=None, last_run_at=None
+)
+OPS_DRAFT = WorkflowFact(
+    id="uc_ops", name="Weekly OPS bug list", state="draft", last_run=None, last_run_at=None
+)
 LISTED = PlannerFacts(workflows=[KAN_DRAFT, OPS_DRAFT])
 REORDERED = PlannerFacts(workflows=[OPS_DRAFT, KAN_DRAFT])
 """The same two drafts, sent in the other order on the next turn."""
@@ -495,10 +501,7 @@ def c06_second(mode: PlannerMode) -> Answered:
     return ask(mode, C06_SECOND, [NAMES_NOTHING, CLEAN], [again], previous, REORDERED)[0]
 
 
-@pytest.mark.parametrize(
-    "mode",
-    modes(rules="C06: 'the other one' is taken as a workflow name and crossed as only_schedule"),
-)
+@pytest.mark.parametrize("mode", modes())
 def test_c06_change_the_other_one_lists_both_drafts_and_asks(mode: PlannerMode) -> None:
     """The answer names both drafts and asks which one, crossing nothing: the person hasn't said
     what to change yet."""
@@ -510,15 +513,7 @@ def test_c06_change_the_other_one_lists_both_drafts_and_asks(mode: PlannerMode) 
     assert crossed(result) == []
 
 
-@pytest.mark.parametrize(
-    "mode",
-    modes(
-        rules="C06: the choices listed before never reach the runtime, so the ordinal binds to "
-        "nothing",
-        ai_led="C06: the choices listed before never reach the runtime, so the ordinal binds to "
-        "nothing",
-    ),
-)
+@pytest.mark.parametrize("mode", modes())
 def test_c06_the_second_one_binds_to_the_second_draft_listed(mode: PlannerMode) -> None:
     """The second draft listed was the OPS one. The answer names it alone, though the facts now
     list it first, and asks what to change."""
@@ -557,14 +552,7 @@ def c07(mode: PlannerMode) -> Answered:
     return ask(mode, C07, [ABOUT_THEIRS], [tool("show", what="workflows")], facts=facts)[0]
 
 
-@pytest.mark.parametrize(
-    "mode",
-    modes(
-        rules="C07: only 'explain' or 'what does it do' explains a workflow, and both parts "
-        "are crossed",
-        ai_led="C07: no tool explains a workflow, and both parts are crossed as not followed",
-    ),
-)
+@pytest.mark.parametrize("mode", modes())
 def test_c07_show_me_what_would_happen_gives_a_read_only_preview(mode: PlannerMode) -> None:
     """The answer explains what the workflow in focus would do, which is the Planner's read-only
     preview, and crosses neither part of the message."""
@@ -711,14 +699,7 @@ def test_c17_why_did_it_stop_shows_the_stopped_run(mode: PlannerMode) -> None:
     assert result.asks_for_a_task is False
 
 
-@pytest.mark.parametrize(
-    "mode",
-    modes(
-        rules="C17: 'Help me fix that.' is read alone, gets the didn't follow reply and "
-        "asks_for_a_task",
-        ai_led="C17: the stopped run is shown, but the fix request is crossed and asks_for_a_task",
-    ),
-)
+@pytest.mark.parametrize("mode", modes())
 def test_c17_help_me_fix_that_stays_with_the_stopped_run(mode: PlannerMode) -> None:
     """The answer stays with the run that stopped, and crosses nothing. "Help me fix that." is
     never handed on as a task of its own, so no new draft is built from those words."""

@@ -991,7 +991,18 @@ some."""
 type WorkflowName = Annotated[str, StringConstraints(max_length=80)]
 
 
+type WorkflowId = Annotated[str, StringConstraints(min_length=1, max_length=64)]
+"""A workflow's stable id on the platform, which a rename or a new order of the list never moves."""
+OFFERED_LIMIT: Final = 4
+
+
 class WorkflowFact(WireModel):
+    id: WorkflowId | None = Field(
+        default=None,
+        description="The workflow's stable id. Code binds a pick such as the second one to it, "
+        "never to where the workflow sits in this list. Left out when the platform sent none.",
+        exclude_if=lambda id: id is None,
+    )
     name: WorkflowName
     state: Literal["draft", "on", "paused", "turned_off"] = Field(
         description="turned_off: the platform turned it off, because a system it uses moved or "
@@ -1063,6 +1074,33 @@ class WatchlistScheduleFact(WireModel):
     at: str = Field(pattern=CLOCK_PATTERN, description="24-hour time, as 09:00.")
 
 
+class DraftFact(WireModel):
+    """The drafted workflow open for a change in the chat, sent with a message code read as a
+    question about it, as "Who would approve this?" (C04). Every field is in code's own words,
+    read when the question arrived, so the answer never comes from a model's guess about policy."""
+
+    name: WorkflowName | None = Field(description="Its name. Null before its first plan.")
+    state: str = Field(
+        max_length=40, description="Its state, in the words its card uses, as Draft."
+    )
+    revision: int = Field(ge=1, description="Its newest revision.")
+    live: bool = Field(
+        description="Whether it is deployed to live. A draft never runs on its schedule, and "
+        "nothing it does happens until Deploy to live puts it live."
+    )
+    what_it_does: str | None = Field(
+        default=None,
+        max_length=600,
+        description="When it runs, what it reads and what it changes, as its card says it in "
+        "short. Null before its first plan.",
+    )
+    approval: str = Field(
+        max_length=600,
+        description="Who approves its Deploy to live under the approval control now, and any "
+        "request already waiting, as its card says it.",
+    )
+
+
 class PlannerFacts(WireModel):
     """What the platform holds for the signed-in person at the moment of the question. A section
     that is None was not sent, and the answer may not claim to have looked at it."""
@@ -1092,6 +1130,12 @@ class PlannerFacts(WireModel):
         max_length=40,
         description="The Jira project the Software watchlist raises its upgrade tickets in. None "
         "when it was not read, so a ticket asked for in any named project is not its own.",
+    )
+    open_draft: DraftFact | None = Field(
+        default=None,
+        description="The drafted workflow open for a change, sent only with a question about it. "
+        "The question is answered from the facts in the read-only question lane, and nothing is "
+        "drafted, changed or deployed.",
     )
 
     def workflow_names(self) -> list[str]:
@@ -1129,6 +1173,14 @@ class PreviousTurn(WireModel):
         max_length=40,
         description="The kind of answer the Planner gave, such as question or watchlist. Client "
         "input: it only decides whether a follow-up applies.",
+    )
+    offered: list[WorkflowId] = Field(
+        default_factory=list[str],
+        max_length=OFFERED_LIMIT,
+        description="The stable ids of the workflows the Planner's reply listed to pick from, in "
+        "the order it showed them (its offered). Client input: code looks each up in the facts, "
+        "so an id that isn't there binds to nothing. Left out when the reply listed none.",
+        exclude_if=lambda offered: not offered,
     )
 
 
@@ -1525,6 +1577,15 @@ class FreeReplyAnswer(WireModel):
         "facts hold it. The Portal draws each one's state line. Left out when empty, so a reply "
         "that names none reads as it did before ADR 0049.",
         exclude_if=lambda about: not about,
+    )
+    offered: list[WorkflowId] = Field(
+        default_factory=list[str],
+        max_length=OFFERED_LIMIT,
+        description="The stable ids of the workflows the reply lists to pick from, in the order "
+        "it shows them. Only code sets them, for a reply that asks which workflow to change. The "
+        "Portal sends them back as previous.offered, so the second one means the second one "
+        "shown, whatever order the facts list them in next. Left out when the reply lists none.",
+        exclude_if=lambda offered: not offered,
     )
     software: str | None = Field(
         default=None,

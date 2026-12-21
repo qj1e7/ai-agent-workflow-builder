@@ -751,6 +751,8 @@ def drafted_fixtures() -> dict[str, WireModel]:
             }
         ),
         "builder/drafted.ready.json": ready,
+        # A request with a part the Planner crossed before the drafter read it (C09).
+        "builder/drafted.left-out.json": ready.model_copy(update={"left_out": ["send a fax"]}),
         "builder/drafted.sandbox-built.json": ready,
         "builder/drafted.sandbox-open.json": ready.model_copy(
             update={

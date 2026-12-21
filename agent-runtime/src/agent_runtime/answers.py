@@ -100,6 +100,7 @@ from agent_runtime.follow_ups import (
     named_before,
     named_when_asked,
     plain_software,
+    stays_with_the_stopped_run,
     watch_offer_of,
 )
 from agent_runtime.free_reply import dead_end, fallback_of, reply_to
@@ -110,6 +111,8 @@ from agent_runtime.parts import (
     OWN_TIME,
     OWN_WORK_NOTE,
     a_lone_write,
+    all_answered,
+    all_asked,
     asks_how_to_start,
     locate,
     only_about_the_app,
@@ -127,7 +130,12 @@ from agent_runtime.planner import (
     visible_words,
     whole_word_of,
 )
-from agent_runtime.questions import answer_question, is_fallback, question_messages
+from agent_runtime.questions import (
+    answer_question,
+    could_not_answer,
+    is_fallback,
+    question_messages,
+)
 from agent_runtime.reading import (
     BY_HAND,
     FILLED_IN,
@@ -186,6 +194,7 @@ from agent_runtime.watch_words import (
     watches_it,
     watches_them,
 )
+from agent_runtime.which_one import which_one
 
 __all__ = [
     "SkipRead",
@@ -2022,9 +2031,12 @@ def answer_task(
     refused = word_rule_refusal(request.task)
     if refused is not None:
         return Answered(answer=refused, parts=parts_of(None, request.task, refused))
-    explained = explained_first(request)
+    explained = explained_first(request) or followed_up_first(request) or which_one_first(request)
     if explained is not None:
         return explained
+    drafted = about_the_open_draft(request, chat_for)
+    if drafted is not None:
+        return drafted
     composed = composed_request(request) if task_state_on() else None
     if composed is not None:
         # The whole request code composed is answered as if typed whole, every check again.
@@ -2091,6 +2103,42 @@ def explained_first(request: AnswerRequest) -> Answered | None:
     if explained is None:
         return None
     return Answered(answer=explained, parts=parts_of(None, request.task, explained, request.facts))
+
+
+def about_the_open_draft(request: AnswerRequest, chat_for: ChatFor) -> AnswerResult | None:
+    """A question about the drafted workflow open for a change, which code in the Portal told
+    from a change (C04), goes straight to the read-only question lane with that draft in the
+    facts: no reading of a task, no card, no edit, and no task asked for, so nothing is drafted,
+    changed or deployed. Each part is ticked, as the answer is to the whole question. A refusal
+    and an explanation come first, as for any request."""
+    if request.facts is None or request.facts.open_draft is None:
+        return None
+    asked = answer_question(request, chat_for)
+    if isinstance(asked, ModelProblem):
+        return asked
+    answer = asked if asked is not None else could_not_answer()
+    return Answered(answer=answer, parts=all_answered(request.task), asks_for_a_task=False)
+
+
+def followed_up_first(request: AnswerRequest) -> Answered | None:
+    """A follow-up code answers with no model call: "Help me fix that." right after the stopped
+    run was shown stays with that run (`stays_with_the_stopped_run`), every part ticked, and asks
+    for no task, so the platform never drafts from those words."""
+    stopped = stays_with_the_stopped_run(request)
+    if stopped is None:
+        return None
+    return Answered(answer=stopped, parts=all_answered(request.task), asks_for_a_task=False)
+
+
+def which_one_first(request: AnswerRequest) -> Answered | None:
+    """Code's answer, with no model call, to "Change the other one." and "The second one."
+    (`which_one`): the workflows to pick from with their stable ids, or the one workflow a pick
+    binds to by id, and the question of what to change. Every part is that question, and no task
+    is asked for, so nothing is changed or drafted from those words (C06)."""
+    which = which_one(request)
+    if which is None:
+        return None
+    return Answered(answer=which, parts=all_asked(request.task), asks_for_a_task=False)
 
 
 def _answer(read: TaskRead, request: AnswerRequest, chat_for: ChatFor) -> PlannerAnswer:

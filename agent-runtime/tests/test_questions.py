@@ -12,12 +12,14 @@ from agent_runtime.contract import (
     AbilitiesAnswer,
     Answered,
     AnswerRequest,
+    DraftFact,
     EditAnswer,
     NeedsYouFact,
     PauseAnswer,
     PlannerFacts,
     PreviousTurn,
     QuestionAnswer,
+    RefusedAnswer,
     SetupCardAnswer,
     WatchedFact,
     WatchlistAnswer,
@@ -27,8 +29,10 @@ from agent_runtime.contract import (
 from agent_runtime.contracts import answer_request
 from agent_runtime.fixed_replies import didnt_follow
 from agent_runtime.parts import parts_of
+from agent_runtime.planner_led import led
 from agent_runtime.questions import (
     COULD_NOT_ANSWER,
+    OPEN_DRAFT_RULE,
     QUESTION_SYSTEM,
     QuestionReply,
     answer_of_reply,
@@ -591,3 +595,73 @@ def test_a_question_beside_a_new_workflow_read_as_a_ticket_still_reaches_the_lan
     )
     out = decided(task, first)
     assert isinstance(out, AskTheQuestionLane) and out.first_on_reject
+
+
+# C04: a question about the drafted workflow open for a change.
+
+OPEN_DRAFT = DraftFact(
+    name="Release check",
+    state="Draft",
+    revision=2,
+    live=False,
+    what_it_does="Every Monday at 9am, it reads new LangGraph releases and creates a Jira ticket.",
+    approval="Deploy to live asks 1 Approver who did not make or change it to approve it.",
+)
+ABOUT_THE_DRAFT = PlannerFacts(watchlist=WATCHED, open_draft=OPEN_DRAFT)
+
+
+def about_the_draft(task: str) -> AnswerRequest:
+    return AnswerRequest(task=task, model=answer_request().model, facts=ABOUT_THE_DRAFT)
+
+
+@pytest.mark.parametrize("task", ["Who would approve this?", "Does that create a ticket now?"])
+def test_a_question_about_the_open_draft_goes_straight_to_the_lane_with_the_draft(task: str):
+    """Code in the Portal told the question from a change, so no reading of a task runs: the one
+    model call is the read-only lane, told about the draft, and nothing is asked for."""
+    said = "One Approver who didn't make it approves it. Nothing runs until then."
+    chat = ScriptedChat(structured=[QuestionReply(about_their_data=True, text=said)])
+
+    result = answer_task(about_the_draft(task), lambda timeout: chat)
+
+    assert isinstance(result, Answered)
+    assert result.answer == QuestionAnswer(text=said, looked_at=["watchlist"])
+    assert result.asks_for_a_task is False
+    assert {p.mark for p in result.parts} == {"will_do"}
+    assert [shape.__name__ for shape in chat.asked] == ["QuestionReply"]
+    system, user = (cast(tuple[str, str], m)[1] for m in chat.calls[0])
+    assert OPEN_DRAFT_RULE in system
+    assert '"open_draft":' in user and OPEN_DRAFT.approval in user
+
+
+def test_the_ai_led_planner_sends_a_question_about_the_open_draft_to_the_lane_too():
+    chat = ScriptedChat(structured=[QuestionReply(about_their_data=True, text="One Approver.")])
+
+    result = led(about_the_draft("Who would approve this?"), lambda timeout: chat)
+
+    assert result.tools == ("front_open_draft",)
+    assert isinstance(result.result, Answered)
+    assert result.result.answer == QuestionAnswer(text="One Approver.", looked_at=["watchlist"])
+    assert result.result.asks_for_a_task is False
+
+
+def test_a_lane_no_about_the_open_draft_is_the_fixed_text_and_still_asks_for_nothing():
+    chat = ScriptedChat(structured=[QuestionReply(about_their_data=False)])
+
+    result = answer_task(about_the_draft("Who would approve this?"), lambda timeout: chat)
+
+    assert isinstance(result, Answered)
+    assert result.answer == could_not_answer()
+    assert result.asks_for_a_task is False
+
+
+def test_a_refusal_still_comes_before_a_question_about_the_open_draft():
+    chat = ScriptedChat()
+
+    result = answer_task(about_the_draft("Can I approve my own draft?"), lambda timeout: chat)
+
+    assert isinstance(result, Answered) and isinstance(result.answer, RefusedAnswer)
+    assert chat.calls == []
+
+
+def test_without_an_open_draft_the_lane_has_no_draft_rule():
+    assert OPEN_DRAFT_RULE not in QUESTION_SYSTEM

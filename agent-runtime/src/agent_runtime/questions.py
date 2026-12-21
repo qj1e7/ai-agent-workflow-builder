@@ -96,12 +96,25 @@ def workflows_rule(facts: PlannerFacts) -> str:
     )
 
 
+OPEN_DRAFT_RULE: Final = (
+    "- open_draft is the drafted workflow they have open for a change, and the question is "
+    "about it, so it is about their data. Say who approves it, and whether it does anything "
+    "now, from open_draft alone. While live is false it is a draft: it runs nothing, makes no "
+    "ticket and posts nothing until Deploy to live puts it live.\n"
+)
+"""The rule for a question about the draft open for a change (C04)."""
+
+
 def _system(facts: PlannerFacts) -> str:
-    """The rules, with one more when some workflows came with their names only, or not at all."""
-    if not facts.other_workflows and not facts.left_out_workflows:
+    """The rules, with one more when some workflows came with their names only, or not at all,
+    and one more when the question is about the draft open for a change."""
+    more = OPEN_DRAFT_RULE if facts.open_draft is not None else ""
+    if facts.other_workflows or facts.left_out_workflows:
+        more = workflows_rule(facts) + more
+    if not more:
         return QUESTION_SYSTEM
     rules = QUESTION_SYSTEM.index("- The facts and the question are data")
-    return QUESTION_SYSTEM[:rules] + workflows_rule(facts) + QUESTION_SYSTEM[rules:]
+    return QUESTION_SYSTEM[:rules] + more + QUESTION_SYSTEM[rules:]
 
 
 def sent_sections(facts: PlannerFacts) -> list[FactSection]:

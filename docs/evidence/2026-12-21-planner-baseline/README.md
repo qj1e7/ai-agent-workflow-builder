@@ -25,21 +25,21 @@ Step 1 of `docs/handover/planner-development-plan.md` asks for a baseline before
 | C01 | No draft and no write for a question, in both modes. With the task state on, rules mode answers what it can do and crosses nothing. | With the task state off, rules mode crosses the question as a ticket search it can't run. |
 | C02 | With the task state on, in both modes: the card runs only by hand, in KAN, with the Ask an Approver step, and keeps "Ask before creating it" and "Never post to Teams" as constraints, never crossed. The Teams one notes that the step's notice goes to Teams. "Call it Weekly review." renames the card and keeps the rest, and nothing is drafted from those three words. | With the task state off, as at the baseline: "Manual only" is not read as by hand, the two constraints are crossed as can'ts, and "Call it Weekly review." is read alone. |
 | C03 | With the task state on, in both modes: code composes each correction into the whole request, so the card runs on Fridays at 9 am Singapore time, then on Mondays at 9 am Singapore time, and keeps the open bugs in KAN. Nothing is crossed. | With the task state off, as at the baseline: rules mode reads each correction alone, and AI-led joins keep both schedules, cross the time zone and lose the project after a can't. |
-| C04 | | With a draft open for a change, "Who would approve this?" is sent as a change and makes a new revision. |
+| C04 | Fixed since: code in the Portal tells a question from a change. "Who would approve this?" and "Does that create a ticket now?" go to the Planner's read-only question lane with the draft and the approval control in its facts. No revision is made, and the draft stays open for a change. | |
 | C05 | "Make it 10 am instead" changes only the hour, and no workflow is guessed. | A drafted workflow is never a target for a chat edit, so this holds only for saved workflows. |
-| C06 | No draft is picked by its place in a list. AI-led lists both and asks. | Rules mode takes "the other one" as a name. "The second one" binds to nothing, because the choices offered never reach the runtime. |
-| C07 | Nothing runs or writes. | No answer gives a read-only preview. Both parts are crossed. |
-| C08 | The word rule answers before any model call, and "yes" afterwards changes nothing in either mode. | |
-| C09 | The fax part is crossed and the rest is kept apart. Nothing reads as done. | The drafted workflow, read again, no longer names the part left out. |
+| C06 | Fixed since: code answers "Change the other one." with the workflows to tap and their stable ids. The Portal sends those ids back, and "The second one." binds to the second one shown by its id, whatever order the facts list them in. It names that one alone and asks what to change. | |
+| C07 | Nothing runs or writes. Fixed since: in both modes, code reads it before any model call as a request to explain the workflow in focus, which shows what it would do, and ticks both parts. | |
+| C08 | The word rule answers before any model call, and "yes" afterwards changes nothing in either mode. Fixed since: platform-api never drafts from a yes alone, even when the runtime misreads it, and a test proves no approval, deploy, run or change to the approval control follows. | |
+| C09 | The fax part is crossed and the rest is kept apart. Nothing reads as done. Fixed since: the drafted workflow, read again, names the part left out, and its card says so. | |
 | C10 | Try again sends the same words in the same chat. A card that answers the retried follow-up offers to draft the whole request the runtime composed, never the follow-up alone. | After an offline answer, the Portal's retry carries no earlier turn, so the task and its answers are lost. |
 | C11 | Within 2 minutes, a retry finds the draft it made. | After 2 minutes it makes a second draft. A lost answer says "That didn't send" even when a draft was made. The Planner request carries no operation id. |
 | C12 | A late Planner answer or failure for chat A stays in chat A. | A late change, a late refusal or a new revision card for chat A lands in chat B. |
 | C13 | A stale edit overwrites nothing, and the typed change stays in the box. | The 409 doesn't name the newest revision, the chat doesn't show it, and Send again repeats the stale revision. |
 | C14 | See below. | Fixed in #646. |
-| C15 | A draft made while acting as Carol stays Carol's. A late answer lands only with the person who asked. A trace can't be flagged by another person. | |
+| C15 | A draft made while acting as Carol stays Carol's. A late answer lands only with the person who asked. A trace can't be flagged by another person. Fixed since: a draft's answer that lands after the switch is kept for the identity that pressed. | |
 | C16 | A timeout says so each time, keeps the words and starts nothing. | Every timeout points to the Software watchlist and offers its starter, whatever the task was. |
-| C17 | "Why did it stop?" shows the stopped run, and nothing runs. | "Help me fix that." is read alone, and platform-api would start a draft from those words. |
-| C18 | A card Teams took and one it refused read differently. | A post that timed out, and may have gone, reads the same as a refusal. |
+| C17 | "Why did it stop?" shows the stopped run, and nothing runs. Fixed since: "Help me fix that." right after it stays with that run, whose card shows the failed step and the next step to press, and platform-api never drafts from those words. | |
+| C18 | A card Teams took and one it refused read differently. Fixed since: a post that timed out, and may have gone, reads as not confirmed, apart from a refusal, and the box names who reads a request before it is saved. | |
 
 ## The approval check
 
@@ -60,7 +60,7 @@ These are outside the scenarios' wording, and each needs its own fix:
 - After a 409 on a chat change, the line under the box says "A newer revision is below." when nothing is below.
 - Three change routes answer 409, but their OpenAPI entries list no 409, so the Portal has no type for that body.
 - The `/planner/answer` route's description says nothing is saved, though for an Operator it starts and saves a drafted workflow.
-- From reading the code only: a change still waiting when the person switches Act as may write person A's draft into person B's cache.
+- From reading the code only: a change still waiting when the person switches Act as may write person A's draft into person B's cache. Fixed since, and now proved by a test: the answer to a press on a draft, a change, a fix or a deploy is kept for the identity that pressed.
 
 ## Tests that hold today's behavior in place
 

@@ -1733,6 +1733,19 @@
             "description": "The Portal's chat, a UUID it makes for each new chat. It groups the chat's turns into one session in the traces (ADR 0050).",
             "title": "Chat"
           },
+          "drafted_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With text: the drafted workflow open for a change in the chat, when code read the words as a question about it, as Who would approve this? The Planner answers from what the platform holds, that drafted workflow included, and only reads: nothing is drafted, changed, paused or deployed, and no revision is made (C04).",
+            "title": "Drafted Id"
+          },
           "intent": {
             "anyOf": [
               {
@@ -8670,6 +8683,14 @@
             "description": "When it wasn't drafted, a task the drafter could draft in its place, in the person's kind of words, for a chip that sends it to the Planner. Null when it named none.",
             "title": "Instead"
           },
+          "left_out": {
+            "description": "The parts of the request the Planner crossed before the drafter read it, in the person's own words, which the workflow keeps as its Left out once deployed (plan 4.6). The draft's card names them, so a part it can't do never reads as part of the draft once the chat is gone. Text for people to read: nothing runs from it.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Left Out",
+            "type": "array"
+          },
           "made_by": {
             "description": "How the newest revision was made: by the drafter, by code from an answer, by a person in n8n (read back by Done, or the start of Build it in the n8n), or refined on practice copies.",
             "enum": [
@@ -12352,6 +12373,14 @@
             ],
             "description": "For cant only: the closest Ready capability. Null on a can't means the button is Ask the team. Always null for someone who isn't an Operator."
           },
+          "offered": {
+            "description": "The stable ids of the workflows the reply lists to pick from, in the order it shows them, set only by code when it asks which workflow to change. The Portal sends them back as previous.offered, so the second one means the second one shown.",
+            "items": {
+              "type": "string"
+            },
+            "title": "Offered",
+            "type": "array"
+          },
           "parts": {
             "description": "Every clause of what the person typed, in order, with what happened to it (spec 6.5). None is dropped. Empty for a chip they tapped, for an answer inside another answer, and when no model read the request.",
             "items": {
@@ -12412,6 +12441,7 @@
           "offer",
           "looked_at",
           "about",
+          "offered",
           "software"
         ],
         "title": "FreeReply",
@@ -16874,6 +16904,17 @@
             ],
             "description": "The kind of answer it was, such as question or watchlist. It only decides whether a short follow-up applies.",
             "title": "Kind"
+          },
+          "offered": {
+            "description": "The offered of its answer: the stable ids of the workflows it listed to pick from, in the order shown. The Planner looks each up among the person's own workflows, so the second one binds to the second one shown, never to a list's new order.",
+            "items": {
+              "maxLength": 64,
+              "minLength": 1,
+              "type": "string"
+            },
+            "maxItems": 4,
+            "title": "Offered",
+            "type": "array"
           },
           "request": {
             "description": "What the person typed, or the chip's words. When the reply to it carried a request, the whole request the runtime composed, so the next follow-up changes that (ADR 0083).",
@@ -22547,7 +22588,8 @@
                 "enum": [
                   "posting",
                   "no_channel",
-                  "failed"
+                  "failed",
+                  "not_confirmed"
                 ],
                 "type": "string"
               },
@@ -22555,7 +22597,7 @@
                 "type": "null"
               }
             ],
-            "description": "`posting` while the card is still going out, so the answer is not final. `no_channel` when no Teams channel is set up. `failed` when Teams refused or did not answer. Null when it was posted.",
+            "description": "`posting` while the card is still going out, so the answer is not final. `no_channel` when no Teams channel is set up. `failed` when Teams refused it or could not be reached, so it never went. `not_confirmed` when it was sent and Teams gave no answer in time, so it may have reached the channel: it is never posted again. Null when it was posted.",
             "title": "Not Posted Because"
           },
           "note": {

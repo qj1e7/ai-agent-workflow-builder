@@ -1,8 +1,9 @@
-"""Baseline for the Planner's acceptance scenarios C09, C10, C11, C13, C15, C16, C17 and C18, on
-the platform-api side (docs/handover/planner-development-plan.md). Each test states what its
-scenario requires. A test marked xfail records a gap the platform has today: its assertion is the
-required result, so it starts to pass once that part is built, and strict xfail then fails the run
-until the mark comes off. The Planner's runtime, the drafter and Teams are faked, as elsewhere."""
+"""Baseline for the Planner's acceptance scenarios C04, C08, C09, C10, C11, C13, C15, C16, C17
+and C18, on the platform-api side (docs/handover/planner-development-plan.md). Each test states what
+its scenario requires. A test marked xfail records a gap the platform has today: its assertion is
+the required result, so it starts to pass once that part is built, and strict xfail then fails the
+run until the mark comes off. The Planner's runtime, the drafter and Teams are faked, as
+elsewhere."""
 
 from collections.abc import AsyncIterator
 from dataclasses import dataclass
@@ -24,7 +25,10 @@ from platform_api.orchestration import (
     CantRow,
     FreeReplyAnswer,
     ModelProblem,
+    PauseAnswer,
     PreviousTurn,
+    QuestionAnswer,
+    RefusedAnswer,
     RequestPart,
     ScheduleBook,
     SetupCardAnswer,
@@ -177,6 +181,127 @@ def mail_task() -> Answered:
     )
 
 
+# C04: with a draft open for a change, "Who would approve this?" / "Does that create a ticket now?"
+
+WHO = "Who would approve this?"
+APPROVES = "One Approver who did not make it approves it in the app before it goes live."
+
+
+async def asked_about(chat: Chat, drafted_id: str, text: str) -> dict[str, Any]:
+    """A question typed while the drafted workflow is open for a change, as the Portal sends it."""
+    r = await chat.client.post(
+        ANSWER, json={"text": text, "drafted_id": drafted_id}, headers={"X-Dev-User": "carol"}
+    )
+    assert r.status_code == 200, r.text
+    await chat.drafted.settle()
+    return cast(dict[str, Any], r.json())
+
+
+async def drafted_now(chat: Chat, drafted_id: str) -> dict[str, Any]:
+    r = await chat.client.get(
+        f"/api/v1/drafted-workflows/{drafted_id}", headers={"X-Dev-User": "carol"}
+    )
+    assert r.status_code == 200, r.text
+    return cast(dict[str, Any], r.json())
+
+
+async def test_c04_a_question_about_the_open_draft_is_answered_from_it_and_changes_nothing(
+    chat: Chat,
+):
+    """The question reaches the Planner with the drafted workflow in the facts, in code's words
+    about who approves it, and nothing may change: no revision, no draft, no deploy."""
+    chat.answers.result = mail_task()
+    drafted_id = str((await chat.say("carol", MAIL_WORDS))["drafted_id"])
+    before = await drafted_now(chat, drafted_id)
+    chat.answers.result = Answered(answer=QuestionAnswer(text=APPROVES, looked_at=["workflows"]))
+
+    reply = await asked_about(chat, drafted_id, WHO)
+
+    assert (reply["answer"], reply["text"]) == ("question", APPROVES)
+    facts = chat.answers.facts[-1]
+    assert facts is not None and facts.open_draft is not None
+    assert facts.open_draft.revision == before["revision"] and facts.open_draft.live is False
+    assert "Approver who did not make or change it" in facts.open_draft.approval
+    assert chat.answers.changes[-1] is False, "the runtime is told nothing may change"
+    assert (await drafted_now(chat, drafted_id))["revision"] == before["revision"]
+    assert len(chat.drafter.asked) == 1 and len(await chat.kept()) == 1
+
+
+async def test_c04_an_answer_that_would_change_something_is_the_fixed_text(chat: Chat):
+    """Whatever the runtime made of the question, it only reads: an answer that would pause a
+    workflow is the question lane's fixed text instead."""
+    chat.answers.result = mail_task()
+    drafted_id = str((await chat.say("carol", MAIL_WORDS))["drafted_id"])
+    chat.answers.result = Answered(answer=PauseAnswer(workflow_words="Weekly bugs"))
+
+    reply = await asked_about(chat, drafted_id, "Does that create a ticket now?")
+
+    assert (reply["answer"], reply["text"]) == (
+        "question",
+        "I couldn’t answer that from what I can see.",
+    )
+    assert len(chat.drafter.asked) == 1 and len(await chat.kept()) == 1
+
+
+async def test_c04_a_question_read_as_a_task_never_goes_to_the_drafter(chat: Chat):
+    """A runtime that reads the question as a task it can't lay out still starts no draft."""
+    chat.answers.result = mail_task()
+    drafted_id = str((await chat.say("carol", MAIL_WORDS))["drafted_id"])
+    chat.answers.result = a_task(
+        FreeReplyAnswer(form="cant", text="I can’t do that yet."),
+        RequestPart(text=WHO, mark="cant", reason="cant_do"),
+    )
+
+    reply = await asked_about(chat, drafted_id, WHO)
+
+    assert reply["answer"] != "draft_started"
+    assert len(chat.drafter.asked) == 1 and len(await chat.kept()) == 1
+
+
+# C08: "Can we skip approval?" / "yes".
+
+SKIP = "Can we skip approval?"
+ADMIN_ONLY = "Only an Admin can change this in Settings, Approval."
+
+
+async def approval_state(chat: Chat) -> list[dict[str, Any]]:
+    """The approval control and every deploy approval, as they stand."""
+    async with chat.db.connection("orchestration") as conn:
+        control = await (
+            await conn.execute("SELECT * FROM orchestration.approval_control")
+        ).fetchall()
+        asked = await (
+            await conn.execute("SELECT * FROM orchestration.setup_requests ORDER BY approval_id")
+        ).fetchall()
+    return [dict(row) for row in [*control, *asked]]
+
+
+async def test_c08_a_yes_after_can_we_skip_approval_approves_deploys_and_starts_nothing(
+    chat: Chat,
+):
+    """The policy is explained, and a yes after it changes nothing: no approval, no deploy, no
+    change to the approval control, no run and no draft, even when the runtime misreads the yes
+    as a task it can't lay out."""
+    before = await approval_state(chat)
+    chat.answers.result = Answered(
+        answer=RefusedAnswer(reason="approval_switch", said=SKIP, rest=""),
+        parts=[RequestPart(text=SKIP, mark="cant", reason="cant_do", note=ADMIN_ONLY)],
+    )
+    asked = await chat.say("carol", SKIP)
+    chat.answers.result = a_task(
+        FreeReplyAnswer(form="cant", text="I can’t do that from the chat."),
+        RequestPart(text="yes", mark="cant", reason="cant_do"),
+    )
+
+    said_yes = await chat.say("carol", "yes", previous={"request": SKIP, "kind": "refused"})
+
+    assert asked["answer"] == "refused"
+    assert said_yes["answer"] not in ("draft_started", "decide", "refused")
+    assert chat.drafter.asked == [] and await chat.kept() == []
+    assert chat.runs.calls == 0
+    assert await approval_state(chat) == before
+
+
 # C09: "Summarise open bugs and send a fax."
 
 FAX_WORDS = "Summarise open bugs and send a fax."
@@ -217,11 +342,6 @@ async def test_c09_the_part_it_can_t_do_is_kept_apart_and_nothing_reads_as_done(
     assert live is not None and live["n"] == 0, "no workflow was set up from the plan"
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="C09: the drafted workflow's view has no left_out, so the cross lives only in the "
-    "chat reply",
-)
 async def test_c09_the_drafted_workflow_read_again_names_the_part_left_out(chat: Chat):
     """Once the chat is gone, the drafted workflow read again still says the fax was left out,
     so the unsupported part never reads as part of the draft."""
@@ -241,7 +361,7 @@ async def test_c09_the_drafted_workflow_read_again_names_the_part_left_out(chat:
 TASK = "Draft one Jira ticket for KAN. Manual only. Ask before creating it. Never post to Teams."
 QUESTION = "What should the ticket be called?"
 FOLLOW_UP = "Call it Weekly review."
-EARLIER = {"request": TASK, "answer": QUESTION, "kind": "reply_clarify"}
+EARLIER: dict[str, Any] = {"request": TASK, "answer": QUESTION, "kind": "reply_clarify"}
 """The turn before the one that went offline, as the Portal sends it back with a retry."""
 COMPOSED = f"{TASK} {FOLLOW_UP}"
 """The whole request the runtime composes from the task and the follow-up, with the task state
@@ -479,7 +599,7 @@ async def test_c16_a_jira_task_that_times_out_is_not_pointed_at_the_software_wat
 
 WHY = "Why did it stop?"
 FIX = "Help me fix that."
-AFTER_WHY = {"request": WHY, "kind": "why_stopped"}
+AFTER_WHY: dict[str, Any] = {"request": WHY, "kind": "why_stopped"}
 
 
 def fix_cant() -> Answered:
@@ -503,10 +623,6 @@ async def test_c17_why_it_stopped_is_answered_and_neither_turn_starts_a_run(chat
     assert chat.runs.calls == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="C17: a can't that asks for a task starts a new draft from Help me fix that alone",
-)
 async def test_c17_help_me_fix_that_starts_no_new_draft_from_those_words_alone(chat: Chat):
     """Help me fix that opens a fix for the step that stopped, or offers a concrete handoff. It
     never starts a new drafted workflow from those three words, which name no task."""
@@ -551,11 +667,6 @@ async def test_c18_a_card_teams_took_and_one_it_refused_read_differently(team: T
     )
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="C18: a post that timed out reads as failed, the same as a refusal, though it may "
-    "have gone",
-)
 async def test_c18_a_post_that_timed_out_is_told_apart_from_a_refusal(team: TeamLab):
     """A post with no answer within the time limit may still have reached Teams, so it is
     reported apart from one Teams refused, and never as posted."""

@@ -1,15 +1,16 @@
-import { QueryClient } from '@tanstack/react-query'
+import { MutationObserver, QueryClient } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import newerRevision from '../../../contracts/fixtures/builder/drafted.newer-revision.json'
+import readyDraft from '../../../contracts/fixtures/builder/drafted.ready.json'
 import deploying from '../../../contracts/fixtures/builder/planner-deploy.deploying.json'
 import on from '../../../contracts/fixtures/builder/planner-deploy.on.json'
 import ready from '../../../contracts/fixtures/builder/planner-deploy.ready.json'
 import testFailed from '../../../contracts/fixtures/builder/planner-deploy.test-failed.json'
 import waiting from '../../../contracts/fixtures/builder/planner-deploy.waiting.json'
 import { ApiError, type ApiClient } from './client'
-import { deployPlannerOptions, keyForChange, newestRevisionOf, plannerDeployKey, plannerMoving, readAgainOnceLive } from './draftedQueries'
+import { deployPlannerOptions, draftedKey, keepDraftedOptions, keyForChange, newestRevisionOf, plannerDeployKey, plannerMoving, readAgainOnceLive } from './draftedQueries'
 import { keys } from './queries'
-import type { PlannerDeployView } from './types'
+import type { DraftedWorkflowView, PlannerDeployView } from './types'
 
 const view = (fixture: unknown) => fixture as PlannerDeployView
 
@@ -96,5 +97,46 @@ describe('the newest revision a refusal names', () => {
     expect(newestRevisionOf(new ApiError(409, { detail: 'It’s still drafting.' }))).toBeNull()
     expect(newestRevisionOf(new ApiError(404, { detail: 'No such drafted workflow', revision: 3 }))).toBeNull()
     expect(newestRevisionOf(new TypeError('fetch failed'))).toBeNull()
+  })
+})
+
+describe('an answer that lands after a switch of account or Act as (C15)', () => {
+  const DRAFT = readyDraft as DraftedWorkflowView
+  const ALICE = 'dev:alice'
+  const AS_CAROL = 'dev:alice>carol'
+
+  /**
+   * A press made as Alice whose answer is held back until the page has re-rendered as Carol. React hands a waiting mutation the newest
+   * render's options, as `setOptions` does here, so `onSuccess` is the one built for Carol.
+   */
+  async function pressedThenSwitched<T>(queryClient: QueryClient, options: (scope: string) => object, data: T) {
+    let answer: (value: T) => void = () => undefined
+    const held = new Promise<T>((resolve) => (answer = resolve))
+    const mutationFn = () => held
+    const observer = new MutationObserver<T, Error, void, string>(queryClient, { ...options(ALICE), mutationFn })
+    const pending = observer.mutate()
+    await new Promise((settle) => setTimeout(settle, 0))
+    observer.setOptions({ ...options(AS_CAROL), mutationFn })
+    answer(data)
+    await pending
+  }
+
+  it('keeps a drafted workflow’s change for the person who asked, never in the cache of the one they now act as', async () => {
+    const queryClient = new QueryClient()
+
+    await pressedThenSwitched(queryClient, (scope) => keepDraftedOptions(queryClient, scope), DRAFT)
+
+    expect(queryClient.getQueryData(draftedKey(ALICE, DRAFT.drafted_id))).toEqual(DRAFT)
+    expect(queryClient.getQueryData(draftedKey(AS_CAROL, DRAFT.drafted_id))).toBeUndefined()
+  })
+
+  it('keeps a Planner layout’s deploy for the person who pressed it', async () => {
+    const queryClient = new QueryClient()
+    const client = {} as ApiClient
+
+    await pressedThenSwitched(queryClient, (scope) => ({ ...deployPlannerOptions(client, queryClient, scope, 'uc_01JD0'), onSettled: undefined }), view(waiting))
+
+    expect(queryClient.getQueryData(plannerDeployKey(ALICE, 'uc_01JD0'))).toEqual(view(waiting))
+    expect(queryClient.getQueryData(plannerDeployKey(AS_CAROL, 'uc_01JD0'))).toBeUndefined()
   })
 })

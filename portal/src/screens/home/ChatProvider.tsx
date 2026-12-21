@@ -9,6 +9,8 @@ import type { PanelItem } from '../../ui/sidePanel'
 import { revisionWords } from '../drafted/drafted'
 import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Desks, type Note } from './chatState'
 import { newCardMemory, type CardMemory } from './cardMemory'
+import { asksAboutTheDraft } from './draftQuestion'
+import { withOffered } from './offered'
 import type { CardStart } from './SetupCard'
 import { askOf, chatOf, isThinking, keyForTurn, type Thread } from './threadState'
 import { SAVED_DRAFTS } from './SavedDrafts'
@@ -206,6 +208,11 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
         const typed = desk.text.trim()
         if (typed === '' || busy || overLimit(typed) > 0) return
         const changing = desk.changing
+        // A question about the draft goes to the Planner, which only reads, and the draft stays open for a change (C04).
+        if (changing !== null && asksAboutTheDraft(typed)) {
+          send({ ...withOffered(askOf(typed, thread), thread), drafted_id: changing.draftedId }, typed, desk.text)
+          return
+        }
         if (changing !== null) {
           if (changeBusy.current) return
           changeBusy.current = true
@@ -215,10 +222,10 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
           })
           return
         }
-        send(askOf(typed, thread), typed, desk.text)
+        send(withOffered(askOf(typed, thread), thread), typed, desk.text)
       },
       sendWords: (words) => {
-        if (!busy) send(askOf(words, thread), words, null)
+        if (!busy) send(withOffered(askOf(words, thread), thread), words, null)
       },
       // Each card that joins the thread names the chat, so a card in a chat always knows which one it is in.
       resume: (start) => here({ type: 'resumed', start, chat: chatOf(thread) }),

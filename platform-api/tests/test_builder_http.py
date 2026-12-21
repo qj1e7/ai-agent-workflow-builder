@@ -2512,6 +2512,7 @@ async def test_a_free_reply_comes_back_in_the_planners_words_with_its_button(fro
         },
         "looked_at": [],
         "about": [],
+        "offered": [],
         "software": None,
     }
 

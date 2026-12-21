@@ -1,6 +1,6 @@
 import { queryOptions, useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 import { unwrap, type ApiClient } from './client'
-import { useApiClient, useCacheScope } from './context'
+import { pressedAs, useApiClient, useCacheScope } from './context'
 import { keys } from './queries'
 import type { ChangeView, WorkflowChangeOut } from './types'
 import { VERSIONS_REFRESH_MS } from './workflowQueries'
@@ -36,13 +36,16 @@ export function useWorkflowChange(useCaseId: string, { enabled = true }: { reado
   return useQuery(changeQuery(client, user, useCaseId, enabled))
 }
 
-/** What a change answered is the workflow's newest change now, so the page shows it before the next read. */
+/** What a change answered is the workflow's newest change now, so the page shows it before the next read, kept for whoever pressed (`pressedAs`). */
 function useKeepChange(useCaseId: string) {
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  return (change: ChangeView) => {
-    queryClient.setQueryData<WorkflowChangeOut>(keys.useCaseChange(user, useCaseId), (before) => (before ? { ...before, change } : before))
-    for (const key of ['use-case', 'use-cases', 'setup-approval', 'home']) void queryClient.invalidateQueries({ queryKey: [key] })
+  return {
+    ...pressedAs(user),
+    onSuccess: (change: ChangeView, _variables: unknown, pressed: string) => {
+      queryClient.setQueryData<WorkflowChangeOut>(keys.useCaseChange(pressed, useCaseId), (before) => (before ? { ...before, change } : before))
+      for (const key of ['use-case', 'use-cases', 'setup-approval', 'home']) void queryClient.invalidateQueries({ queryKey: [key] })
+    },
   }
 }
 
@@ -52,7 +55,7 @@ export function useOpenChange(useCaseId: string) {
   const keep = useKeepChange(useCaseId)
   return useMutation({
     mutationFn: async () => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/changes', { params: { path: { use_case_id: useCaseId } } })),
-    onSuccess: keep,
+    ...keep,
   })
 }
 
@@ -63,7 +66,7 @@ export function useGoBack(useCaseId: string) {
   return useMutation({
     mutationFn: async (version: number) =>
       unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/versions/{version}/change', { params: { path: { use_case_id: useCaseId, version } } })),
-    onSuccess: keep,
+    ...keep,
   })
 }
 
@@ -73,7 +76,7 @@ export function useNewNames(useCaseId: string) {
   const keep = useKeepChange(useCaseId)
   return useMutation({
     mutationFn: async () => unwrap(await client.POST('/api/v1/use-cases/{use_case_id}/repository-renames', { params: { path: { use_case_id: useCaseId } } })),
-    onSuccess: keep,
+    ...keep,
   })
 }
 
@@ -101,7 +104,7 @@ export function useChangePress(useCaseId: string, changeId: string) {
           return unwrap(await client.POST('/api/v1/changes/{change_id}/simulation', params))
       }
     },
-    onSuccess: keep,
+    ...keep,
     // A press the platform refuses may be one the change ended under, such as a copy n8n no longer has. The page reads it again at once,
     // so the panel never stays beside "the change was dropped" until a reload (walk, 12 Dec 2026).
     onError: () => void queryClient.invalidateQueries({ queryKey: keys.useCaseChange(user, useCaseId) }),

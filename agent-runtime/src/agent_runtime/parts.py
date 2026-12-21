@@ -177,6 +177,20 @@ def parts_of(
     return with_which_software(read, answer, _marked(read, text, clauses, answer, facts))
 
 
+def all_answered(request: str) -> list[RequestPart]:
+    """Each clause of the request, ticked: for an answer code chose for the whole message before
+    any model call, as a follow-up that only asks to fix what the turn before showed."""
+    text = visible_words(request)
+    return [_part(text, c, "will_do") for c in clauses_of(text) if not polite(text[c[0] : c[1]])]
+
+
+def all_asked(request: str) -> list[RequestPart]:
+    """Each clause of the request, marked with the question code asked back about the whole
+    message before any model call, as "Which workflow do you mean?" for "Change the other one."."""
+    text = visible_words(request)
+    return [_part(text, c, "question") for c in clauses_of(text) if not polite(text[c[0] : c[1]])]
+
+
 def with_which_software(
     read: TaskRead | None, answer: PlannerAnswer, parts: list[RequestPart]
 ) -> list[RequestPart]:
