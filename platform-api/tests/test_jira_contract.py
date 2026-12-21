@@ -38,8 +38,10 @@ from platform_api.orchestration.jira import (
     JiraError,
     JiraFlavor,
     JiraIssue,
+    JiraNotSent,
     JiraRefused,
     JiraUnavailable,
+    JiraUnconfirmed,
     JiraWriteConnector,
     MetaForbidden,
     MetaNoAnswer,
@@ -819,3 +821,90 @@ async def test_a_create_check_that_never_answers_ends_in_its_own_time():
     assert result == MetaNoAnswer("timeout")
     assert asyncio.get_running_loop().time() - started < 2
     assert META_CALL_SECONDS == 3.0
+
+
+async def test_an_empty_label_search_never_authorizes_another_create(
+    target: Target, db: Database, monkeypatch: pytest.MonkeyPatch
+):
+    practice = target.needs_practice()
+    lossy = JiraWriteConnector(
+        LosesTheCreateAnswer(target.jira),  # type: ignore[arg-type]
+        db,
+        target.site,
+    )
+    with pytest.raises(JiraUnavailable):
+        await lossy.execute(ACTION, WRITE)
+    await claim_passed(db, WRITE)
+    [original] = await practice.tickets()
+    before = await lossy.records.get(WRITE.text)
+    inspector = JiraWriteConnector(target.jira, db, target.site)
+    assert await inspector.check_existing(ACTION, WRITE) == original.key
+    assert await lossy.records.get(WRITE.text) == before
+
+    # Rebuild the connector as after a process restart. Neither an empty index nor a
+    # failed lookup may drop the key. Later visibility safely completes the write.
+    resumed = JiraWriteConnector(target.jira, db, target.site)
+    with monkeypatch.context() as patch:
+
+        async def lag(project: str, label: str) -> None:
+            return None
+
+        patch.setattr(target.jira, "find_by_label", lag)
+        with pytest.raises(JiraUnavailable, match="No ticket is visible"):
+            await resumed.execute(ACTION, WRITE)
+    assert [t.key for t in await practice.tickets()] == [original.key]
+    practice.fail_next(503, times=3)
+    with pytest.raises(JiraUnavailable, match="Could not verify"):
+        await resumed.execute(ACTION, WRITE)
+    assert await resumed.execute(ACTION, WRITE) == original.key
+    assert [t.key for t in await practice.tickets()] == [original.key]
+
+
+async def test_a_crash_before_the_create_does_not_turn_a_miss_into_permission(
+    target: Target, db: Database
+):
+    practice = target.needs_practice()
+    connector = JiraWriteConnector(target.jira, db, target.site)
+    await crashed(connector, WRITE)
+    with pytest.raises(JiraUnavailable, match="No ticket is visible"):
+        await connector.execute(ACTION, WRITE)
+    assert await practice.tickets() == []
+    assert await connector.records.get(WRITE.text) is not None
+
+
+@pytest.mark.parametrize(
+    "failure",
+    [
+        httpx.ConnectError,
+        httpx.ConnectTimeout,
+        httpx.PoolTimeout,
+        httpx.ReadTimeout,
+        httpx.WriteTimeout,
+    ],
+)
+async def test_only_a_proven_pre_send_failure_allows_a_second_create(
+    db: Database, failure: type[httpx.HTTPError]
+):
+    requests: list[str] = []
+
+    def answer(request: httpx.Request) -> httpx.Response:
+        requests.append(request.method)
+        if len(requests) == 1:
+            raise failure("TEST - please ignore")
+        return httpx.Response(201, json={"key": "MOCK-1"})
+
+    async with httpx.AsyncClient(transport=httpx.MockTransport(answer)) as client:
+        jira = JiraRestAdapter(PRACTICE_BASE, "datacenter", JiraAuth.bearer("t"), client)
+        connector = JiraWriteConnector(jira, db, PRACTICE_SITE)
+        if failure in (httpx.ReadTimeout, httpx.WriteTimeout):
+            with pytest.raises(JiraUnconfirmed):
+                await connector.execute(ACTION, WRITE)
+            with pytest.raises(JiraUnconfirmed, match="in progress"):
+                await connector.execute(ACTION, WRITE)
+            assert requests == ["POST"]
+        else:
+            with pytest.raises(JiraNotSent):
+                await connector.execute(ACTION, WRITE)
+            assert await connector.records.get(WRITE.text) is None
+            assert await connector.execute(ACTION, WRITE) == "MOCK-1"
+            assert requests == ["POST", "POST"]

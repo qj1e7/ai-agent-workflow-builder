@@ -23,6 +23,7 @@ from platform_api.orchestration.jira import (
     IssueSearch,
     JiraFlavor,
     JiraIssue,
+    JiraNotSent,
     JiraProject,
     JiraRefused,
     JiraUnavailable,
@@ -320,12 +321,15 @@ class JiraRestAdapter:
                     follow_redirects=False,
                 )
             except AddressRefused as refused:
-                raise JiraUnavailable(ADDRESS_REFUSED.format(why=refused)) from refused
+                raise JiraNotSent(ADDRESS_REFUSED.format(why=refused)) from refused
             except httpx.HTTPError as error:
                 if not repeatable or attempt == attempts:
-                    raise JiraUnreached(
-                        f"Jira could not be reached: {type(error).__name__}."
-                    ) from error
+                    message = f"Jira could not be reached: {type(error).__name__}."
+                    if isinstance(
+                        error, (httpx.ConnectError, httpx.ConnectTimeout, httpx.PoolTimeout)
+                    ):
+                        raise JiraNotSent(message) from error
+                    raise JiraUnreached(message) from error
                 response = None
                 await self._sleep(_wait(None))
                 continue
@@ -563,7 +567,7 @@ class JiraRestAdapter:
         if response.status_code not in {200, 201}:
             raise self._failure(response, "create the ticket")
         key = _body(response).get("key")
-        if not isinstance(key, str):
+        if not isinstance(key, str) or not key.strip():
             raise JiraUnavailable("Jira made the ticket but gave no key that could be read.")
         return key
 
@@ -647,11 +651,12 @@ class JiraRestAdapter:
         return SearchResult(found[: query.limit], cut_off=cut_off)
 
     async def find_by_label(self, project: str, label: str) -> JiraIssue | None:
-        """The first ticket in the project with this label. The caller decides whether it is
-        ours, from its creator and when it was made."""
+        """Recovery needs a unique match, even if Jira returns a shortened first page."""
         jql = f"project = {_quoted(project)} AND labels = {_quoted(label)} ORDER BY created ASC"
-        found = (await self.jql(jql, 1)).issues
-        return found[0] if found else None
+        page = await self.jql(jql, 2)
+        if page.cut_off or len(page.issues) > 1:
+            raise JiraUnavailable("More than one ticket may have this label. Check Jira.")
+        return page.issues[0] if page.issues else None
 
     async def done_tickets(self, keys: Collection[str]) -> Mapping[str, datetime]:
         """Which of these tickets are Done, and when. A key Jira no longer has is skipped: Jira

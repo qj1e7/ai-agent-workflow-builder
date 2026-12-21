@@ -68,6 +68,7 @@ PLACES: dict[str, frozenset[Cause]] = {
     "builder/refine_http.py not_simulated 503": CALLED,
     "oidc.py _unavailable 503": CALLED,
     "orchestration/confluence_reads_http.py read_page 503": CALLED,
+    "orchestration/http.py check_jira 503": CALLED,
     "orchestration/http.py run_step 503": CALLED,
     "orchestration/jira_reads_http.py _jira_failed 503": CALLED,
     "orchestration/n8n_calls.py status 503": CALLED,
@@ -164,7 +165,7 @@ def test_every_place_that_picks_a_5xx_has_its_cause_decided():
         if (picked := picked_5xx(node, parent)) is not None
     }
     assert found == PLACES.keys() | NOT_COUNTED.keys() | NOT_A_STATUS
-    assert len(PLACES) == 39
+    assert len(PLACES) == 40
     assert not [place for place in PLACES if place.endswith(" 500")], "a 500 is never picked"
 
 

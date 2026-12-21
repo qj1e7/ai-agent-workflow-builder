@@ -711,3 +711,40 @@ async def test_a_team_request_card_has_one_button_and_a_failed_post_never_logs_i
     p.flow.status = 500
     assert await TeamsRequests(p.setup).post(REQUEST) == "failed"
     assert not any(part in caplog.text for part in (*SECRETS, HOST))
+
+
+@pytest.mark.parametrize("status", [None, 502, 408])
+async def test_a_card_that_may_have_landed_is_not_reposted_after_restart(
+    r: Running, status: int | None
+):
+    from platform_api.orchestration.service import steps_view
+
+    await r.p.connect("approvals", flow(A))
+    if status is None:
+        r.p.flow.error = httpx.ReadTimeout("waiting for confirmation")
+    else:
+        r.p.flow.status = status
+    run, _, approval_id = await work_leg_to_approval(r.h)
+    r.restart()
+    r.p.flow.status = 202
+    r.p.flow.error = None
+    r.h.advance(timedelta(minutes=2))
+    await r.h.orchestrator.tick()
+    assert len(cards_at(r.p.flow, flow(A))) == (0 if status is None else 1)
+    detail = await r.h.orchestrator.get_approval(approval_id, BOB)
+    assert detail is not None
+    [step] = steps_view(detail.request, detail.decisions, detail.post)
+    assert step.post == "unconfirmed" and not step.sent_to and step.sent_at is None
+    assert "approval_announce_failed" in await r.h.kinds(run)
+    await r.approve(approval_id)
+
+
+async def test_a_card_with_a_connection_failure_can_still_be_sent(r: Running):
+    await r.p.connect("approvals", flow(A))
+    r.p.flow.error = httpx.ConnectError("offline")
+    run, _, _ = await work_leg_to_approval(r.h)
+    r.p.flow.error = None
+    r.h.advance(timedelta(seconds=10))
+    await r.h.orchestrator.tick()
+    assert cards_at(r.p.flow, flow(A)) == [ASKED]
+    assert "approval_announced" in await r.h.kinds(run)

@@ -31,6 +31,9 @@ export class MakeApprovedChanges implements INodeType {
       throw new NodeOperationError(this.getNode(), passed);
     }
     // Shown red on the block, so the error workflow reports the run as failed.
+    if (Array.isArray(results) && results.some((row: unknown) => typeof row === 'object' && row !== null && 'status' in row && row.status === 'unconfirmed')) {
+      throw new NodeOperationError(this.getNode(), `${made} of ${of} confirmed. Check Jira for the unconfirmed ticket before continuing.`);
+    }
     if (made < of) throw new NodeOperationError(this.getNode(), `${made} of ${of} made`);
     return [[{ json: { made, of, results: results ?? [] } }]];
   }

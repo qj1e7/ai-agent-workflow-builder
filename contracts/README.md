@@ -134,7 +134,7 @@ Every event has `run_id`, `seq` (gapless from 1 per run), `ts`, `actor {kind, id
 | `write_action_proposed` | agent | `proposal_id`, `digest`, `actions[] {connector, operation, line}` |
 | `approval_requested` | platform | `approval_id`, `steps[] {index, label, status, decided_by, decided_at, reason, post, sent_to, sent_at}`, `link`. Nothing is sent yet, so each `post` is `waiting`, each `sent_to` is empty and each `sent_at` is `null` |
 | `approval_announced` | platform | `approval_id`, `channel`, `link`, `sent_to[][] {id, display}` (for each step in order, who may decide it: the Approvers on the People list, minus the run's parties and whoever decided an earlier step), `sent_at`. Both are empty on events logged before they were added |
-| `approval_announce_failed` | platform | `approval_id`, `channel`, `message` |
+| `approval_announce_failed` | platform | `approval_id`, `channel`, `message`, optional `unconfirmed` when the flow may have accepted the card |
 | `approval_reminded` | platform | `approval_id`, `step`, `channel`, `link`, `sent_to[] {id, display}` (who it named: everyone who could decide the step as it went). At most two for a step (ADR 0076) |
 | `approval_admins_told` | platform | `approval_id`, `step`, `channel`, `link`, `admins[] {id, display}`. Fewer people may decide the request than it needs, so its card or a reminder told the Admins, who can add an Approver (ADR 0076). The request still waits |
 | `approval_reminder_failed` | platform | `approval_id`, `step`, `channel`, `message`. Teams never took it by an hour before the next reminder, or before the request ended. The request is unchanged |
@@ -150,7 +150,9 @@ Every event has `run_id`, `seq` (gapless from 1 per run), `ts`, `actor {kind, id
 | `run_retried` | user | `leg`, `attempt` |
 | `support_reported` | user | `request_id`, `reported_by` |
 
-`run_failed.reason` is one of `AgentError`, `WorkflowNodeError`, `TimedOut`, `DispatchFailed`, `WriteFailed`, `SafetyDenied`, `UnboundIntent`, `OutOfOrderStep`, `StoppedByUpdate`, `LiveCheck`. The AI troubleshooter has one rule per reason.
+`run_failed.reason` is one of `AgentError`, `WorkflowNodeError`, `TimedOut`, `DispatchFailed`, `WriteFailed`, `WriteUnconfirmed`, `SafetyDenied`, `UnboundIntent`, `OutOfOrderStep`, `StoppedByUpdate`, `LiveCheck`. The AI troubleshooter has one rule per reason.
+
+For `WriteUnconfirmed`, the write result separates `made` and `already_made` from `unconfirmed` and `not_tried`. A definite failure stays `not_made`. Only confirmed work counts toward `made`. An Operator can call `GET /api/v1/runs/{run_id}/jira-status` to read the original ticket key without changing the run or the write record. A null reference is inconclusive. An unavailable check or a changed destination never permits another create. Resuming uses the normal retry endpoint and repeats validation.
 
 ## Sign-in
 

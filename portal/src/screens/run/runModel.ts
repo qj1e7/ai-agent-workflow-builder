@@ -105,7 +105,7 @@ export type ChatItem = { readonly seq: number; readonly at: RunTime } & (
   | { readonly kind: 'joined'; readonly agents: readonly AgentRef[] }
   | { readonly kind: 'said'; readonly speaker: AgentRef; readonly text: string; readonly bad: boolean }
   /** A request for a yes. Once the platform says it was posted to Teams, who may decide each step, in step order. */
-  | { readonly kind: 'asked'; readonly channel: string | null; readonly posted: boolean | null; readonly sentTo: readonly (readonly ApproverRef[])[] }
+  | { readonly kind: 'asked'; readonly channel: string | null; readonly posted: boolean | 'unconfirmed' | null; readonly sentTo: readonly (readonly ApproverRef[])[] }
   /** `step` is which of two or more steps was decided, counted from 1. Null for a run with one step. */
   | { readonly kind: 'decided'; readonly by: string; readonly verdict: Verdict; readonly step: { readonly number: number; readonly of: number } | null }
   | {
@@ -541,7 +541,7 @@ function apply(model: RunModel, event: RunEvent): RunModel {
     case 'approval_announced':
       return amendLast(model, 'asked', (item) => ({ kind: 'asked', seq: item?.seq ?? event.seq, at: item?.at ?? event.at, channel: event.data.channel, posted: true, sentTo: event.data.sent_to ?? [] }))
     case 'approval_announce_failed':
-      return amendLast(model, 'asked', (item) => ({ kind: 'asked', seq: item?.seq ?? event.seq, at: item?.at ?? event.at, channel: event.data.channel, posted: false, sentTo: [] }))
+      return amendLast(model, 'asked', (item) => ({ kind: 'asked', seq: item?.seq ?? event.seq, at: item?.at ?? event.at, channel: event.data.channel, posted: event.data.unconfirmed ? 'unconfirmed' : false, sentTo: [] }))
     case 'approval_reminded':
     case 'approval_admins_told':
     case 'approval_reminder_failed':
@@ -697,7 +697,7 @@ export type Under =
   /** The waiting gate, once its request is in Teams: who may decide the open step, by name. */
   | { readonly kind: 'sent'; readonly to: readonly string[] }
   /** The waiting gate, when its request could not be posted to Teams. */
-  | { readonly kind: 'unsent' }
+  | { readonly kind: 'unsent' | 'unconfirmed' }
 
 export interface Station {
   readonly key: string
@@ -864,6 +864,7 @@ function sinceOf(model: RunModel, stations: readonly Skeleton[], index: number):
 function sentUnder(model: RunModel): Under | null {
   const asked = model.chat.findLast((item) => item.kind === 'asked')
   if (asked?.kind !== 'asked' || asked.posted === null) return null
+  if (asked.posted === 'unconfirmed') return { kind: 'unconfirmed' }
   if (!asked.posted) return { kind: 'unsent' }
   const open = model.steps.find((step) => step.status === 'open' || step.status === 'waiting')?.index ?? 0
   const before = new Set(model.steps.flatMap((step) => (step.index < open && step.by ? [step.by] : [])))

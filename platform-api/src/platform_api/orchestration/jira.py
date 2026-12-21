@@ -22,6 +22,7 @@ from platform_api.orchestration.write_actions import (
     WriteAction,
     WriteKey,
     WriteRefused,
+    WriteUnconfirmed,
 )
 from platform_api.shared import TicketStatus
 
@@ -215,8 +216,16 @@ class JiraUnavailable(JiraError):
     retryable = True
 
 
+class JiraUnconfirmed(JiraUnavailable, WriteUnconfirmed):
+    """The issue may exist. Only a verified lookup may complete this write."""
+
+
 class JiraUnreached(JiraUnavailable):
     """No answer came from Jira at all."""
+
+
+class JiraNotSent(JiraUnreached):
+    """The request stopped before it could reach Jira."""
 
 
 class JiraPort(Protocol):
@@ -383,7 +392,8 @@ class JiraWriteConnector:
     Only when our record shows a try began and has no key, as after a crash between Jira's 201
     and our note, does the connector look for the write's label. It accepts a ticket it finds only
     when the platform's own Jira account made it after the write began. Any other ticket with that
-    label needs a person, and the write is refused for good."""
+    label needs a person, and the write is refused for good. A missing label never authorizes
+    a second create. An unresolved write keeps its record across retries and restarts."""
 
     name = "jira"
     operations = frozenset({"create_ticket"})
@@ -415,19 +425,47 @@ class JiraWriteConnector:
             again = await self.records.get(key.text)
             if again is not None and again.ticket_key is not None:
                 return again.ticket_key
-            raise JiraUnavailable("Another try of this write is in progress.")
+            raise JiraUnconfirmed(
+                f"Another try of this write is in progress. Jira label: {write_label(key)}."
+            )
         creating = _Creating()
         try:
             async with asyncio.timeout(self._deadline.total_seconds()):
                 return await self._write(action, key, claim, creating)
         except TimeoutError as late:
             seconds = round(self._deadline.total_seconds())
-            raise JiraUnavailable(f"Jira did not finish within {seconds} seconds.") from late
+            raise JiraUnconfirmed(
+                f"Jira did not finish within {seconds} seconds. Check label {write_label(key)}."
+            ) from late
         finally:
             if creating.unanswered:
                 await self.records.hold(key.text)
             else:
                 await self.records.release(key.text)
+
+    async def check_existing(self, action: WriteAction, key: WriteKey) -> str | None:
+        """A status check never claims the write, updates its record or resumes the batch."""
+        record = await self.records.get(key.text)
+        if record is None:
+            return None
+        if record.ticket_key is not None:
+            return record.ticket_key
+        try:
+            async with asyncio.timeout(self._deadline.total_seconds()):
+                return await self._lookup(action, key, record.started_at)
+        except (TimeoutError, JiraError) as error:
+            raise JiraUnconfirmed("Jira could not confirm the ticket.") from error
+
+    async def _lookup(self, action: WriteAction, key: WriteKey, started_at: datetime) -> str | None:
+        project = str(action.target.get("project", ""))
+        label = write_label(key)
+        found = await self._jira.find_by_label(project, label)
+        if found is None:
+            return None
+        if found.project != project or label not in found.labels:
+            raise WriteRefused("Jira returned a different project or label. Check the ticket.")
+        await self._accept(found, key, label, str(action.fields.get("title", "")), started_at)
+        return found.key
 
     async def _write(
         self, action: WriteAction, key: WriteKey, claim: Claim, creating: _Creating
@@ -436,22 +474,46 @@ class JiraWriteConnector:
         label = write_label(key)
         title = str(action.fields.get("title", ""))
         if not claim.fresh:
-            found = await self._jira.find_by_label(project, label)
-            if found is not None:
-                await self._accept(found, key, label, title, claim.started_at)
-                await self.records.made(key.text, found.key)
-                return found.key
+            # An empty index is not proof the POST failed. Retry only the read, within
+            # the connector deadline. Keep the original record even on a search error.
+            try:
+                found = await self._lookup(action, key, claim.started_at)
+                if found is None:
+                    await asyncio.sleep(0.5)
+                    found = await self._lookup(action, key, claim.started_at)
+            except JiraError as error:
+                raise JiraUnconfirmed(
+                    f"Could not verify the ticket in {project} with label {label}. {error}"
+                ) from error
+            if found is None:
+                raise JiraUnconfirmed(f"No ticket is visible yet in {project} with label {label}.")
+            await self.records.made(key.text, found)
+            return found
         creating.unanswered = True
         try:
             ticket = await self._jira.create_issue(
                 NewIssue(project, title, str(action.fields.get("body", "")), (label,))
             )
         except JiraError as error:
-            # A 4xx answer means Jira made nothing. A 5xx or no answer may hide a made ticket.
-            if error.status is not None and error.status < 500:
+            # Only a definite rejection permits a fresh attempt. A timeout, including an
+            # HTTP 408, can come from a proxy after Jira has already created the ticket.
+            if isinstance(error, JiraNotSent) or error.status in {
+                400,
+                401,
+                403,
+                404,
+                405,
+                409,
+                410,
+                422,
+                429,
+            }:
                 creating.unanswered = False
                 await self.records.forget(key.text)
-            raise
+                raise
+            raise JiraUnconfirmed(
+                f"Jira may have created the ticket in {project}. Check label {label}."
+            ) from error
         creating.unanswered = False
         await self.records.made(key.text, ticket)
         return ticket

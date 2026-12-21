@@ -2,7 +2,7 @@ import type { ApprovalActionView, ApprovalStepView, Refusal } from '../../api/ty
 import { releasedOn, sinceWhen } from '../workflows/times'
 import { approvalTitle } from './approvalWords'
 import type { ReadItem, Release, RunModel, Station } from './runModel'
-import { andList, CHANGED_NOTHING, lockWords, runPill, type NameOf, type Party, type RunState, type StageFacts, type StageTone } from './words'
+import { andList, CHECK_TEAMS, CHANGED_NOTHING, lockWords, runPill, type NameOf, type Party, type RunState, type StageFacts, type StageTone } from './words'
 
 /**
  * What the run page says first, each line built by code from the run's own facts. Nothing here is the agents' words: those wait
@@ -71,6 +71,7 @@ export function whyNotYou(whyNot: Refusal | null, party: Party | null): string |
 /** Whether the request's notice reached Teams, and when. Null before it is tried. */
 export function noticeLine(steps: readonly ApprovalStepView[], now: Date): string | null {
   const open = stepAt(steps)
+  if (open?.post === 'unconfirmed') return CHECK_TEAMS
   if (open?.post === 'failed') return 'Teams could not be reached, so no notice went there.'
   return open?.post === 'sent' && open.sent_at ? `Notice in Teams ${sinceWhen(open.sent_at, now)}.` : null
 }

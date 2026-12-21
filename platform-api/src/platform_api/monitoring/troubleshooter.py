@@ -83,6 +83,12 @@ ADVICE: Mapping[FailureReason, Advice] = {
         suggested_action="check_workflow_engine",
         suggestion="Check that the workflow engine is running and reachable, then retry the run.",
     ),
+    "WriteUnconfirmed": Advice(
+        explanation="Jira may already have created the ticket.",
+        likely_cause="The platform couldn’t confirm the ticket with Jira.",
+        suggested_action="retry",
+        suggestion="Check the label in Jira. Continue only from this run.",
+    ),
     "WriteFailed": Advice(
         explanation="The approved write action could not be completed.",
         likely_cause="The target system, such as Jira, rejected the write or was unavailable.",
@@ -922,17 +928,21 @@ def _safe_to_retry(failure: RunFailedData, check: RetryCheck) -> str:
                 f"Check first. A retry carries on at {_named(again)}, so it runs again, and it "
                 "may have done its part before the run stopped."
             )
+        case CanRetry() if failure.reason == "WriteUnconfirmed":
+            return (
+                "Check first. Wait 25 seconds, then use Check Jira to look for the ticket "
+                "without making changes. The platform will continue only if it can verify "
+                "the ticket. Stay on this run. If the ticket stays unconfirmed, contact support."
+            )
         case CanRetry(at_our_write=True) if failure.nobody_asked:
             return (
-                "Yes. A retry carries on from the write, after the Ask an Approver step, so "
-                "nobody is asked. It checks the step’s count before it writes, and it finds a "
-                "ticket an earlier try made instead of making a second one."
+                "Yes. A retry checks the step’s count again, so nobody is asked. "
+                "It checks for an unconfirmed ticket before continuing."
             )
         case CanRetry(at_our_write=True):
             return (
-                "Yes. A retry carries on from the write that was already approved, so nobody has "
-                "to approve again. It checks the approval before it writes, and it finds a ticket "
-                "an earlier try made instead of making a second one."
+                "Yes. A retry checks the approval, so nobody has to approve again. "
+                "It checks for an unconfirmed ticket before continuing."
             )
         case CanRetry() if failure.stage == "acting" and failure.nobody_asked:
             return (

@@ -27,6 +27,7 @@ from platform_api.orchestration.n8n_calls import (
     Answer,
     AskCall,
     CallResult,
+    ChangeStatus,
     NodeCall,
     NotAsked,
     NothingToChange,
@@ -223,17 +224,19 @@ class WriteIn(_From):
 
 class ChangeOut(WireModel):
     change: str = Field(description="The change, in the words of the run's log.")
-    status: Literal["made", "already_made", "not_made"]
+    status: ChangeStatus
     reference: str | None = Field(default=None, description="What it made, such as a ticket key.")
     url: str | None = None
     made_in: str | None = Field(
         default=None, description="The run that made it first, when that was another run."
     )
-    detail: str | None = Field(default=None, description="Why it was not made, or where it was.")
+    detail: str | None = Field(
+        default=None, description="What happened to this change, including any uncertainty."
+    )
 
 
 class WriteOut(WireModel):
-    made: int = Field(description="Changes that exist now. Fewer than `of` fails the block.")
+    made: int = Field(description="Confirmed changes. Fewer than `of` fails the block.")
     of: int
     results: list[ChangeOut]
     test: bool = Field(

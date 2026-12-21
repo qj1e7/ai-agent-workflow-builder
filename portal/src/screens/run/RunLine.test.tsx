@@ -100,6 +100,10 @@ describe('the run line', () => {
     }
     const said = stepsSaid(line(replay([...success.filter((item) => item.seq <= 14), gaveUp])))[2]
     expect(said).toBe('Waiting for approval: Ask an Approver Couldn’t send to Teams')
+
+    const uncertain = { ...gaveUp, data: { ...gaveUp.data, unconfirmed: true } }
+    const afterTimeout = stepsSaid(line(replay([...success.filter((item) => item.seq <= 14), uncertain])))[2]
+    expect(afterTimeout).toBe('Waiting for approval: Ask an Approver Teams delivery unconfirmed')
   })
 
   it('says how long the step at work has been working, once a second has passed', () => {

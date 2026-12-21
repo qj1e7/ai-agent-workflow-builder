@@ -407,6 +407,16 @@ export class RetriedFirst extends Error {
   }
 }
 
+/** Only check on a person's request. Never reuse another run's answer or poll Jira in the background. */
+export function useJiraStatus(runId: string) {
+  const client = useApiClient()
+  return useMutation({
+    mutationFn: async () =>
+      unwrap(await client.GET('/api/v1/runs/{run_id}/jira-status', { params: { path: { run_id: runId } }, cache: 'no-store' })),
+    retry: false,
+  })
+}
+
 export interface RetryAfter {
   readonly retried: () => void
   /** Called before the page reads the run again, which takes Retry away, so it runs even when Retry has already gone. */

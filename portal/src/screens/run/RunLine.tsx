@@ -8,7 +8,7 @@ import { NOT_ASKED_SR, STEP_ICON, STEP_STATE_WORDS } from '../../ui/StepLine'
 import { TicketLink } from '../jira/TicketKeys'
 import type { Station, Under } from './runModel'
 import { linkInto, type Link } from './stage'
-import { sentToWords, UNSENT_WORDS, workingWords, type Settled } from './words'
+import { DELIVERY_UNCONFIRMED, sentToWords, UNSENT_WORDS, workingWords, type Settled } from './words'
 import styles from './RunLine.module.css'
 
 const MARCHES: ReadonlySet<Link> = new Set(['flow', 'wait'])
@@ -45,6 +45,8 @@ export function UnderStep({ under, small }: { under: Under; small: boolean }) {
           {sentToWords(under.to, small)}
         </span>
       )
+    case 'unconfirmed':
+      return <span className={styles['unsent']}>{DELIVERY_UNCONFIRMED}</span>
     case 'unsent':
       return <span className={styles['unsent']}>{UNSENT_WORDS}</span>
   }

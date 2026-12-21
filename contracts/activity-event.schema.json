@@ -607,6 +607,11 @@
         "message": {
           "title": "Message",
           "type": "string"
+        },
+        "unconfirmed": {
+          "default": false,
+          "title": "Unconfirmed",
+          "type": "boolean"
         }
       },
       "required": [
@@ -1144,7 +1149,7 @@
         "post": {
           "$ref": "#/$defs/TeamsPost",
           "default": "waiting",
-          "description": "Where the request's post to Teams stands: waiting to be posted, sent, or failed after every try. Only a sent request names who it went to."
+          "description": "Where the request's post to Teams stands: waiting, sent, unconfirmed, or failed after every try. Only a sent request names who it went to."
         },
         "reason": {
           "anyOf": [
@@ -1360,6 +1365,7 @@
         "TimedOut",
         "DispatchFailed",
         "WriteFailed",
+        "WriteUnconfirmed",
         "SafetyDenied",
         "UnboundIntent",
         "OutOfOrderStep",
@@ -3541,7 +3547,8 @@
       "enum": [
         "waiting",
         "sent",
-        "failed"
+        "failed",
+        "unconfirmed"
       ],
       "type": "string"
     },

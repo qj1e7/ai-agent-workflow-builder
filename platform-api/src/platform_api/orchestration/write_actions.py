@@ -5,7 +5,7 @@ from collections.abc import Collection, Iterable, Mapping, Sequence, Set
 from dataclasses import dataclass, replace
 from datetime import UTC, datetime, timedelta
 from enum import Enum
-from typing import Protocol
+from typing import Protocol, runtime_checkable
 
 import psycopg
 
@@ -389,12 +389,17 @@ def describe_at(action: WriteAction, sites: Sites) -> ActionLine:
     return _line(action, f" on {site_name(action, sites)}")
 
 
-class WriteFailed(Exception):
-    """A write did not happen. When retryable, a retry of the run may make it."""
+class WriteUnconfirmed(Exception):
+    """A connector cannot tell whether the external change happened."""
 
-    def __init__(self, message: str, retryable: bool = True) -> None:
+
+class WriteFailed(Exception):
+    """The gateway could not confirm completion of the change."""
+
+    def __init__(self, message: str, retryable: bool = True, *, unconfirmed: bool = False) -> None:
         super().__init__(message)
         self.retryable = retryable
+        self.unconfirmed = unconfirmed
 
 
 class WriteRefused(Exception):
@@ -530,6 +535,7 @@ class MadeBefore:
 class NotMade:
     action: WriteAction
     why: str
+    unconfirmed: bool = False
 
 
 type ActionResult = Made | MadeBefore | NotMade
@@ -560,6 +566,13 @@ class Carried:
         return tuple(r.done for r in self.results if isinstance(r, Made) and r.now)
 
 
+@runtime_checkable
+class WriteLookup(Protocol):
+    async def check_existing(self, action: WriteAction, key: WriteKey) -> str | None:
+        """Look for the original write without claiming, recording or sending it."""
+        ...
+
+
 class WriteGateway:
     def __init__(
         self,
@@ -581,6 +594,21 @@ class WriteGateway:
     def sites(self) -> Sites:
         return sites_of(self._connectors.values())
 
+    async def check_jira(self, use_case_id: str, proposal: Proposal, index: int) -> str | None:
+        if not 0 <= index < len(proposal.actions):
+            raise WriteRefused("The original action could not be identified.")
+        action = proposal.actions[index]
+        connector = self._connectors.get(action.connector)
+        if (
+            action.connector != "jira"
+            or action.operation != "create_ticket"
+            or connector is None
+            or connector.site.identity != action.target.get("site")
+            or not isinstance(connector, WriteLookup)
+        ):
+            raise WriteRefused("The original Jira destination is unavailable.")
+        return await connector.check_existing(action, write_key(use_case_id, proposal, index))
+
     async def execute(self, write: AuthorizedWrite) -> Carried:
         proposal = write.proposal
         results: list[ActionResult] = []
@@ -594,8 +622,18 @@ class WriteGateway:
                     write_key(write.use_case_id, proposal, index), action
                 )
             except WriteFailed as error:
-                failure = Failure(FailureReason.WRITE_FAILED, str(error), error.retryable)
-                results.append(NotMade(action, str(error)))
+                reason = (
+                    FailureReason.WRITE_UNCONFIRMED
+                    if error.unconfirmed
+                    else FailureReason.WRITE_FAILED
+                )
+                failure = Failure(
+                    reason,
+                    str(error),
+                    error.retryable,
+                    unconfirmed_index=index if error.unconfirmed else None,
+                )
+                results.append(NotMade(action, str(error), error.unconfirmed))
                 continue
             link = self._connectors[action.connector].link(reference)
             if run_id != proposal.run_id:
@@ -610,6 +648,15 @@ class WriteGateway:
                 write.deployed_by,
             )
             results.append(Made(action, done, now))
+        if failure is not None and failure.reason == FailureReason.WRITE_UNCONFIRMED:
+            confirmed = sum(isinstance(row, (Made, MadeBefore)) for row in results)
+            pending = len(results) - confirmed - 1
+            failure = replace(
+                failure,
+                message=(
+                    f"{confirmed} confirmed, 1 unconfirmed, {pending} not tried. {failure.message}"
+                ),
+            )
         return Carried(tuple(results), failure)
 
     async def _execute_one(self, key: WriteKey, action: WriteAction) -> tuple[str, RunId, bool]:
@@ -629,6 +676,9 @@ class WriteGateway:
                 continue
             try:
                 reference = await self._connectors[action.connector].execute(action, key)
+            except WriteUnconfirmed as unknown:
+                await self._release(key)
+                raise WriteFailed(str(unknown), unconfirmed=True) from unknown
             except WriteRefused as refused:
                 await self._release(key)
                 raise WriteFailed(

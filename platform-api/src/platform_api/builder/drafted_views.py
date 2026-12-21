@@ -76,7 +76,7 @@ class DraftedApprovalView(WireModel):
     )
     decided_at: datetime | None
     reason: str | None = Field(description="Why it was declined, from the short list.")
-    posted: Literal["waiting", "sent", "failed"] = Field(
+    posted: Literal["waiting", "sent", "failed", "unconfirmed"] = Field(
         description="Whether the request is in the Teams channel yet."
     )
     reminded: list[RemindedOut] = Field(

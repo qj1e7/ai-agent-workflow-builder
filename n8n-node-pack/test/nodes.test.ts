@@ -185,6 +185,13 @@ describe('Make the approved changes', () => {
     expect(await new MakeApprovedChanges().execute.call(ctx)).toEqual([[{ json: { made: 1, of: 1, results } }]]);
   });
 
+  it('stops on an unconfirmed ticket without calling it unmade', async () => {
+    const results = [{ status: 'unconfirmed' }, { status: 'not_tried' }];
+    const api = new FakeApi().answers(200, { made: 0, of: 2, results });
+    const { ctx } = executeContext({ api });
+    await expect(new MakeApprovedChanges().execute.call(ctx)).rejects.toThrow('0 of 2 confirmed. Check Jira');
+  });
+
   it('fails the block when only some changes were made, so the error workflow fires', async () => {
     const api = new FakeApi().answers(200, { made: 2, of: 3, results: [] });
     const { ctx } = executeContext({ api });

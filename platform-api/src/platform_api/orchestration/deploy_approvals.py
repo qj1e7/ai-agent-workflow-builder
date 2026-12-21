@@ -44,8 +44,10 @@ from platform_api.orchestration.approvals import (
 )
 from platform_api.orchestration.dispatch import (
     RETRY_POLICY,
+    UNCONFIRMED_POST,
     ApprovalChannel,
     CardNotice,
+    DeliveryUnconfirmed,
     DispatchFailure,
     Identity,
     MessageRef,
@@ -197,7 +199,7 @@ class SetUpState:
     decisions: tuple[Decision, ...]
     names: Mapping[UserId, str]
     """The name of the sender and of each person who decided."""
-    post: Literal["waiting", "sent", "failed"]
+    post: Literal["waiting", "sent", "failed", "unconfirmed"]
     set_up: Literal["waiting", "done", "failed"] | None
     """None until it is approved."""
     reminded: tuple[Reminded, ...] = ()
@@ -607,6 +609,8 @@ class DeployApprovals:
                 continue
             try:
                 failed = await self._job(approval_id, kind)
+            except DeliveryUnconfirmed:
+                failed = UNCONFIRMED_POST
             except DispatchFailure as error:
                 failed = str(error)
             except Exception as error:
@@ -664,7 +668,9 @@ class DeployApprovals:
             log.info("%s: %s", due.approval_id, go.said)
         except Exception as error:
             said = str(error) if isinstance(error, DispatchFailure) else type(error).__name__
-            await self._remind_failed(due, tried, without_addresses(said), now)
+            await self._remind_failed(
+                due, tried, without_addresses(said), now, isinstance(error, DeliveryUnconfirmed)
+            )
 
     async def _still(self, uow: UnitOfWork, due: Due, tried: int, now: datetime) -> Go | None:
         """The reminder, if it is to go now. One that holds no more is done, and one that comes
@@ -679,13 +685,15 @@ class DeployApprovals:
                 await _settle(uow, due, tried, done_at=uow.now)
         return None
 
-    async def _remind_failed(self, due: Due, tried: int, said: str, now: datetime) -> None:
+    async def _remind_failed(
+        self, due: Due, tried: int, said: str, now: datetime, unconfirmed: bool
+    ) -> None:
         async with self._db.transaction("orchestration") as uow:
             go = await self._still(uow, due, tried, now)
             if go is None:
                 return
             again_at = next_try(tried, now, go.until, self._zone)
-            if again_at is not None:
+            if again_at is not None and not unconfirmed:
                 await _settle(uow, due, tried, next_at=again_at, error=said)
                 return
             await self._reminders.came_of(uow, due, "gave_up", go.people)
@@ -763,7 +771,7 @@ class DeployApprovals:
                 return
             said = without_addresses(failed)
             log.warning("set-up job %s of %s failed on try %d: %s", kind, approval_id, tried, said)
-            if tried <= len(self._retry.delays):
+            if tried <= len(self._retry.delays) and failed != UNCONFIRMED_POST:
                 await uow.conn.execute(
                     "UPDATE orchestration.setup_jobs SET next_at = %s, error = %s"
                     " WHERE approval_id = %s AND kind = %s AND attempt = %s",
@@ -817,21 +825,27 @@ class DeployApprovals:
             row["kind"]: row
             for row in await (
                 await uow.conn.execute(
-                    "SELECT kind, done_at, gave_up_at FROM orchestration.setup_jobs"
+                    "SELECT kind, done_at, gave_up_at, error FROM orchestration.setup_jobs"
                     " WHERE approval_id = %s",
                     (request.id,),
                 )
             ).fetchall()
         }
         status = approval_status(request, decisions)
-        posted = _job_state(jobs.get("announce"))
+        announcement = jobs.get("announce")
+        posted = _job_state(announcement)
+        uncertain = (
+            posted == "failed"
+            and announcement is not None
+            and announcement["error"] == UNCONFIRMED_POST
+        )
         set_up = _job_state(jobs.get("set_up"))
         return SetUpState(
             request,
             status,
             decisions,
             names,
-            "sent" if posted == "done" else posted,
+            "unconfirmed" if uncertain else "sent" if posted == "done" else posted,
             set_up if isinstance(status, Approved) else None,
             await reminders_sent(uow, request.id),
         )

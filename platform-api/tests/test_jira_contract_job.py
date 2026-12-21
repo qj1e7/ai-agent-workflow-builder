@@ -117,3 +117,81 @@ def test_the_public_log_and_summary_hold_test_names_and_outcomes_and_nothing_fro
         assert line in summary.read_text()
     for line in ("ERROR  test_breaks_before[sandbox]", "ERROR  test_breaks_after[sandbox]"):
         assert line in summary.read_text()
+
+
+@pytest.mark.parametrize(
+    ("event", "project", "token", "ready", "code"),
+    [
+        ("schedule", "", TOKEN, False, 0),
+        ("workflow_dispatch", "", TOKEN, False, 1),
+        ("schedule", "OPS", "", False, 0),
+        ("schedule", "bad project", TOKEN, False, 1),
+        ("schedule", "OPS", TOKEN, True, 0),
+    ],
+)
+def test_cloud_check_distinguishes_a_skip_from_a_sandbox_run(
+    tmp_path: Path, event: str, project: str, token: str, ready: bool, code: int
+):
+    env = {
+        "PATH": os.environ["PATH"],
+        "GITHUB_EVENT_NAME": event,
+        "GITHUB_OUTPUT": "output",
+        "GITHUB_STEP_SUMMARY": "summary",
+        "SITE": f"https://{SITE}",
+        "ACCOUNT": EMAIL,
+        "TOKEN": token,
+        "PROJECT": project,
+    }
+    ran = subprocess.run(
+        ["bash", "-e", "-c", script_of("Check the sandbox's settings")],
+        cwd=tmp_path,
+        env=env,
+        capture_output=True,
+        text=True,
+    )
+    assert ran.returncode == code, ran.stderr
+    assert (tmp_path / "output").read_text().strip() == f"ready={str(ready).lower()}"
+    if not ready:
+        summary = (tmp_path / "summary").read_text()
+        assert "Jira Cloud not tested" in summary
+        assert EMAIL not in summary and TOKEN not in summary and SITE not in summary
+
+
+@pytest.mark.parametrize("previous", ["success", "failure", ""])
+def test_cloud_summary_skips_green_settings_only_runs(tmp_path: Path, previous: str):
+    # A skipped suite for 12 returns no matching test step. 11 has an earlier result.
+    fake = """
+    gh() {
+      case "$2" in
+        */workflows/*) printf '%s\n' 12 11 ;;
+        */runs/12/jobs) return 0 ;;
+        */runs/11/jobs) echo "$PREVIOUS" ;;
+        *) return 1 ;;
+      esac
+    }
+    """
+    ran = subprocess.run(
+        [
+            "bash",
+            "-e",
+            "-c",
+            fake + script_of("Show the previous sandbox result when no tests ran"),
+        ],
+        cwd=tmp_path,
+        env={
+            "PATH": os.environ["PATH"],
+            "GITHUB_STEP_SUMMARY": "summary",
+            "GITHUB_REPOSITORY": "example/app",
+            "GITHUB_SERVER_URL": "https://github.com",
+            "PREVIOUS": previous,
+        },
+        capture_output=True,
+        text=True,
+    )
+    assert ran.returncode == 0, ran.stderr
+    summary = (tmp_path / "summary").read_text()
+    assert "/runs/12" not in summary
+    if previous:
+        assert f"[{previous}](https://github.com/example/app/actions/runs/11)" in summary
+    else:
+        assert "No verified sandbox result" in summary

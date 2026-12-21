@@ -615,6 +615,10 @@ export function actionsOf(need: Need, modelOff = false, moved: string = TURN_IT_
     case 'news':
       return [{ kind: 'open', label: 'See it in Settings', to: '/settings?tab=approval' }]
     case 'stopped':
+      if (need.item.reason === 'WriteUnconfirmed') {
+        const id = need.item.run_id
+        return [{ kind: 'open', label: 'Review the Jira ticket', to: `/runs/${id}`, item: runItem(id) }]
+      }
       return stoppedActions(need.item.run_id, need.item.retryable, modelOff, need.item.reason === 'LiveCheck')
     case 'declined':
       return declinedActions(need.item, modelOff)

@@ -197,6 +197,13 @@ STOPS: list[tuple[FailureStage, FailureReason, bool, str, str]] = [
     ),
     (
         "acting",
+        "WriteUnconfirmed",
+        True,
+        "0 confirmed, 1 unconfirmed, 0 not tried.",
+        "Jira may already have created the ticket.",
+    ),
+    (
+        "acting",
         "WriteFailed",
         True,
         "jira create_ticket failed: read timed out",
@@ -456,10 +463,13 @@ def test_the_two_refused_cases_cannot_be_retried_and_go_to_support():
         assert explain_failure(stop).suggestion in got.safe_to_retry
 
 
-def test_safe_to_retry_answers_the_question_with_yes_or_no_first():
+def test_safe_to_retry_starts_with_a_verdict_or_a_check_for_uncertain_writes():
     for row in STOPS:
         got = answers(stopped(row))
-        assert got.safe_to_retry.startswith("Yes. " if row[2] else "No. ")
+        if row[1] == "WriteUnconfirmed":
+            assert got.safe_to_retry.startswith("Check first.")
+        else:
+            assert got.safe_to_retry.startswith("Yes. " if row[2] else "No. ")
 
 
 def test_a_stop_that_cannot_be_retried_says_what_to_do_instead():
@@ -695,7 +705,7 @@ def test_a_retry_at_the_write_says_it_finds_an_earlier_ticket_only_where_our_wri
     thing (the walk 5 review, minor 3)."""
     stop = failure("WorkflowNodeError", True, "acting")
     ours = answers(stop, check=CanRetry(False, ("Slack post",), at_our_write=True))
-    assert "it finds a ticket an earlier try made" in ours.safe_to_retry
+    assert "It checks for an unconfirmed ticket" in ours.safe_to_retry
     elsewhere = answers(stop, check=CanRetry(False, ("Slack post",)))
     assert elsewhere.safe_to_retry.startswith("Yes. ") and "ticket" not in elsewhere.safe_to_retry
     theirs = answers(stop, check=CanRetry(False, ("Slack post",), ("Slack post",)))
@@ -867,9 +877,8 @@ def test_a_retry_of_a_run_nobody_was_asked_about_says_nobody_is_asked():
         "Retry the run. It carries on after the Ask an Approver step, so nobody is asked."
     )
     assert answers(stop, check=CanRetry(False, at_our_write=True)).safe_to_retry == (
-        "Yes. A retry carries on from the write, after the Ask an Approver step, so nobody is "
-        "asked. It checks the step’s count before it writes, and it finds a ticket an earlier "
-        "try made instead of making a second one."
+        "Yes. A retry checks the step’s count again, so nobody is asked. "
+        "It checks for an unconfirmed ticket before continuing."
     )
     assert answers(stop, check=CanRetry(False)).safe_to_retry == (
         "Yes. A retry carries on from the step that stopped, after the Ask an Approver step, so "
@@ -900,11 +909,20 @@ def test_a_run_an_approver_approved_reads_word_for_word_as_before():
     )
     assert answers(stop).what_affected == "The approved write may or may not have reached Jira."
     assert answers(stop, check=CanRetry(False, at_our_write=True)).safe_to_retry == (
-        "Yes. A retry carries on from the write that was already approved, so nobody has to "
-        "approve again. It checks the approval before it writes, and it finds a ticket an "
-        "earlier try made instead of making a second one."
+        "Yes. A retry checks the approval, so nobody has to approve again. "
+        "It checks for an unconfirmed ticket before continuing."
     )
     assert answers(stop, check=CanRetry(False)).safe_to_retry == (
         "Yes. A retry carries on from the step that stopped, after the approval, so nobody has "
         "to approve again."
     )
+
+
+def test_unconfirmed_write_explains_recovery_without_promising_another_create():
+    stop = failure("WriteUnconfirmed", True, "acting")
+    said = answers(stop, check=CanRetry(False, at_our_write=True))
+    assert said.retry.possible and not said.retry.asks_again
+    assert said.safe_to_retry.startswith("Check first.")
+    assert "only if it can verify" in said.safe_to_retry
+    assert "Stay on this run" in said.safe_to_retry
+    assert not answers(stop, check=CannotRetry("The workflow changed.")).retry.possible

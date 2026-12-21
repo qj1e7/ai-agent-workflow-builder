@@ -2057,6 +2057,11 @@
           "message": {
             "title": "Message",
             "type": "string"
+          },
+          "unconfirmed": {
+            "default": false,
+            "title": "Unconfirmed",
+            "type": "boolean"
           }
         },
         "required": [
@@ -4582,7 +4587,7 @@
                 "type": "null"
               }
             ],
-            "description": "Why it was not made, or where it was.",
+            "description": "What happened to this change, including any uncertainty.",
             "title": "Detail"
           },
           "made_in": {
@@ -4610,13 +4615,7 @@
             "title": "Reference"
           },
           "status": {
-            "enum": [
-              "made",
-              "already_made",
-              "not_made"
-            ],
-            "title": "Status",
-            "type": "string"
+            "$ref": "#/components/schemas/ChangeStatus"
           },
           "url": {
             "anyOf": [
@@ -4649,6 +4648,16 @@
           "test_failed",
           "declined",
           "abandoned"
+        ],
+        "type": "string"
+      },
+      "ChangeStatus": {
+        "enum": [
+          "made",
+          "already_made",
+          "not_made",
+          "unconfirmed",
+          "not_tried"
         ],
         "type": "string"
       },
@@ -8145,7 +8154,8 @@
             "enum": [
               "waiting",
               "sent",
-              "failed"
+              "failed",
+              "unconfirmed"
             ],
             "title": "Posted",
             "type": "string"
@@ -9940,6 +9950,7 @@
           "TimedOut",
           "DispatchFailed",
           "WriteFailed",
+          "WriteUnconfirmed",
           "SafetyDenied",
           "UnboundIntent",
           "OutOfOrderStep",
@@ -12826,6 +12837,27 @@
           "decided"
         ],
         "type": "string"
+      },
+      "JiraStatus": {
+        "additionalProperties": false,
+        "properties": {
+          "reference": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Reference"
+          }
+        },
+        "required": [
+          "reference"
+        ],
+        "title": "JiraStatus",
+        "type": "object"
       },
       "JsonValue": {},
       "KeyRenewed": {
@@ -22276,7 +22308,8 @@
         "enum": [
           "waiting",
           "sent",
-          "failed"
+          "failed",
+          "unconfirmed"
         ],
         "type": "string"
       },
@@ -25989,7 +26022,7 @@
         "additionalProperties": false,
         "properties": {
           "made": {
-            "description": "Changes that exist now. Fewer than `of` fails the block.",
+            "description": "Confirmed changes. Fewer than `of` fails the block.",
             "title": "Made",
             "type": "integer"
           },
@@ -26177,7 +26210,7 @@
           "post": {
             "$ref": "#/components/schemas/TeamsPost",
             "default": "waiting",
-            "description": "Where the request's post to Teams stands: waiting to be posted, sent, or failed after every try. Only a sent request names who it went to."
+            "description": "Where the request's post to Teams stands: waiting, sent, unconfirmed, or failed after every try. Only a sent request names who it went to."
           },
           "reason": {
             "anyOf": [
@@ -33156,6 +33189,110 @@
         "summary": "Ask For A Fix",
         "tags": [
           "builder"
+        ]
+      }
+    },
+    "/api/v1/runs/{run_id}/jira-status": {
+      "get": {
+        "description": "Check the unconfirmed Jira ticket without resuming the run or making changes.",
+        "operationId": "check_jira_api_v1_runs__run_id__jira_status_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "run_id",
+            "required": true,
+            "schema": {
+              "title": "Run Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/JiraStatus"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such run"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No unconfirmed action is available to check"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Jira could not confirm this ticket"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Check Jira",
+        "tags": [
+          "orchestration"
         ]
       }
     },

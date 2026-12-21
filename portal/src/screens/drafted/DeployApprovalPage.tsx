@@ -18,7 +18,7 @@ import { MoreToRead } from '../decision/MoreToRead'
 import { Checks, NamesAsText, Settings, Touches } from '../explain/Report'
 import { useFocusAfter } from '../run/questions'
 import { StatusBox } from '../run/StatusBox'
-import type { StageTone } from '../run/words'
+import { CHECK_TEAMS, type StageTone } from '../run/words'
 import { renewedWords } from '../settings/systems'
 import { NotFoundPage } from '../../shell/NotFoundPage'
 import { StatusPills } from '../workflows/Status'
@@ -242,6 +242,7 @@ export function DeployApproval({ view }: { view: DeployApprovalView }) {
             <div className={styles['lead']} {...tourMark('decision')}>
               <DecisionCard card={card} heading="h1" highRisk={view.needs?.level === 'high'} standsRef={stands} lead={<Standing view={view} />}>
                 {practice ? <SimulationResult simulation={{ ...practice, can_try_again: false }} tryAgain={NO_TRY} closing={waiting ? 'approval' : 'none'} decides={view.you_can_decide} line /> : null}
+                {waiting && view.approval.posted === 'unconfirmed' ? <p className={styles['note']} role="status">{CHECK_TEAMS}</p> : null}
                 {decide.error ? (
                   <p className={styles['problem']} role="alert">
                     {late ? <Line line={late} /> : words(decide.error)}

@@ -1,4 +1,5 @@
 name: jira-contract
+run-name: ${{ vars.JIRA_CONTRACT_PROJECT == '' && 'Jira Cloud not tested (no sandbox project)' || 'Jira Cloud contract check' }}
 
 # The Jira contract suite (ADR 0035, #341) against a real Jira Cloud sandbox, by hand and once a week.
 # Each run makes 16 tickets, labelled wab-contract-test, in the one project that the repository
@@ -18,6 +19,8 @@ concurrency:
 
 jobs:
   settings:
+    permissions:
+      actions: read
     runs-on: ubuntu-latest
     timeout-minutes: 5
     outputs:
@@ -32,10 +35,14 @@ jobs:
           PROJECT: ${{ vars.JIRA_CONTRACT_PROJECT }}
         run: |
           stop() {
-            echo "::$1 title=Jira contract suite::Nothing ran. $2"
-            echo "Nothing ran. $2" >> "$GITHUB_STEP_SUMMARY"
+            echo "::$1 title=Jira Cloud not tested::$2"
+            {
+              echo "### Jira Cloud not tested"
+              echo "$2"
+              echo "The settings check ran. No sandbox tests ran against Jira."
+            } >> "$GITHUB_STEP_SUMMARY"
             echo "ready=false" >> "$GITHUB_OUTPUT"
-            [ "$1" = notice ] && exit 0
+            [ "$1" = warning ] && exit 0
             exit 1
           }
           missing=()
@@ -43,11 +50,11 @@ jobs:
           [ -n "$ACCOUNT" ] || missing+=(JIRA_USER)
           [ -n "$TOKEN" ] || missing+=(JIRA_API_TOKEN)
           if [ ${#missing[@]} -gt 0 ]; then
-            stop notice "These repository secrets are missing: ${missing[*]}."
+            stop warning "These repository secrets are missing: ${missing[*]}."
           fi
           if [ -z "$PROJECT" ]; then
             why="The repository variable JIRA_CONTRACT_PROJECT names no project. Set it to the key of a sandbox project that tests may write tickets in."
-            [ "$GITHUB_EVENT_NAME" = schedule ] && stop notice "$why"
+            [ "$GITHUB_EVENT_NAME" = schedule ] && stop warning "$why"
             stop error "$why"
           fi
           [[ "$PROJECT" =~ ^[A-Z][A-Z0-9_]+$ ]] || stop error "JIRA_CONTRACT_PROJECT is not a Jira project key, such as SCRUM."
@@ -55,6 +62,32 @@ jobs:
           [[ "$ACCOUNT" =~ ^[^[:space:]\<\>\"\']+@[^[:space:]\<\>\"\']+$ ]] || stop error "The secret JIRA_USER must be only the account's email address."
           [[ "$TOKEN" =~ [[:space:]\"\'] ]] && stop error "The secret JIRA_API_TOKEN must be only the token, with no spaces or quotes."
           echo "ready=true" >> "$GITHUB_OUTPUT"
+
+      - name: Show the previous sandbox result when no tests ran
+        if: ${{ !cancelled() && steps.check.outputs.ready == 'false' }}
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # A green settings-only run says nothing about the contract. Look for the
+          # actual test step and never read Jira credentials, job logs or test bodies.
+          endpoint="repos/$GITHUB_REPOSITORY/actions"
+          runs="$(gh api "$endpoint/workflows/jira-contract.yml/runs?status=completed&per_page=12" \
+            --jq '.workflow_runs[].id' 2>/dev/null)" || runs=""
+          for id in $runs; do
+            [[ "$id" =~ ^[0-9]+$ ]] || continue
+            result="$(gh api "$endpoint/runs/$id/jobs" --jq '
+              .jobs[] | select(.name == "suite" and
+                any(.steps[]?; .name == "Run the suite against the sandbox" and
+                  (.conclusion == "success" or .conclusion == "failure")))
+              | .conclusion' 2>/dev/null)" || continue
+            case "$result" in
+              success|failure)
+                link="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$id"
+                echo "Previous sandbox job in recent history: [$result]($link)." >> "$GITHUB_STEP_SUMMARY"
+                exit 0 ;;
+            esac
+          done
+          echo "No verified sandbox result found in the last 12 completed runs. See [recorded evidence]($GITHUB_SERVER_URL/$GITHUB_REPOSITORY/tree/main/docs/evidence/jira-contract)." >> "$GITHUB_STEP_SUMMARY"
 
   suite:
     needs: settings

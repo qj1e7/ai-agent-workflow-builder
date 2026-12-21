@@ -228,7 +228,7 @@ function RunView({ run, useCase, live, fromApproval, pinnedApprovalId, detail }:
   const fixLeading = useFixLeads({ ...fixAsk, fix: shown.fix })
   const advice = story.stopped.advice
   /** A fix holds the page's one button, so the stop's Retry waits in More. */
-  const retryInMore = fixLeading && story.stopped.me?.operator === true && story.stopped.modelOff !== true && stoppedActions(run.run_id, advice?.answers.retry.possible === true)[0]?.kind === 'retry'
+  const retryInMore = fixLeading && !(shown.phase.state === 'failed' && shown.phase.reason === 'WriteUnconfirmed') && story.stopped.me?.operator === true && story.stopped.modelOff !== true && stoppedActions(run.run_id, advice?.answers.retry.possible === true)[0]?.kind === 'retry'
 
   const waiting = shown.phase.state === 'awaiting_approval'
   const saidByMe = me ? shown.chat.findLast((item) => item.kind === 'decided' && item.by === me.id) : undefined
