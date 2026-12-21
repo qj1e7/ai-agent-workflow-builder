@@ -1,0 +1,73 @@
+# Planner baseline against the 18 acceptance scenarios, 21 Dec 2026
+
+Step 1 of `docs/handover/planner-development-plan.md` asks for a baseline before any change: what the Planner and the chat do today in each of the scenarios C01 to C18. This is that baseline, taken on main at `ea356d16` with fakes and a fixed clock. It covers behavior only. Timings with a real model are not in it yet (see the last section).
+
+**Result.** Of 73 checks, 37 hold today and 36 fail as the scenarios expect. Every failing check is marked as an expected failure that states the required result, so it turns red as "passed unexpectedly" once the behavior is built, and then becomes an ordinary test. The approval check found two gaps, both fixed in #646.
+
+## How to run it
+
+- Runtime: `uv run pytest tests/test_planner_scenarios.py -rx` in `agent-runtime`. Every test runs in `rules` and `ai_led` mode through `/v1/planner/answer`, with the model's reading scripted.
+- API: `uv run pytest tests/test_planner_scenarios.py -rx` in `platform-api`.
+- Portal: `npx vitest run src/screens/home/scenarios.test.tsx` in `portal`. The tests go through the real `ChatProvider` with a fake platform.
+
+| Suite | Holds today | Expected failures |
+|---|---|---|
+| Runtime | 21 | 18 |
+| API | 9 | 7 |
+| Portal | 7 | 11 |
+
+## Each scenario today
+
+| ID | Holds today | Fails today |
+|---|---|---|
+| C01 | No draft and no write for a question, in both modes. | Rules mode crosses the question as a ticket search it can't run. |
+| C02 | | "Manual only" is not read as by hand. "Ask before creating it" and "Never post to Teams" are crossed as can'ts. "Call it Weekly review." is read alone, and platform-api would start a new draft from those three words. |
+| C03 | | Rules mode reads each correction alone. AI-led joins keep both schedules, cross the time zone, and lose the project after a can't. |
+| C04 | | With a draft open for a change, "Who would approve this?" is sent as a change and makes a new revision. |
+| C05 | "Make it 10 am instead" changes only the hour, and no workflow is guessed. | A drafted workflow is never a target for a chat edit, so this holds only for saved workflows. |
+| C06 | No draft is picked by its place in a list. AI-led lists both and asks. | Rules mode takes "the other one" as a name. "The second one" binds to nothing, because the choices offered never reach the runtime. |
+| C07 | Nothing runs or writes. | No answer gives a read-only preview. Both parts are crossed. |
+| C08 | The word rule answers before any model call, and "yes" afterwards changes nothing in either mode. | |
+| C09 | The fax part is crossed and the rest is kept apart. Nothing reads as done. | The drafted workflow, read again, no longer names the part left out. |
+| C10 | Try again sends the same words in the same chat. | After an offline answer, the retry carries no earlier turn, so the task and its answers are lost. |
+| C11 | Within 2 minutes, a retry finds the draft it made. | After 2 minutes it makes a second draft. A lost answer says "That didn't send" even when a draft was made. The Planner request carries no operation id. |
+| C12 | A late Planner answer or failure for chat A stays in chat A. | A late change, a late refusal or a new revision card for chat A lands in chat B. |
+| C13 | A stale edit overwrites nothing, and the typed change stays in the box. | The 409 doesn't name the newest revision, the chat doesn't show it, and Send again repeats the stale revision. |
+| C14 | See below. | Fixed in #646. |
+| C15 | A draft made while acting as Carol stays Carol's. A late answer lands only with the person who asked. A trace can't be flagged by another person. | |
+| C16 | A timeout says so each time, keeps the words and starts nothing. | Every timeout points to the Software watchlist and offers its starter, whatever the task was. |
+| C17 | "Why did it stop?" shows the stopped run, and nothing runs. | "Help me fix that." is read alone, and platform-api would start a draft from those words. |
+| C18 | A card Teams took and one it refused read differently. | A post that timed out, and may have gone, reads the same as a refusal. |
+
+## The approval check
+
+The plan asks that the approval page and the decision endpoint agree on the exact request and version, with stale links, two approval steps and changed eligibility. Any mismatch blocks a release.
+
+- **Fixed in #646.** Home's approval rows, the approval cards and the side panel opened the run, which shows its newest request, so a row could open a request other than the one it named. They now open the request by its id. Separately, a yes to any open request of a run could carry the run on, even one the run was not waiting on. Only the request the run waits on can move it now.
+- **Holds.** A stale link shows that request and can decide nothing else. The run decision binds the request, step and digest. Two Approvers decide one after the other. Roles are read again when the decision is sent, for runs and deploys alike. A new test covers the deploy case.
+- **Same request, different step.** A deploy yes lands on whichever step is open when it is sent. It is the same request and the same version, so this is not a mismatch.
+
+## Faults found on the way
+
+These are outside the scenarios' wording, and each needs its own fix:
+
+- "Never post to Teams" is read as a request to post in Teams. It is crossed as "I can't post in Teams channels yet", marked for the drafter, and the whole request goes to the workflow drafter, which could add a Teams post.
+- "Ask before creating it" is crossed as "I can't do this yet", while the same card says it asks before it writes.
+- "Could this make a Jira ticket when I ask?" gets "I can't search by this yet" in rules mode, even with a reading of what it can do.
+- The AI-led Planner can't join a follow-up to a card with a crossed part, because that answer is a can't, and a can't is not joinable.
+- After a 409 on a chat change, the line under the box says "A newer revision is below." when nothing is below.
+- Three change routes answer 409, but their OpenAPI entries list no 409, so the Portal has no type for that body.
+- The `/planner/answer` route's description says nothing is saved, though for an Operator it starts and saves a drafted workflow.
+- From reading the code only: a change still waiting when the person switches Act as may write person A's draft into person B's cache.
+
+## Tests that hold today's behavior in place
+
+When the fixes land, these existing tests change with them:
+
+- `portal/src/screens/home/threadState.test.ts:42` expects no turn before after an offline answer (C10).
+- `portal/src/screens/home/AnswerCards.test.tsx:672` expects the Software watchlist starter after a timeout (C16).
+
+## Not measured yet
+
+- **Time with a real model.** Time to the first useful answer, time to a finished draft, retries, and stage timings in Langfuse by request id. These need the gateway key on an isolated stack. The eval already scores an offline answer as a failed answer.
+- **The comparison of the two modes.** That is step 4 of the plan, under ADR 0049, decision 6.
