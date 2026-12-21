@@ -18,7 +18,7 @@ from fastapi.security import APIKeyHeader
 
 from agent_runtime.abilities import CAPABILITY_LIST, not_ready_here
 from agent_runtime.addresses import AddressPolicy
-from agent_runtime.answers import answer_task, check_one_part
+from agent_runtime.answers import ANSWER_TIMEOUT_SECONDS, answer_task, check_one_part
 from agent_runtime.card_runner import CardRunner
 from agent_runtime.catalogue import IN_THE_IMAGE, Catalogue, CatalogueUnusable, load
 from agent_runtime.confluence import ConfluenceReaderFor, PlatformConfluenceFor, no_confluence
@@ -234,6 +234,27 @@ def _planner_mode(env: Mapping[str, str]) -> PlannerMode:
     raise SettingsError(f"PLANNER_MODE must be one of {', '.join(PLANNER_MODES)}")
 
 
+PLANNER_READ_TIMEOUT_RANGE: Final = (1.0, 25.0)
+"""The shortest and longest the Planner's reading of a task may wait. Above the top the free reply
+and the verifier no longer fit inside the platform's 35 second wait (ADR 0047)."""
+
+
+def _planner_read_timeout(env: Mapping[str, str]) -> float:
+    raw = env.get("PLANNER_READ_TIMEOUT_SECONDS", "").strip()
+    if not raw:
+        return ANSWER_TIMEOUT_SECONDS
+    low, high = PLANNER_READ_TIMEOUT_RANGE
+    try:
+        seconds = float(raw)
+    except ValueError as not_a_number:
+        raise SettingsError("PLANNER_READ_TIMEOUT_SECONDS must be a number of seconds.") from (
+            not_a_number
+        )
+    if not low <= seconds <= high:
+        raise SettingsError(f"PLANNER_READ_TIMEOUT_SECONDS must be between {low:g} and {high:g}.")
+    return seconds
+
+
 def _drafter_knowledge(env: Mapping[str, str]) -> KnowledgeAt | None:
     try:
         return knowledge_at(env)
@@ -312,6 +333,10 @@ class Settings:
     planner_mode: PlannerMode = "rules"
     """PLANNER_MODE: rules, today's Planner and the default, or ai_led, where the model leads
     through checked tools on top of the rules (ADR 0049)."""
+    planner_read_timeout: float = ANSWER_TIMEOUT_SECONDS
+    """PLANNER_READ_TIMEOUT_SECONDS: how long the Planner's reading of the task waits for the
+    model. 8 seconds fits a cloud model; a model the team hosts itself can take longer on the same
+    answer."""
     drafter_model: str = DEFAULT_DRAFTER_MODEL
     """DRAFTER_MODEL: the model the workflow drafter runs on, through the same connection as the
     Planner's (ADR 0051, section 7)."""
@@ -348,6 +373,7 @@ class Settings:
             verifier_model=env.get("PLANNER_VERIFIER_MODEL", "").strip() or None,
             langfuse=_langfuse(env),
             planner_mode=_planner_mode(env),
+            planner_read_timeout=_planner_read_timeout(env),
             drafter_model=env.get("DRAFTER_MODEL", "").strip() or DEFAULT_DRAFTER_MODEL,
             n8n_catalogue=Path(env.get("N8N_CATALOGUE", "").strip() or IN_THE_IMAGE),
             drafter_knowledge=_drafter_knowledge(env),
@@ -710,7 +736,13 @@ def create_app(
                 done = led(body, traced, verify_with=verify)
                 result, fell_back = done.result, done.fell_back
             else:
-                result = answer_task(body, traced, config.free_reply, verify_with=verify)
+                result = answer_task(
+                    body,
+                    traced,
+                    config.free_reply,
+                    verify_with=verify,
+                    read_timeout=config.planner_read_timeout,
+                )
                 fell_back = None
             turn.answered(result, fell_back)
         return result

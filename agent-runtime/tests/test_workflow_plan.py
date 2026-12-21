@@ -457,6 +457,43 @@ def test_a_value_the_drafter_never_writes_must_be_a_setting(
     assert f"<<{kind}>>" in found[0].text
 
 
+def a_proposal(**over: object) -> ProposedPlan:
+    return plan(
+        [
+            block(
+                "Propose a ticket",
+                "CUSTOM.wabProposeChange",
+                1,
+                action="jira.create_ticket",
+                place="<<jira_project>>",
+                **over,  # pyright: ignore[reportArgumentType]
+            )
+        ],
+        [],
+        [setting("jira_project", "jira_project")],
+    )
+
+
+def test_an_n8n_expression_left_in_plain_text_is_refused(catalogue: Catalogue):
+    """n8n only reads a value as an expression when it starts with =. Left as plain text the braces
+    go out as words, which is how a ticket reached an Approver titled after a field."""
+    found = problems(
+        catalogue,
+        a_proposal(title="New langgraph release {{ $json.name ?? $json.id }}", subject="one"),
+    )
+
+    assert [p.code for p in found] == ["bad_value"]
+    assert "title holds an n8n expression in plain text" in found[0].text
+    assert "starts with =" in found[0].text
+
+
+def test_a_value_that_starts_with_an_equal_sign_keeps_its_braces(catalogue: Catalogue):
+    passed(
+        catalogue,
+        a_proposal(title="=New langgraph release {{ $json.name ?? $json.id }}", subject="one"),
+    )
+
+
 @pytest.mark.parametrize(
     ("wires", "said"),
     [

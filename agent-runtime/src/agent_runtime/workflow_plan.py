@@ -168,6 +168,11 @@ PLAIN_REFERENCE: Final = re.compile(rf"=\{{\{{\s*{_SOURCE}{_KEY}+\s*\}}\}}")
 ADDRESS_UNREAD: Final = (
     "Write the address out, or take it whole from earlier data, so the platform can check it."
 )
+EXPRESSION_WORDS: Final = (
+    "n8n passes it on as words, braces and all. An expression starts with =, as "
+    '"={{ $json.title }}". Write the words out without the braces, or put = first so n8n reads '
+    "the earlier data."
+)
 PARAMETERS_LIMIT: Final = 20_000
 """The most characters of one block's parameters, as JSON."""
 
@@ -331,6 +336,9 @@ def _fit(parameter: Json, value: object, path: str, walk: _Walk) -> None:
     if is_expression(value):
         if parameter.get("noDataExpression"):
             walk.bad("bad_value", f"{path} takes a value written out, not an expression.")
+        return
+    if isinstance(value, str) and "{{" in value:
+        walk.bad("bad_value", f"{path} holds an n8n expression in plain text. " + EXPRESSION_WORDS)
         return
     options = cast(Json, parameter.get("typeOptions") or {})
     many = options.get("multipleValues") is True

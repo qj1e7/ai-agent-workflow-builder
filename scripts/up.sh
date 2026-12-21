@@ -27,6 +27,13 @@ elif [[ -f "$cert_file" || -f "$key_file" ]]; then
   echo "Note: only one of $cert_file and $key_file exists; starting without local HTTPS."
 fi
 
+ca_bundle="deploy/local-certs/ca-bundle.pem"
+if [[ -f "$ca_bundle" ]]; then
+  # A network that re-signs what it carries, such as a corporate proxy, needs its own certificate
+  # authority trusted inside the two services that call out. See deploy/compose.proxy-ca.yaml.
+  compose_files+=(-f deploy/compose.proxy-ca.yaml)
+fi
+
 if [ "$portal_https" = false ]; then
   docker compose -p wab rm -sf portal-https >/dev/null 2>&1 || true
 fi

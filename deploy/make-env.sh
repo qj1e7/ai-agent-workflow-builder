@@ -64,6 +64,8 @@ AGENT_SUMMARY_MODEL=
 AGENT_MODEL_BASE_URL=
 AGENT_MODEL_API_KEY=
 AGENT_MODEL_PRIVATE_HOSTS=
+DRAFTER_MODEL=
+PLANNER_READ_TIMEOUT_SECONDS=
 PORTAL_HOST_PORT=8080
 PLATFORM_API_HOST_PORT=8000
 N8N_HOST_PORT=5678
@@ -79,6 +81,10 @@ LANGFUSE_INIT_USER_EMAIL=owner@example.com
 LANGFUSE_INIT_USER_PASSWORD=Aa1$(secret | head -c 20)
 LANGFUSE_HOST_PORT=3000
 LANGFUSE_BASE_URL=
+# A Langfuse outside this stack: set LANGFUSE_BASE_URL plus the two keys from its own API keys
+# screen, and traces go there. Left blank, the pair made above is used with the langfuse profile.
+LANGFUSE_PUBLIC_KEY=
+LANGFUSE_SECRET_KEY=
 WAB_METRICS_KEY=$(secret)
 WAB_N8N_METRICS_KEY=$(secret)
 GRAFANA_ADMIN_PASSWORD=$(secret)
@@ -97,6 +103,8 @@ chmod 600 "$tmp"
 # people, and dev mode seeds its own;
 # TEAMS_*, SERVICE_ALERTS_WEBHOOK_URL, TELL_*, CONFLUENCE_*, N8N_KEY_* and AGENT_MODEL_* are external accounts and keys;
 # PRIVATE_SYSTEM_HOSTS names the team's own servers on a private network;
+# DRAFTER_MODEL names a model on the connected gateway, and the one in the image works with a cloud
+# gateway; PLANNER_READ_TIMEOUT_SECONDS is the 8 seconds a cloud model takes;
 # COMPANY_CERTIFICATES names the company's own certificates;
 # TEAM_TIME_ZONE is never guessed; LANGFUSE_BASE_URL turns on a 2.6 GB profile; and
 # DRAFTER_KNOWLEDGE_URL needs the knowledge profile running. scripts/local-up.sh asks for them.

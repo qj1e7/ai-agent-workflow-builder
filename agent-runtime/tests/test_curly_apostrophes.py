@@ -81,6 +81,7 @@ STAYS_STRAIGHT: dict[str, str] = {
     "workflow_plan.py::_locator": TOOL,
     "workflow_plan.py::_locator_fits": TOOL,
     "workflow_plan.py::_Walk.bad": TOOL,
+    "workflow_plan.py::EXPRESSION_WORDS": TOOL,
     "abilities.py::RUN_PLACES": TYPED,
     "abilities.py::WHERE_WORDS": TYPED,
     "abilities.py::PERSONS": TYPED,
