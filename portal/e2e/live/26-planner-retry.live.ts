@@ -95,7 +95,10 @@ test('C11: after lost answers, sending the same words again says the outcome is 
   await expect(page.getByText(OUTCOME_UNKNOWN)).toBeVisible()
   await expect(box(page), 'their words are back in the box').toHaveValue(TASK)
   await box(page).press('Enter')
+  // The second loss shows the same words as the first, so wait for its request and for the words to come back before sending again.
+  await expect.poll(() => sent.length).toBe(2)
   await expect(page.getByText(OUTCOME_UNKNOWN)).toBeVisible()
+  await expect(box(page)).toHaveValue(TASK)
   await box(page).press('Enter')
   await expect(thread(page).getByRole('heading', { name: 'Weekly summary of closed tickets' })).toBeVisible()
 
