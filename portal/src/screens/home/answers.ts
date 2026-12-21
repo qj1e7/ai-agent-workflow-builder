@@ -116,6 +116,16 @@ const APPROVER_OFFLINE: Readonly<Record<Exclude<OfflineReply['why'], 'model_fail
   trouble: 'The Planner couldn’t read your question just now. Try again in a moment.',
 }
 
+/**
+ * An Operator’s second failed read in a row of the same words (C16). Only the chat knows it is the second, so these words are the
+ * Portal’s. They point at Change it first, which leads then, and still offer Try again. Like the platform’s line for the first, they
+ * say only what holds for every offline answer: nothing was saved, started or sent.
+ */
+export const OFFLINE_AGAIN: Readonly<Record<'too_slow' | 'trouble', string>> = {
+  too_slow: 'The Planner took too long again. Nothing was saved, started or sent. You can change your words first, or try them again.',
+  trouble: 'The Planner couldn’t read your task again. Nothing was saved, started or sent. You can change your words first, or try them again.',
+}
+
 /** A pause or a resume the platform carried out, or that found the workflow already that way. */
 export const switchedSay = (answer: 'pause' | 'resume', name: string, already: boolean): string => {
   if (answer === 'pause') return already ? `${name} is already paused.` : `Paused ${name}. It won’t start a new run until you resume it.`
@@ -299,9 +309,10 @@ function leadWords(lead: string, reply: { readonly name: string; readonly rows: 
 
 /**
  * The sentence for an answer the Planner reply alone decides. The state answers, the person’s decisions, the requests to decide,
- * who makes changes and the edit card are filled in from the platform as it is now.
+ * who makes changes and the edit card are filled in from the platform as it is now. `again` marks a second failed read in a row of the
+ * same words (failedAgain in threadState).
  */
-export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: CardState): string | null {
+export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: CardState, again = false): string | null {
   switch (reply.answer) {
     case 'setup_card':
       // Once Set up another draws the set-up card, the lead follows the card.
@@ -332,7 +343,8 @@ export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: Car
     case 'didnt_follow':
       return null
     case 'offline':
-      return asker === 'operator' || reply.why === 'model_failing' ? reply.message : APPROVER_OFFLINE[reply.why]
+      if (asker !== 'operator') return reply.why === 'model_failing' ? reply.message : APPROVER_OFFLINE[reply.why]
+      return again && (reply.why === 'too_slow' || reply.why === 'trouble') ? OFFLINE_AGAIN[reply.why] : reply.message
     case 'question':
     case 'reply':
       return reply.text

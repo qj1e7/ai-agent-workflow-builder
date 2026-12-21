@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import ready from '@contracts/fixtures/builder/drafted.ready.json'
 import tooSlow from '@contracts/fixtures/planner/answer.offline.too_slow.json'
+import trouble from '@contracts/fixtures/planner/answer.offline.trouble.json'
 import { createActAs, withActAs } from '../../api/actAs'
 import { ApiProvider } from '../../api/context'
 import { createDevSession, type Session } from '../../api/session'
@@ -61,7 +62,7 @@ const CLARIFY: PlannerReply = { trace_id: null, answer: 'reply', form: 'clarify'
 const ANSWER: PlannerReply = { trace_id: null, answer: 'reply', form: 'answer', text: 'An Approver who is not a party approves it.', choices: [], offer: null, looked_at: [], about: [], software: null, parts: [] }
 const DRAFT_STARTED: PlannerReply = { trace_id: null, answer: 'draft_started', drafted_id: DRAFTED_ID, refused: null, parts: [] }
 const TOO_SLOW = tooSlow as OfflineReply
-const TROUBLE: OfflineReply = { ...TOO_SLOW, why: 'trouble', message: 'The Planner couldn’t read your task just now. Try again, or start from the Software watchlist.' }
+const TROUBLE = trouble as OfflineReply
 
 interface Seen {
   readonly method: string
@@ -397,7 +398,7 @@ describe('C16: a task read fails', () => {
   const text = (html: string) => html.replace(/<[^>]*>/g, ' ').replace(/\s+/g, ' ').trim()
   const buttons = (html: string) => [...html.matchAll(/<(?:button|a)\b[^>]*>([\s\S]*?)<\/(?:button|a)>/g)].map((m) => text(m[1] ?? ''))
 
-  function draw(reply: OfflineReply): string {
+  function drawThread(thread: ThreadState): string {
     const queryClient = new QueryClient()
     queryClient.setQueryData(['me', ALICE], OPERATOR)
     return renderToStaticMarkup(
@@ -405,7 +406,7 @@ describe('C16: a task read fails', () => {
         <ApiProvider session={signedIn(ALICE)} platformFetch={() => Promise.resolve(json({}))} origin={ORIGIN}>
           <MemoryRouter>
             <ChatProvider>
-              <Thread thread={answeredIn(EMPTY, JIRA, reply)} now={new Date('2026-12-21T10:00:00+08:00')} page={PAGE} />
+              <Thread thread={thread} now={new Date('2026-12-21T10:00:00+08:00')} page={PAGE} />
             </ChatProvider>
           </MemoryRouter>
         </ApiProvider>
@@ -413,17 +414,54 @@ describe('C16: a task read fails', () => {
     )
   }
 
+  const draw = (reply: OfflineReply): string => drawThread(answeredIn(EMPTY, JIRA, reply))
+  /** The answers in the thread, oldest first, each as its own markup. */
+  const answers = (html: string): string[] => [...html.matchAll(/<li\b[^>]*data-answer[^>]*>([\s\S]*?)<\/li>/g)].map((m) => m[1] ?? '')
+  const mainButtons = (html: string): string[] => [...html.matchAll(/<button\b[^>]*class="[^"]*_primary_[^"]*"[^>]*>([\s\S]*?)<\/button>/g)].map((m) => text(m[1] ?? ''))
+
   it('C16: a slow or failed read of a Jira task keeps the words for Try again, Change it first and the drafter', () => {
     for (const reply of [TOO_SLOW, TROUBLE]) expect(buttons(draw(reply)), reply.why).toEqual(expect.arrayContaining([TRY_AGAIN, EDIT_FIRST, ANY_BLOCK]))
   })
 
-  // Missing today: the fallback always offers the Software watchlist, in its words and as a starter button.
-  // AnswerCards.test.tsx asserts that starter for too_slow and trouble.
-  it.fails('C16: a slow or failed read of a Jira task suggests no unrelated Software watchlist starter', () => {
+  it('C16: a slow or failed read of a Jira task suggests no unrelated Software watchlist starter', () => {
     for (const reply of [TOO_SLOW, TROUBLE]) {
       const html = draw(reply)
       expect(text(html), reply.why).not.toMatch(/Software watchlist/)
       expect(html, reply.why).not.toContain('href="/software"')
+    }
+  })
+
+  it('C16: a slow or failed read says nothing was saved, started or sent, and that Try again sends the same words', () => {
+    for (const reply of [TOO_SLOW, TROUBLE]) {
+      const said = text(draw(reply))
+      expect(said, reply.why).toContain('Nothing was saved, started or sent.')
+      expect(said, reply.why).toContain('Try again sends the same words.')
+    }
+  })
+
+  it('C16: a second failed read in a row of the same words says it failed again and leads with Change it first, still offering Try again', () => {
+    for (const [first, second, said] of [
+      [TOO_SLOW, TOO_SLOW, 'The Planner took too long again.'],
+      [TROUBLE, TOO_SLOW, 'The Planner took too long again.'],
+      [TOO_SLOW, TROUBLE, 'The Planner couldn’t read your task again.'],
+    ] as const) {
+      const [before, again] = answers(drawThread(answeredIn(answeredIn(EMPTY, JIRA, first), JIRA, second)))
+      expect(text(before ?? ''), 'the first answer keeps its own words').not.toContain('again.')
+      expect(buttons(before ?? '').slice(0, 2)).toEqual([TRY_AGAIN, EDIT_FIRST])
+      expect(text(again ?? '')).toContain(said)
+      expect(text(again ?? '')).toContain('Nothing was saved, started or sent. You can change your words first, or try them again.')
+      expect(buttons(again ?? '')).toEqual(expect.arrayContaining([EDIT_FIRST, TRY_AGAIN, ANY_BLOCK]))
+      expect(mainButtons(again ?? ''), 'one main button, Change it first').toEqual([EDIT_FIRST])
+      expect(again, 'no starter after a second failure either').not.toContain('href="/software"')
+    }
+  })
+
+  it('C16: a failed read of other words, or one after another answer, is a first failure', () => {
+    const otherWords = answers(drawThread(answeredIn(answeredIn(EMPTY, JIRA, TOO_SLOW), 'Summarise open bugs in KAN', TOO_SLOW)))
+    const afterAnAnswer = answers(drawThread(answeredIn(answeredIn(answeredIn(EMPTY, JIRA, TOO_SLOW), TITLE, CLARIFY), JIRA, TOO_SLOW)))
+    for (const answer of [otherWords[1], afterAnAnswer[2]]) {
+      expect(text(answer ?? '')).toContain(TOO_SLOW.message)
+      expect(mainButtons(answer ?? '')).toEqual([TRY_AGAIN])
     }
   })
 })

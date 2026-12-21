@@ -16,6 +16,7 @@ from platform_api.builder.models import (
 from platform_api.builder.planning import (
     FALLBACK_WORDS,
     PROBLEM_WORDS,
+    READ_FAILED,
     STARTERS,
     NoModelConnected,
     RuntimeNotAnswering,
@@ -426,6 +427,23 @@ def test_the_fallback_offers_only_starters_that_open_a_page():
         ("Keep our software up to date", "software_watchlist"),
     ]
     assert "task" not in StarterView.model_fields
-    for words in FALLBACK_WORDS.values():
+    for why, words in FALLBACK_WORDS.items():
         assert "one of these" not in words
-        assert words.endswith("start from the Software watchlist.")
+        if why in READ_FAILED:
+            assert "Software watchlist" not in words
+        else:
+            assert words.endswith("start from the Software watchlist.")
+
+
+def test_a_slow_or_failed_read_says_nothing_was_done_and_offers_the_same_words_again():
+    """Scenario C16: a read that was too slow or failed says so, says nothing was saved, started
+    or sent, and points at Try again, never at a starter the task never asked for."""
+    assert {"too_slow", "trouble"} == READ_FAILED
+    assert FALLBACK_WORDS["too_slow"] == (
+        "The Planner took too long to read your task. Nothing was saved, started or sent. "
+        "Try again sends the same words."
+    )
+    assert FALLBACK_WORDS["trouble"] == (
+        "The Planner couldn’t read your task just now. Nothing was saved, started or sent. "
+        "Try again sends the same words."
+    )

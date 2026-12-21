@@ -46,12 +46,13 @@ CurrentLimit = Annotated[AnswerLimit, Depends(current_limit)]
     "request is read by the AI model and answered as a set-up card, a part, a can't, a "
     "watchlist row, a question about software, a refusal, or one of the question kinds the "
     "Portal fills from its own routes. An intent chip never asks the model. Without a model, "
-    "or after 35 seconds, or when the answer cannot be used, it answers `offline` with the "
-    "starter workflows. Someone who isn't an Operator asks questions only (ADR 0043): they "
-    "get the question kinds, `decided` for their own decisions and `decide` for an approve or "
-    "decline, which goes to the request. Anything else answers `operators`, and a change "
-    "beside a question is a part marked `operators`. Nothing is saved or written. One person "
-    "may send typed words 20 times a minute; past that it answers 429 in plain words.",
+    "or after 35 seconds, or when the answer cannot be used, it answers `offline`, with the "
+    "starter workflows only while the AI model itself is the trouble. Someone who isn't an "
+    "Operator asks questions only (ADR 0043): they get the question kinds, `decided` for their "
+    "own decisions and `decide` for an approve or decline, which goes to the request. Anything "
+    "else answers `operators`, and a change beside a question is a part marked `operators`. "
+    "Nothing is saved or written. One person may send typed words 20 times a minute; past that "
+    "it answers 429 in plain words.",
     responses={
         **SIGNED_IN,
         404: error_response("No such workflow"),

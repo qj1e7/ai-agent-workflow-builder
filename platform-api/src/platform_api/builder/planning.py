@@ -285,11 +285,17 @@ STARTERS: Final = (
         opens="software_watchlist",
     ),
 )
-"""What the fallback offers in place of the Planner. Only a starter that opens a page: a task
-would go to the Planner, which just couldn't read one (walk, 12 Dec 2026)."""
+"""What the fallback offers in place of the Planner while the AI model itself is the trouble. Only
+a starter that opens a page: a task would go to the Planner, which just couldn't read one (walk,
+12 Dec 2026). A slow or failed read offers none (`READ_FAILED`)."""
 type FallbackWhy = Literal["no_model", "model_refused", "model_failing", "too_slow", "trouble"]
 type FixedFallback = Literal["no_model", "model_refused", "too_slow", "trouble"]
 """Every fallback but `model_failing`, which says what Settings, AI model says (#476)."""
+READ_FAILED: Final[frozenset[FixedFallback]] = frozenset({"too_slow", "trouble"})
+"""A read of the task that was too slow or failed. The way on is the person's own words, which
+the Portal's Try again sends as they were, so no starter is offered: the platform has no reading
+of the task to match one to, and a starter it can't match points at work they never asked for
+(scenario C16)."""
 CANT_READ_TASK: Final = "The Planner can’t read your task."
 CANT_ANSWER_QUESTIONS: Final = "I can’t answer questions just now."
 """The lead for someone who isn't an Operator, who asks questions only, as the Portal's own
@@ -300,11 +306,13 @@ FALLBACK_WORDS: Final[Mapping[FixedFallback, str]] = {
     "model in Settings, or start from the Software watchlist.",
     "model_refused": f"{MODEL_REFUSED}, so the Planner can’t read your task. Check the AI model "
     "in Settings, or start from the Software watchlist.",
-    "too_slow": "The Planner took too long to read your task. Try again, or start from the "
-    "Software watchlist.",
-    "trouble": "The Planner couldn’t read your task just now. Try again, or start from the "
-    "Software watchlist.",
+    "too_slow": "The Planner took too long to read your task. Nothing was saved, started or sent. "
+    "Try again sends the same words.",
+    "trouble": "The Planner couldn’t read your task just now. Nothing was saved, started or sent. "
+    "Try again sends the same words.",
 }
+"""A slow or failed read names no starter, and says only what holds for every offline answer: the
+platform drafted, started and posted nothing for it (scenario C16)."""
 ASK_AN_ADMIN_WORDS: Final[Mapping[Literal["no_model", "model_refused"], str]] = {
     "no_model": "No AI model is connected, so the Planner can’t read your task yet. Ask an Admin "
     "to connect one in Settings, or start from the Software watchlist.",

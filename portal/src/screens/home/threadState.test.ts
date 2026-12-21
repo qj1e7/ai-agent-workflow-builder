@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CantRowView, PlannerReply, WatchlistReply } from '../../api/types'
 import { EMPTY_FORM } from './card'
-import { askOf, chatOf, EMPTY, isThinking, previousOf, sayInRegion, threadReducer } from './threadState'
+import { askOf, chatOf, EMPTY, failedAgain, isThinking, previousOf, sayInRegion, threadReducer, type Thread as ThreadState } from './threadState'
 
 const REPLY: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: false, parts: [] }
 
@@ -160,5 +160,24 @@ describe('the thread’s one polite region', () => {
     expect(counted?.text, 'the card counted its open parts').toBe('Here’s what I understood. Pick the 2 missing parts.')
     expect(sayInRegion(counted, 4, 'Here’s what I understood. Pick the 2 missing parts.'), 'the same words say nothing new').toBe(counted)
     expect(sayInRegion(counted, 6, 'Nothing needs you.'), 'a newer answer replaces it').toEqual({ id: 6, text: 'Nothing needs you.' })
+  })
+})
+
+describe('a second failed read in a row (C16)', () => {
+  const offline = (why: 'too_slow' | 'trouble' | 'no_model'): PlannerReply => ({ trace_id: null, answer: 'offline', why, message: 'x', starters: [], parts: [] })
+  const turn = (thread: ThreadState, typed: string, reply: PlannerReply) => threadReducer(threadReducer(thread, { type: 'sent', text: typed, chat: 'c1' }), { type: 'answered', reply, typed })
+  const againAt = (thread: ThreadState): boolean[] => thread.messages.map((_, index) => failedAgain(thread.messages, index))
+
+  it('counts only an answer whose answer before failed to read the same words', () => {
+    const twice = turn(turn(EMPTY, 'Sum up closed bugs', offline('too_slow')), ' Sum up closed bugs ', offline('trouble'))
+    expect(againAt(twice)).toEqual([false, false, false, true])
+    expect(againAt(turn(twice, 'Sum up closed bugs', offline('too_slow'))).at(-1), 'a third is again too').toBe(true)
+  })
+
+  it('never counts other words, an answer in between, or the AI model’s own trouble', () => {
+    expect(againAt(turn(turn(EMPTY, 'a', offline('too_slow')), 'b', offline('too_slow'))).at(-1)).toBe(false)
+    expect(againAt(turn(turn(turn(EMPTY, 'a', offline('too_slow')), 'b', REPLY), 'a', offline('too_slow'))).at(-1)).toBe(false)
+    expect(againAt(turn(turn(EMPTY, 'a', offline('no_model')), 'a', offline('too_slow'))).at(-1)).toBe(false)
+    expect(againAt(turn(turn(EMPTY, 'a', offline('too_slow')), 'a', offline('no_model'))).at(-1)).toBe(false)
   })
 })

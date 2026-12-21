@@ -442,11 +442,6 @@ async def test_c16_a_task_read_that_times_out_says_so_each_time_and_starts_nothi
     assert chat.runs.calls == 0
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="C16: the offline answer always offers the Software watchlist starter, whatever the "
-    "task",
-)
 async def test_c16_a_jira_task_that_times_out_is_not_pointed_at_the_software_watchlist(
     chat: Chat,
 ):
