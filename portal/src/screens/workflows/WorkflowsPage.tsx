@@ -219,7 +219,7 @@ export const LIST_STALE = 'Couldn’t refresh the workflows. This is the list as
 export const DRAFTS_UNREAD = 'Couldn’t load the drafted workflows, so they aren’t listed here.'
 
 /** The row the person last opened from the list, so Back puts focus on it again (desktop review F24). */
-let openedRow: string | null = null
+let openedRow: { entry: string; id: string } | null = null
 
 function Loaded({ handedOver, now, me, useCases, stale = false, onRetry }: LoadedProps) {
   const back = useNavigationType() === NavigationType.Pop
@@ -266,22 +266,30 @@ function Loaded({ handedOver, now, me, useCases, stale = false, onRetry }: Loade
   const draftsUnread = drafting && unsent === undefined && draftedList.isError
 
   // The row a click opens is remembered, and Back from a workflow puts focus on it again once the list draws it.
+  const entry = useLocation().key
   const list = useRef<HTMLUListElement>(null)
   useEffect(() => {
     const element = list.current
     if (!element) return
     const remember = (event: MouseEvent) => {
       const row = event.target instanceof Element ? event.target.closest('[data-workflow-id], [data-drafted]') : null
-      openedRow = row?.getAttribute('data-workflow-id') ?? row?.getAttribute('data-drafted') ?? null
+      const id = row?.getAttribute('data-workflow-id') ?? row?.getAttribute('data-drafted')
+      openedRow = id ? { entry, id } : null
     }
     element.addEventListener('click', remember)
     return () => element.removeEventListener('click', remember)
   })
   useEffect(() => {
-    if (!back || openedRow === null) return
-    const link = document.getElementById(rowLinkId(openedRow)) ?? document.querySelector<HTMLElement>(`[data-drafted="${CSS.escape(openedRow)}"] a`)
-    link?.focus({ preventScroll: true })
-  }, [back])
+    if (!back || openedRow?.entry !== entry || handedOver) return
+    const { id } = openedRow
+    const link = document.getElementById(rowLinkId(id)) ?? document.querySelector<HTMLElement>(`[data-drafted="${CSS.escape(id)}"] a`)
+    if (!link) return
+    // Let the shell focus the new page heading first. Leave the person alone if they already moved elsewhere.
+    const frame = requestAnimationFrame(() => {
+      if (document.activeElement === document.body || document.activeElement?.matches('main h1')) link.focus({ preventScroll: true })
+    })
+    return () => cancelAnimationFrame(frame)
+  }, [back, entry, handedOver])
 
   useEffect(() => {
     if (handedOver) document.getElementById(UNDO_ID)?.focus()

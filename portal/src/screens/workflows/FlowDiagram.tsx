@@ -1,3 +1,4 @@
+import { useEffect, useRef } from 'react'
 import { AgentFace } from '../../ui/AgentFace'
 import { cx } from '../../ui/cx'
 import { IconCheck, IconGate, IconX, type Icon } from '../../ui/icons'
@@ -27,7 +28,14 @@ const PICTURE: Readonly<Record<StepIcon, { readonly Mark: Icon; readonly tone: T
  * A workflow page's steps as Direction B's Steps tab: a column of step boxes on a dotted canvas, an arrow between them, coloured by the latest run
  * when one is drawn, with a short note under a stop or a wait. A box's mark and its hidden state word say where the run left it. With no run there is no state: the steps alone, nothing guessed.
  */
-export function FlowDiagram({ flow }: { flow: Flow }) {
+export function FlowDiagram({ flow, selectedStep = null }: { flow: Flow; selectedStep?: string | null }) {
+  const target = useRef<HTMLLIElement>(null)
+  useEffect(() => {
+    if (!selectedStep) return
+    target.current?.focus({ preventScroll: true })
+    target.current?.scrollIntoView({ block: 'center', inline: 'nearest' })
+  }, [selectedStep])
+
   return (
     <section className={styles['card']} aria-label="Steps">
       {flow.ranWhen ? (
@@ -43,7 +51,14 @@ export function FlowDiagram({ flow }: { flow: Flow }) {
             const { Mark, tone } = PICTURE[step.icon]
             const note = flow.note?.key === step.key ? flow.note : null
             return (
-              <li key={step.key} className={cx(styles['item'], step.state && styles[step.state])} data-state={step.state ?? undefined} aria-current={step.state === 'now' || step.state === 'wait' ? 'step' : undefined}>
+              <li
+                key={step.key}
+                ref={step.key === selectedStep ? target : null}
+                tabIndex={step.key === selectedStep ? -1 : undefined}
+                className={cx(styles['item'], step.state && styles[step.state])}
+                data-state={step.state ?? undefined}
+                aria-current={step.state === 'now' || step.state === 'wait' ? 'step' : undefined}
+              >
                 {index > 0 ? (
                   <span className={styles['wire']} aria-hidden="true">
                     <ProtoDown size={20} />

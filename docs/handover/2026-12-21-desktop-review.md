@@ -1237,7 +1237,11 @@ Recorded on 21 December 2026. All the pull requests below were merged to main on
 
 After the merges, nine live browser tests still used the old wording. [643](https://github.com/qj1e7/ai-agent-workflow-builder/pull/643) updated them, and CI on main passed in full at `17b7ef3e`.
 
-Still open:
+### Follow-up after the merges
+
+The [desktop regression review](2026-12-21-desktop-regression.md) records the browser checks, nginx results, workflow fixes, monitoring change and remaining Planner issues.
+
+The following items were open at the start of that pass.
 
 - Walk the changed journeys in a desktop browser. Every fix has unit tests, but nobody has clicked through the screens.
 - Run the full nginx render test (F29). It needs the pinned image.

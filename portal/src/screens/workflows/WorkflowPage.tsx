@@ -206,10 +206,13 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
   const moreButton = useRef<HTMLButtonElement>(null)
   const [params, setParams] = useSearchParams()
   const tab = tabOf(params.get('tab'))
+  const requestedStep = tab === 'steps' ? params.get('step') : null
   const showTab = (to: PageTab) =>
     setParams(
       (before) => {
         const next = new URLSearchParams(before)
+        next.delete('step')
+        next.delete('stepVersion')
         if (to === 'overview') next.delete('tab')
         else next.set('tab', to)
         return next
@@ -237,6 +240,7 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
 
   const recent = runsOf(runs.data ?? [], id)
   const flow = flowOf(useCase, useFlowRun(newestLiveRun(recent, useCase.version), (useCase.blocks?.length ?? 0) > 0), now, (approvers) => whoCanApprove(useCase, people, viewer.id, approvers))
+  const selectedStep = params.get('stepVersion') === String(useCase.version) && flow.steps.some((step) => step.key === requestedStep) ? requestedStep : null
   // Steps colours only a run of this version. When only an older version ran, it says so and links to that run (F08).
   const olderRun = newestLiveRun(recent, useCase.version) ? undefined : newestLiveRun(recent)
   const paused = isOff(useCase.state)
@@ -496,7 +500,8 @@ function WorkflowView({ useCase, me, now, onReread }: ViewProps) {
         {listed ? <SoftwareRoute now={now} rowId={null} /> : null}
       </div>
       <div className={styles['panel']} hidden={tab !== 'steps'} data-panel="steps">
-        <FlowDiagram flow={flow} />
+        {requestedStep && !selectedStep ? <Note>This link points to a step that isn’t available in this version. Check the Overview for the current steps.</Note> : null}
+        <FlowDiagram flow={flow} selectedStep={selectedStep} />
         {olderRun ? (
           <p className={styles['wentLive']}>
             No live runs of version {String(useCase.version)} yet. <Link to={`/runs/${olderRun.run_id}`}>See the last run, of version {String(olderRun.use_case_version)}</Link>

@@ -835,6 +835,64 @@
         }
       ],
       "description": "Empty when none failed."
+    },
+    {
+      "id": 11,
+      "type": "timeseries",
+      "title": "Planner fallback replies in 10 minutes",
+      "datasource": {
+        "type": "prometheus",
+        "uid": "prometheus"
+      },
+      "gridPos": {
+        "x": 0,
+        "y": 30,
+        "w": 24,
+        "h": 8
+      },
+      "fieldConfig": {
+        "defaults": {
+          "unit": "short",
+          "color": {
+            "mode": "palette-classic"
+          },
+          "custom": {
+            "drawStyle": "line",
+            "lineWidth": 2,
+            "fillOpacity": 10,
+            "showPoints": "never",
+            "spanNulls": false
+          },
+          "noValue": "No samples",
+          "min": 0
+        },
+        "overrides": []
+      },
+      "options": {
+        "legend": {
+          "displayMode": "list",
+          "placement": "bottom",
+          "showLegend": true
+        },
+        "tooltip": {
+          "mode": "multi",
+          "sort": "desc"
+        }
+      },
+      "targets": [
+        {
+          "refId": "A",
+          "datasource": {
+            "type": "prometheus",
+            "uid": "prometheus"
+          },
+          "expr": "sum(increase(wab_planner_offline_answers_total{service=\"platform-api\"}[10m]))",
+          "legendFormat": "Fallback replies",
+          "instant": false,
+          "range": true
+        }
+      ],
+      "description": "Estimated number of Planner requests that returned an offline answer, including timeouts. These responses can have HTTP status 200. A gap means there are no samples."
     }
   ]
 }

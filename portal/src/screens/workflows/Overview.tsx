@@ -1,8 +1,10 @@
+import { Fragment } from 'react'
+import { Link, useSearchParams } from 'react-router'
 import type { UseCaseView } from '../../api/types'
 import { sentenceOf, whenWords } from './workflow'
 import styles from './Workflows.module.css'
 
-type Fact = readonly [label: string, value: string]
+type Fact = readonly [label: string, value: string | readonly PlanBlock[]]
 
 type PlanBlock = UseCaseView['plan'][number]
 
@@ -28,15 +30,36 @@ export function overviewFacts(useCase: UseCaseView): readonly Fact[] {
   const plan = useCase.plan ?? []
   const read = plan.filter(reads).map((block) => block.name)
   const then = plan.filter((block) => block.kind === 'write_action').map((block) => block.name)
-  const unknown = plan.filter((block) => block.kind === 'step' && block.description === UNCLASSED).map((block) => block.name)
+  const unknown = plan.filter((block) => block.kind === 'step' && block.description === UNCLASSED)
   const other = plan.filter((block) => block.kind === 'step' && !reads(block) && block.description !== UNCLASSED).map((block) => (block.description ? `${block.name} (${block.description})` : block.name))
   const asks = plan.filter((block) => block.kind === 'approval')
   if (read.length > 0) facts.push(['Reads', joined(read)])
   if (then.length > 0) facts.push(['Then', joined(then)])
-  if (unknown.length > 0) facts.push(['Effects unknown', `${joined(unknown)}. The safety checker can’t say what ${unknown.length === 1 ? 'this step changes' : 'these steps change'}. See Steps.`])
+  if (unknown.length > 0) facts.push(['Effects unknown', unknown])
   if (other.length > 0) facts.push(['Other steps', joined(other)])
   if (asks.length > 0) facts.push(['During a run', asks.map(askWords).join('. ')])
   return facts
+}
+
+function UnknownSteps({ blocks, version }: { blocks: readonly PlanBlock[]; version: number }) {
+  const [params] = useSearchParams()
+  return (
+    <>
+      {blocks.map((block, index) => {
+        const target = new URLSearchParams(params)
+        target.set('tab', 'steps')
+        target.set('step', block.key)
+        target.set('stepVersion', String(version))
+        return (
+          <Fragment key={block.key}>
+            {index > 0 ? ', ' : null}
+            <Link to={{ search: target.toString() }}>{block.name}</Link>
+          </Fragment>
+        )
+      })}
+      {blocks.length === 1 ? '. The safety checker can’t say what this step changes.' : '. The safety checker can’t say what these steps change.'}
+    </>
+  )
 }
 
 /** The grade's words, as the safety checker states them (ADR 0061, section 5). */
@@ -54,7 +77,7 @@ export function Overview({ useCase }: { useCase: UseCaseView }) {
         {facts.map(([label, value]) => (
           <div key={label}>
             <dt>{label}</dt>
-            <dd>{value}</dd>
+            <dd>{typeof value === 'string' ? value : <UnknownSteps blocks={value} version={useCase.version} />}</dd>
           </div>
         ))}
       </dl>

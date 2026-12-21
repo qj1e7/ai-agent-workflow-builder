@@ -24,7 +24,10 @@ describe('the Overview', () => {
   it('F06: never lists a step the checker can’t describe as a read, and names it under Effects unknown', () => {
     const facts = Object.fromEntries(overviewFacts(askAbove as UseCaseView))
     expect(facts['Reads']).toBeUndefined()
-    expect(facts['Effects unknown']).toBe('Find old incidents, Resolve incidents. The safety checker can’t say what these steps change. See Steps.')
+    expect(facts['Effects unknown']).toMatchObject([
+      { key: 'step_1', name: 'Find old incidents' },
+      { key: 'step_3', name: 'Resolve incidents' },
+    ])
   })
 
   it('F06: lists a step as a read only when the checker tags it Reads, and keeps any other step visible', () => {
