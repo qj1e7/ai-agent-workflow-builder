@@ -201,7 +201,8 @@ export function previousOf(thread: Thread): PreviousTurn | null {
   if (last === undefined || last.kind !== 'reply') return null
   const { reply, typed } = last
   return {
-    request: typed,
+    // The whole request the Planner composed from the task before, when it did, so a second correction changes that (ADR 0083).
+    request: reply.request ?? typed,
     software: softwareNamed(reply),
     answer: reply.answer === 'question' || reply.answer === 'reply' ? reply.text : null,
     // The runtime refuses a second clarifying question in a row, and tells one from an answer by this word.

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { CantRowView, PlannerReply, WatchlistReply } from '../../api/types'
+import setupCard from '@contracts/fixtures/planner/answer.setup_card.json'
 import { EMPTY_FORM } from './card'
 import { askOf, chatOf, EMPTY, failedAgain, isThinking, keyForTurn, previousOf, sayInRegion, threadReducer, type Thread as ThreadState } from './threadState'
 
@@ -40,6 +41,15 @@ describe('the thread', () => {
     const said = ask({ trace_id: null, answer: 'question', text: 'LangGraph is at 1.2.14.', looked_at: ['watchlist'], about_software: [], parts: [] }, 'What is the newest version of LangGraph?')
     expect(previousOf(said)).toEqual({ request: 'What is the newest version of LangGraph?', software: null, answer: 'LangGraph is at 1.2.14.', kind: 'question', trace_id: null })
     expect(previousOf(ask({ trace_id: null, answer: 'offline', why: 'trouble', message: 'x', starters: [], parts: [] }, 'x'))).toBeNull()
+  })
+
+  it('hands back the whole request the Planner composed, so a second correction changes the first one’s result (ADR 0083)', () => {
+    const composed = 'Fridays at 9 am Singapore time, list the open bugs in KAN in one new ticket in KAN.'
+    const card = { ...(setupCard as PlannerReply), request: composed } as PlannerReply
+    const thread = threadReducer(threadReducer(EMPTY, { type: 'sent', text: 'Actually, Fridays at 9 am Singapore time.', chat: 'c1' }), { type: 'answered', reply: card, typed: 'Actually, Fridays at 9 am Singapore time.' })
+    expect(previousOf(thread)?.request).toBe(composed)
+    const plain = threadReducer(threadReducer(EMPTY, { type: 'sent', text: 'List open bugs', chat: 'c1' }), { type: 'answered', reply: setupCard as PlannerReply, typed: 'List open bugs' })
+    expect(previousOf(plain)?.request, 'an answer read from the typed words alone hands back those words').toBe('List open bugs')
   })
 
   it('passes over offline answers, so a retry, a changed request or a second failure still follows the task (C10)', () => {

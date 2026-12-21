@@ -109,3 +109,21 @@ test('C11: after lost answers, sending the same words again says the outcome is 
   await expect.poll(() => sent.length).toBe(4)
   expect(sent[3]?.key, 'a new turn gets its own key').not.toBe(key)
 })
+
+test('C03: a second correction follows the whole request the Planner composed from the first, not the words typed', async ({ page }) => {
+  const task = 'Every day at 8am, list the open bugs in KAN in one new ticket in KAN.'
+  const fridays = 'Fridays at 9 am Singapore time, list the open bugs in KAN in one new ticket in KAN.'
+  await open(page)
+  const sent = await scriptPlanner(page, [reply(CARD), reply({ ...(CARD as object), request: fridays }), reply(CARD)])
+  await page.goto('/')
+
+  await ask(page, task)
+  await expect(thread(page).getByRole('heading', { name: 'Weekly summary of closed tickets' })).toHaveCount(1)
+  await ask(page, 'Actually, Fridays at 9 am Singapore time.')
+  await expect(thread(page).getByRole('heading', { name: 'Weekly summary of closed tickets' })).toHaveCount(2)
+  await ask(page, 'No, Mondays. Keep everything else.')
+  await expect.poll(() => sent.length).toBe(3)
+
+  expect(sent[1]?.body.previous?.request, 'the first correction follows the task').toBe(task)
+  expect(sent[2]?.body.previous?.request, 'the second follows the request composed from both').toBe(fridays)
+})
