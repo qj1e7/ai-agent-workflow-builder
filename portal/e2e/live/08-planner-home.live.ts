@@ -994,6 +994,8 @@ test.describe('with the AI model on', () => {
     await page.keyboard.press('Enter')
     await expect(page.getByLabel('What should the team know?')).toBeVisible()
     await page.keyboard.press('Tab')
+    await expect(page.getByRole('checkbox', { name: 'This is a practice request' })).toBeFocused()
+    await page.keyboard.press('Tab')
     await expect(page.getByRole('button', { name: /^Save (the request|and notify Teams)$/ })).toBeFocused()
     await page.keyboard.press('Enter')
     await expect(thread(page)).toContainText('Saved as a request for the team.')

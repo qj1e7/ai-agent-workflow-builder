@@ -66,7 +66,7 @@ test('a failed check opens the pane on Checks, with a dot on that tab', async ({
   await expect(pane(page)).toBeVisible()
   await expect(tabs(page).nth(3)).toHaveAttribute('aria-pressed', 'true')
   await expect(tabs(page).nth(3)).toContainText('(needs you)')
-  await expect(pane(page).getByText('Failed').first()).toBeVisible()
+  await expect(pane(page).getByText('Failed', { exact: true }).first()).toBeVisible()
   await shot(page, 'pane-checks-failed-1440')
 })
 
