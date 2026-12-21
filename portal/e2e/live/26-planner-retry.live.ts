@@ -115,7 +115,8 @@ test('C11: after lost answers, sending the same words again says the outcome is 
 
 test('C12: New chat holds the composer until unfinished cards are saved', async ({ page }) => {
   await open(page)
-  const sent = await scriptPlanner(page, [reply(CARD), reply(CLARIFY)])
+  const unfinished = { ...(CARD as object), similar: null }
+  const sent = await scriptPlanner(page, [reply(unfinished), reply(CLARIFY)])
   let release = (): void => undefined
   const saving = new Promise<void>((resolve) => { release = resolve })
   await page.route('**/api/v1/drafts/*', async (route) => {
