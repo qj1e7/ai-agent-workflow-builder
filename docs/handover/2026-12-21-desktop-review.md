@@ -1196,7 +1196,7 @@ No live approval, workflow deployment, Jira create or edit, Confluence write, de
 
 ## Outcomes
 
-Recorded on 21 December 2026. Each pull request is open and waits for a human to merge it. Every fix has a regression test that failed before the change. The pull request's Verification section lists the commands and results.
+Recorded on 21 December 2026. All the pull requests below were merged to main on 21 December. Every fix has a regression test that failed before the change. The pull request's Verification section lists the commands and results.
 
 | ID | Outcome | Pull request |
 |---|---|---|
@@ -1235,4 +1235,11 @@ Recorded on 21 December 2026. Each pull request is open and waits for a human to
 | F33 | Fixed. The address keeps the draft ID while its card is the newest in the chat. | 633 |
 | F34 | Fixed. The safety line reads No extra risk notes, then what the version can change and what practice showed. | 638 |
 
-Still unverified: the journeys in a desktop browser, and the full nginx render test, which needs the pinned image.
+After the merges, nine live browser tests still used the old wording. [643](https://github.com/qj1e7/ai-agent-workflow-builder/pull/643) updated them, and CI on main passed in full at `17b7ef3e`.
+
+Still open:
+
+- Walk the changed journeys in a desktop browser. Every fix has unit tests, but nobody has clicked through the screens.
+- Run the full nginx render test (F29). It needs the pinned image.
+- F06: link each step under Effects unknown, not only the Steps tab.
+- F30: find why the model times out, and add a dashboard or alert on `wab_planner_offline_answers_total`.
