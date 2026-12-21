@@ -309,6 +309,14 @@ async def test_the_start_sends_the_draft_its_failed_cases_and_a_refinement_s_own
     assert started.token != fix_token(KEY, view["drafted_id"], asked.fix_id, asked.ends_by)
 
 
+async def test_a_refinement_of_an_older_revision_names_the_newest(lab: Lab):
+    view = await lab.checked()
+    older = await lab.refine({**view, "revision": view["revision"] - 1})
+    newest = {"detail": "A newer revision is below.", "revision": view["revision"]}
+    assert (older.status_code, older.json()) == (409, newest)
+    assert lab.runtime.started == []
+
+
 async def test_one_refinement_at_a_time_and_once_for_each_revision(lab: Lab):
     view = await lab.checked()
     assert (await lab.refine(view)).status_code == 200

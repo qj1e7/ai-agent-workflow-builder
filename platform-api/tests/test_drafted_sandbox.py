@@ -665,6 +665,18 @@ async def test_an_open_copy_is_never_made_again_or_removed_until_done(lab: Lab):
     assert (after["made_by"], after["in_n8n"]) == ("n8n", None), "read by the id it kept"
 
 
+async def test_edit_in_n8n_on_an_older_revision_names_the_newest(lab: Lab):
+    view = await lab.answer(await lab.start())
+    await lab.open(view)
+    after = await lab.done(view)
+
+    path = f"/api/v1/drafted-workflows/{view['drafted_id']}/n8n"
+    r = await lab.call("alice", "POST", path, {"revision": view["revision"]})
+
+    newest = {"detail": "A newer revision is below.", "revision": after["revision"]}
+    assert (r.status_code, r.json()) == (409, newest)
+
+
 async def test_done_keeps_the_edited_copy_as_the_new_revision_s_copy(lab: Lab):
     view = await lab.answer(await lab.start())
     opened = await lab.open(view)

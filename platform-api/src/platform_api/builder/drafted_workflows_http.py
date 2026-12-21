@@ -73,11 +73,12 @@ NOT_CHANGED: Final[Responses] = {
         f"revision named is not the newest, “{NEWER_BELOW}” with the newest revision's number.",
     }
 }
-"""The 409 of a change, a deploy and an answer of a drafted workflow."""
+"""The 409 of a change, a deploy, an answer, Edit in n8n, a simulation and a refinement of a
+drafted workflow."""
 
 
 def _answered(
-    answer: DraftedWorkflowView | Refused | NotFound,
+    answer: DraftedWorkflowView | Refused | NotFound | Forbidden | Unavailable,
 ) -> DraftedWorkflowView | JSONResponse:
     """The drafted workflow, or the refusal: one for a revision that is no longer the newest names
     the newest, so the client can show it before the person asks again."""
@@ -281,6 +282,7 @@ async def answer_drafted(
 
 @router.post(
     "/drafted-workflows/{drafted_id}/n8n",
+    response_model=DraftedWorkflowView,
     description="Edit in n8n: opens the newest revision's copy in n8n, in your own "
     "space there, without the platform's keys, and answers where it is in n8n's "
     "editor (ADR 0058, decision 3). The copy is made, or changed back to the revision should "
@@ -293,16 +295,14 @@ async def answer_drafted(
     responses={
         **OPERATORS_ONLY,
         404: error_response(NO_SUCH_DRAFT),
+        **NOT_CHANGED,
         503: error_response("n8n didn't answer"),
     },
 )
 async def edit_drafted_in_n8n(
     drafted_id: str, body: DraftInN8nIn, principal: Drafter, drafted: CurrentDrafted
-) -> DraftedWorkflowView:
-    answer = await drafted.open_in_n8n(drafted_id, principal, body.revision)
-    _refused(answer)
-    assert isinstance(answer, DraftedWorkflowView)
-    return answer
+) -> DraftedWorkflowView | JSONResponse:
+    return _answered(await drafted.open_in_n8n(drafted_id, principal, body.revision))
 
 
 @router.post(
@@ -375,6 +375,7 @@ async def discard_drafted(
 
 @router.post(
     "/drafted-workflows/{drafted_id}/simulation",
+    response_model=DraftedWorkflowView,
     description="Tries the newest revision on practice copies again (ADR 0054, PR 7), once its "
     "last try wasn't run or didn't finish, and a draft's once its try finished too. It answers "
     "at once with the simulation running. A simulation is not a run: it is never in Recent runs "
@@ -382,19 +383,17 @@ async def discard_drafted(
     "to show, where there is no simulation n8n, while it is being tried, while a deploy of the "
     "draft is on its way or once its deploy's check failed, or when the revision named is "
     "not the newest.",
-    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
+    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT), **NOT_CHANGED},
 )
 async def simulate_drafted_again(
     drafted_id: str, body: DraftSimulationIn, principal: Drafter, drafted: CurrentDrafted
-) -> DraftedWorkflowView:
-    answer = await drafted.simulate_again(drafted_id, principal, body.revision)
-    _refused(answer)
-    assert isinstance(answer, DraftedWorkflowView)
-    return answer
+) -> DraftedWorkflowView | JSONResponse:
+    return _answered(await drafted.simulate_again(drafted_id, principal, body.revision))
 
 
 @router.post(
     "/drafted-workflows/{drafted_id}/refinements",
+    response_model=DraftedWorkflowView,
     description="Starts refining the newest revision's Check on practice copies (ADR 0054, "
     "section 7), once its simulation failed a case or no case reached a block. The coordinator "
     "of Fix it for me drafts a change, and code decides when it is done. A refined draft is a new "
@@ -402,18 +401,15 @@ async def simulate_drafted_again(
     "where Simulation mode's model is on and a model is connected. It answers at once with the "
     "refinement under way. 409, with words to show, when there is nothing to refine, one is "
     "under way, this revision was refined already, or the revision named is not the newest.",
-    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT)},
+    responses={**OPERATORS_ONLY, 404: error_response(NO_SUCH_DRAFT), **NOT_CHANGED},
 )
 async def refine_drafted(
     drafted_id: str, body: DraftSimulationIn, principal: Drafter, request: Request
-) -> DraftedWorkflowView:
+) -> DraftedWorkflowView | JSONResponse:
     refinements = getattr(request.app.state, "refinements", None)
     if refinements is None:
         raise HTTPException(409, OFF)
-    answer = await refinements.start(drafted_id, principal, body.revision)
-    _refused(answer)
-    assert isinstance(answer, DraftedWorkflowView)
-    return answer
+    return _answered(await refinements.start(drafted_id, principal, body.revision))
 
 
 @router.get(

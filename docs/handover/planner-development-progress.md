@@ -83,7 +83,7 @@ This note follows `docs/handover/planner-development-plan.md` and the Planner pa
 | A false can't on "Could this make a Jira ticket when I ask?" | Answered as a question about what it can do, with the setting on |
 | AI-led can't join a follow-up after a can't | The composer follows a can't too, with the setting on |
 | "A newer revision is below." when nothing is below | The conflict names the newest revision and the chat shows it |
-| 409s missing from OpenAPI | Declared on the changes, deploy and answers routes. `/n8n`, `/simulation` and `/refinements` still lack them |
+| 409s missing from OpenAPI | Declared on the changes, deploy, answers, Edit in n8n, simulation and refinement routes. Each names the newest revision when an older one is sent |
 | The `/planner/answer` description says nothing is saved | It now says a typed request can start a drafted workflow, bound to its key |
 
 ## Acceptance scenarios

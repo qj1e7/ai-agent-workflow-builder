@@ -2813,7 +2813,7 @@ class DraftedWorkflows:
         self._ensure_copy(kept)
         newest = kept.newest
         if revision != newest.number:
-            return Refused(NEWER_BELOW)
+            return Refused(NEWER_BELOW, newest=newest.number)
         if not self._simulations.available:
             return Refused(NO_SIMULATION)
         shown = await self._view(kept, person, ASK_NOW)

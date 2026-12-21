@@ -29909,6 +29909,24 @@
             },
             "description": "No such drafted workflow"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NewerRevisionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Edit Drafted In N8N Api V1 Drafted Workflows  Drafted Id  N8N Post"
+                }
+              }
+            },
+            "description": "Refused, with the words the card shows, and nothing changed. When the revision named is not the newest, \u201cA newer revision is below.\u201d with the newest revision's number."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -30201,6 +30219,24 @@
             },
             "description": "No such drafted workflow"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NewerRevisionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Refine Drafted Api V1 Drafted Workflows  Drafted Id  Refinements Post"
+                }
+              }
+            },
+            "description": "Refused, with the words the card shows, and nothing changed. When the revision named is not the newest, \u201cA newer revision is below.\u201d with the newest revision's number."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -30304,6 +30340,24 @@
               }
             },
             "description": "No such drafted workflow"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "anyOf": [
+                    {
+                      "$ref": "#/components/schemas/NewerRevisionOut"
+                    },
+                    {
+                      "$ref": "#/components/schemas/ErrorBody"
+                    }
+                  ],
+                  "title": "Response 409 Simulate Drafted Again Api V1 Drafted Workflows  Drafted Id  Simulation Post"
+                }
+              }
+            },
+            "description": "Refused, with the words the card shows, and nothing changed. When the revision named is not the newest, \u201cA newer revision is below.\u201d with the newest revision's number."
           },
           "422": {
             "content": {
