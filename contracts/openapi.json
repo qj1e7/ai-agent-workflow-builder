@@ -1721,6 +1721,19 @@
             "description": "The Portal's chat, a UUID it makes for each new chat. It groups the chat's turns into one session in the traces (ADR 0050).",
             "title": "Chat"
           },
+          "drafted_id": {
+            "anyOf": [
+              {
+                "maxLength": 100,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "With text: the drafted workflow open for a change in the chat, when code read the words as a question about it, as Who would approve this? The Planner answers from what the platform holds, that drafted workflow included, and only reads: nothing is drafted, changed, paused or deployed, and no revision is made (C04).",
+            "title": "Drafted Id"
+          },
           "intent": {
             "anyOf": [
               {

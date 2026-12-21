@@ -1063,6 +1063,33 @@ class WatchlistScheduleFact(WireModel):
     at: str = Field(pattern=CLOCK_PATTERN, description="24-hour time, as 09:00.")
 
 
+class DraftFact(WireModel):
+    """The drafted workflow open for a change in the chat, sent with a message code read as a
+    question about it, as "Who would approve this?" (C04). Every field is in code's own words,
+    read when the question arrived, so the answer never comes from a model's guess about policy."""
+
+    name: WorkflowName | None = Field(description="Its name. Null before its first plan.")
+    state: str = Field(
+        max_length=40, description="Its state, in the words its card uses, as Draft."
+    )
+    revision: int = Field(ge=1, description="Its newest revision.")
+    live: bool = Field(
+        description="Whether it is deployed to live. A draft never runs on its schedule, and "
+        "nothing it does happens until Deploy to live puts it live."
+    )
+    what_it_does: str | None = Field(
+        default=None,
+        max_length=600,
+        description="When it runs, what it reads and what it changes, as its card says it in "
+        "short. Null before its first plan.",
+    )
+    approval: str = Field(
+        max_length=600,
+        description="Who approves its Deploy to live under the approval control now, and any "
+        "request already waiting, as its card says it.",
+    )
+
+
 class PlannerFacts(WireModel):
     """What the platform holds for the signed-in person at the moment of the question. A section
     that is None was not sent, and the answer may not claim to have looked at it."""
@@ -1092,6 +1119,12 @@ class PlannerFacts(WireModel):
         max_length=40,
         description="The Jira project the Software watchlist raises its upgrade tickets in. None "
         "when it was not read, so a ticket asked for in any named project is not its own.",
+    )
+    open_draft: DraftFact | None = Field(
+        default=None,
+        description="The drafted workflow open for a change, sent only with a question about it. "
+        "The question is answered from the facts in the read-only question lane, and nothing is "
+        "drafted, changed or deployed.",
     )
 
     def workflow_names(self) -> list[str]:

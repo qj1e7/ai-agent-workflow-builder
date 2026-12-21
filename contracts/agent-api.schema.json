@@ -1805,6 +1805,69 @@
       "title": "DraftBlock",
       "type": "object"
     },
+    "DraftFact": {
+      "additionalProperties": false,
+      "description": "The drafted workflow open for a change in the chat, sent with a message code read as a\nquestion about it, as \"Who would approve this?\" (C04). Every field is in code's own words,\nread when the question arrived, so the answer never comes from a model's guess about policy.",
+      "properties": {
+        "approval": {
+          "description": "Who approves its Deploy to live under the approval control now, and any request already waiting, as its card says it.",
+          "maxLength": 600,
+          "title": "Approval",
+          "type": "string"
+        },
+        "live": {
+          "description": "Whether it is deployed to live. A draft never runs on its schedule, and nothing it does happens until Deploy to live puts it live.",
+          "title": "Live",
+          "type": "boolean"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WorkflowName"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its name. Null before its first plan."
+        },
+        "revision": {
+          "description": "Its newest revision.",
+          "minimum": 1,
+          "title": "Revision",
+          "type": "integer"
+        },
+        "state": {
+          "description": "Its state, in the words its card uses, as Draft.",
+          "maxLength": 40,
+          "title": "State",
+          "type": "string"
+        },
+        "what_it_does": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "When it runs, what it reads and what it changes, as its card says it in short. Null before its first plan.",
+          "title": "What It Does"
+        }
+      },
+      "required": [
+        "name",
+        "state",
+        "revision",
+        "live",
+        "approval"
+      ],
+      "title": "DraftFact",
+      "type": "object"
+    },
     "DraftInput": {
       "additionalProperties": false,
       "properties": {
@@ -3624,6 +3687,18 @@
             }
           ],
           "default": null
+        },
+        "open_draft": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DraftFact"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "The drafted workflow open for a change, sent only with a question about it. The question is answered from the facts in the read-only question lane, and nothing is drafted, changed or deployed."
         },
         "other_workflows": {
           "anyOf": [

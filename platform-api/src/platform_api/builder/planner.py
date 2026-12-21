@@ -37,6 +37,7 @@ from platform_api.builder.models import (
 )
 from platform_api.builder.n8n_draft import N8nNotReady, NotSafe
 from platform_api.builder.names import free_name
+from platform_api.builder.open_draft import draft_fact
 from platform_api.builder.planning import (
     ASK_AN_ADMIN,
     ASK_AN_ADMIN_WORDS,
@@ -71,6 +72,7 @@ from platform_api.orchestration import (
     ConnectionId,
     Day,
     DidntFollowAnswer,
+    DraftFact,
     EditAnswer,
     EditCant,
     ExampleSpec,
@@ -183,6 +185,14 @@ class AnswerIn(WireIn):
         description="The Portal's chat, a UUID it makes for each new chat. It groups the chat's "
         "turns into one session in the traces (ADR 0050).",
     )
+    drafted_id: str | None = Field(
+        default=None,
+        max_length=100,
+        description="With text: the drafted workflow open for a change in the chat, when code "
+        "read the words as a question about it, as Who would approve this? The Planner answers "
+        "from what the platform holds, that drafted workflow included, and only reads: nothing is "
+        "drafted, changed, paused or deployed, and no revision is made (C04).",
+    )
 
     @model_validator(mode="after")
     def _one_of_text_or_intent(self) -> Self:
@@ -190,6 +200,8 @@ class AnswerIn(WireIn):
             raise ValueError("Send the text the person typed, or the intent they tapped, not both")
         if self.previous is not None and self.text is None:
             raise ValueError("The previous turn goes with typed text only")
+        if self.drafted_id is not None and self.text is None:
+            raise ValueError("The drafted workflow goes with typed text only")
         return self
 
 
@@ -1120,6 +1132,30 @@ def only_a_yes(text: str) -> bool:
     return ONLY_A_YES.match(text) is not None
 
 
+READS_ONLY: Final = (
+    QuestionAnswer,
+    FreeReplyAnswer,
+    DidntFollowAnswer,
+    RefusedAnswer,
+    ExplainAnswer,
+    CheckWorkflowsAnswer,
+    WhyStoppedAnswer,
+    NeedsMeAnswer,
+    AbilitiesAnswer,
+)
+"""The runtime's answers that change nothing and offer nothing to set up."""
+COULD_NOT_ANSWER: Final = "I couldn’t answer that from what I can see."
+
+
+def only_reads(answer: PlannerAnswer) -> PlannerAnswer:
+    """The answer to a question about the draft open for a change, which only reads (C04): one
+    that would pause, resume, edit, set up or remove anything is the question lane's fixed text
+    instead, whatever the runtime made of the words."""
+    if isinstance(answer, READS_ONLY):
+        return answer
+    return QuestionAnswer(text=COULD_NOT_ANSWER, looked_at=[])
+
+
 def to_the_drafter(reply: PlannerReply, asks_for_a_task: bool) -> bool:
     """The Planner picks how to build it (ADR 0057): words the runtime's reading found ask for
     something to be done (`asks_for_a_task`) go to the Workflow drafter, which may use any n8n
@@ -1223,6 +1259,8 @@ class PlannerFront:
             )
             if flag is not None:
                 self._scores.send(flag)
+        if body.text is not None and body.drafted_id is not None:
+            return await self._about_the_draft(body.text, body.drafted_id, viewer, body)
         if (
             body.text is not None
             and DRAFT_WORDS.search(body.text)
@@ -1256,6 +1294,21 @@ class PlannerFront:
                     return started.model_copy(update={"trace_id": reply.trace_id, "parts": drafted})
             return self._offer_draft(reply, body.text)
         return questions_only(reply, body.text).model_copy(update={"trace_id": reply.trace_id})
+
+    async def _about_the_draft(
+        self, text: str, drafted_id: str, viewer: Principal, body: AnswerIn
+    ) -> PlannerReply:
+        """A question about the drafted workflow open for a change (C04), which code in the
+        Portal told from a change. The Planner reads it with that drafted workflow in the facts,
+        as anyone may read one, and only reads: the runtime is told nothing may change, and an
+        answer that would do anything is the fixed text instead, so nothing is drafted, edited,
+        paused or deployed. A drafted workflow that isn't there leaves the facts as they are."""
+        view = None if self._drafted is None else await self._drafted.view(drafted_id, viewer)
+        open_draft = None if view is None else draft_fact(view)
+        reply, _, _ = await self._typed(
+            text, viewer, body.previous, body.chat, open_draft=open_draft
+        )
+        return reply
 
     async def _draft(
         self,
@@ -1309,11 +1362,18 @@ class PlannerFront:
                 return WhyStoppedReply(use_case_id=use_case_id)
 
     async def _typed(
-        self, text: str, viewer: Principal, previous: PreviousIn | None, chat: str | None
+        self,
+        text: str,
+        viewer: Principal,
+        previous: PreviousIn | None,
+        chat: str | None,
+        open_draft: DraftFact | None = None,
     ) -> tuple[PlannerReply, bool, list[PartView]]:
         """The answer to typed words, whether the runtime's reading found they ask for a task
         (ADR 0057), and its parts as a draft would take them (`as_drafted`). An offline answer
-        found none."""
+        found none. With an open draft, the words are a question about it, and the answer only
+        reads (`only_reads`)."""
+        reads_only = open_draft is not None
         earlier = (
             None if previous is None else PreviousTurn(**previous.model_dump(exclude={"trace_id"}))
         )
@@ -1323,11 +1383,14 @@ class PlannerFront:
         not_ready = await self._not_ready_here()
         try:
             async with asyncio.timeout(ANSWER_LIMIT_SECONDS):
+                facts = await self._facts.read(viewer, text)
+                if reads_only:
+                    facts = facts.model_copy(update={"open_draft": open_draft})
                 result = await self._answers.answer(
                     text,
-                    await self._facts.read(viewer, text),
+                    facts,
                     earlier,
-                    changes_workflows=Role.OPERATOR in viewer.roles,
+                    changes_workflows=Role.OPERATOR in viewer.roles and not reads_only,
                     trace=trace,
                     not_ready_here=not_ready,
                 )
@@ -1362,6 +1425,8 @@ class PlannerFront:
                 )
                 return offline(why, may_change_settings(viewer.roles)), False, []
             case Answered(answer=answer, parts=parts, asks_for_a_task=task):
+                if reads_only:
+                    answer, task = only_reads(answer), False
                 reply = await self._finish(answer, viewer)
                 parts_seen = [_part_view(p) for p in parts]
                 seen = reply.model_copy(update={"parts": parts_seen, "trace_id": trace.id})

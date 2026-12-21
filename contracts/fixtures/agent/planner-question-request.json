@@ -63,7 +63,8 @@
       "day": "monday",
       "at": "09:00"
     },
-    "watchlist_project": null
+    "watchlist_project": null,
+    "open_draft": null
   },
   "changes_workflows": true,
   "ready_here": [],

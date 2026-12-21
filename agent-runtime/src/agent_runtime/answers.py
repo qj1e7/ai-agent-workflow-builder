@@ -127,7 +127,12 @@ from agent_runtime.planner import (
     visible_words,
     whole_word_of,
 )
-from agent_runtime.questions import answer_question, is_fallback, question_messages
+from agent_runtime.questions import (
+    answer_question,
+    could_not_answer,
+    is_fallback,
+    question_messages,
+)
 from agent_runtime.reading import (
     BY_HAND,
     FILLED_IN,
@@ -1975,6 +1980,9 @@ def answer_task(
     explained = explained_first(request) or followed_up_first(request)
     if explained is not None:
         return explained
+    drafted = about_the_open_draft(request, chat_for)
+    if drafted is not None:
+        return drafted
     read = ask_model(
         chat_for,
         ANSWER_SYSTEM,
@@ -2033,6 +2041,21 @@ def explained_first(request: AnswerRequest) -> Answered | None:
     if explained is None:
         return None
     return Answered(answer=explained, parts=parts_of(None, request.task, explained, request.facts))
+
+
+def about_the_open_draft(request: AnswerRequest, chat_for: ChatFor) -> AnswerResult | None:
+    """A question about the drafted workflow open for a change, which code in the Portal told
+    from a change (C04), goes straight to the read-only question lane with that draft in the
+    facts: no reading of a task, no card, no edit, and no task asked for, so nothing is drafted,
+    changed or deployed. Each part is ticked, as the answer is to the whole question. A refusal
+    and an explanation come first, as for any request."""
+    if request.facts is None or request.facts.open_draft is None:
+        return None
+    asked = answer_question(request, chat_for)
+    if isinstance(asked, ModelProblem):
+        return asked
+    answer = asked if asked is not None else could_not_answer()
+    return Answered(answer=answer, parts=all_answered(request.task), asks_for_a_task=False)
 
 
 def followed_up_first(request: AnswerRequest) -> Answered | None:

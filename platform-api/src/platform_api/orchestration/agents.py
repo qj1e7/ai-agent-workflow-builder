@@ -597,6 +597,17 @@ class WatchlistScheduleFact(WireModel):
     at: str = Field(pattern=AT_PATTERN)
 
 
+class DraftFact(WireModel):
+    """The drafted workflow open for a change, sent only with a question about it (C04)."""
+
+    name: WorkflowName | None
+    state: str = Field(max_length=40)
+    revision: int = Field(ge=1)
+    live: bool
+    what_it_does: str | None = Field(default=None, max_length=600)
+    approval: str = Field(max_length=600)
+
+
 class PlannerFacts(WireModel):
     watchlist: list[WatchedFact] | None = Field(default=None, max_length=100)
     workflows: list[WorkflowFact] | None = Field(default=None, max_length=WORKFLOW_FACTS)
@@ -613,6 +624,7 @@ class PlannerFacts(WireModel):
     watchlist_project: str | None = Field(
         default=None, max_length=40, exclude_if=lambda project: project is None
     )
+    open_draft: DraftFact | None = Field(default=None, exclude_if=lambda draft: draft is None)
 
 
 class PreviousTurn(WireModel):

@@ -522,4 +522,5 @@ export function deployWords(view: Facts): string {
 /** The words above the box while a change is being asked for. */
 export const changingWords = (name: string, revision: number): string => `Changing “${name}”, ${lowerFirst(revisionWords(revision))}`
 
-export const CHANGE_PLACEHOLDER = 'Say what to change, like “post at 9 instead”'
+/** A question asked here, as "Who would approve this?", is answered and changes nothing (C04). */
+export const CHANGE_PLACEHOLDER = 'Say what to change, like “post at 9 instead”, or ask about it'

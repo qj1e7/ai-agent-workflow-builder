@@ -56,6 +56,10 @@ _Avoid_: Draft (that is a set-up workflow not yet turned on)
 One whole plan of a drafted workflow. The first comes from the person's words. Each change asked for in the chat makes the next one, and so does each answer to one of its questions and each read-back after Edit in n8n. Only the newest can be deployed to live (ADR 0051).
 _Avoid_: Version (that is a set-up workflow's)
 
+**Question about a draft**:
+Words typed while a drafted workflow is open for a change that ask about it, as "Who would approve this?". Code tells them from a change, never a model. The Planner answers in its read-only question lane from what the platform holds, that drafted workflow and the approval control included, and the draft stays open for a change. No revision is made, and a deploy approval that waits is never replaced (C04).
+_Avoid_: Change (that makes a revision)
+
 **Drafted setting**:
 A value a drafted workflow needs, such as its run time, a Jira project, a channel, who approves at an Ask an Approver step, or a System key. Each is filled, guessed or needed, and the card says where a filled one came from: the person's words, a choice, what they typed, what they typed in n8n, a pasted link, or the team's defaults. A run time, a Jira project, a channel or an address a notice posts to, the Approvers and a key are never guessed, except that a team default fills a Jira project, the Approvers or an Ask above as a guess the card shows (ADR 0051, DG14, ADR 0070).
 _Avoid_: Parameter (that is a block's, in n8n)

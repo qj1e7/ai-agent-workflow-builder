@@ -38,6 +38,7 @@ from agent_runtime.abilities import (
 from agent_runtime.answers import (
     ANSWER_SYSTEM,
     TaskRead,
+    about_the_open_draft,
     answer_of,
     asks_for_a_task,
     explained_first,
@@ -1030,6 +1031,9 @@ rules build every card."""
 FIXED_REPLY: Final = "front_fixed_reply"
 FOLLOWED_UP: Final = "front_follow_up"
 """The name the eval reads for a follow-up code answers before the model (`followed_up_first`)."""
+OPEN_DRAFT: Final = "front_open_draft"
+"""The name the eval reads for a question about the draft open for a change, which goes straight
+to the read-only question lane (`about_the_open_draft`)."""
 """The name the eval reads for a fixed reply (`fixed_reply`), which stands after them too."""
 
 
@@ -1045,6 +1049,9 @@ def led(request: AnswerRequest, chat_for: ChatFor, verify_with: ChatFor | None =
     followed = followed_up_first(request)
     if followed is not None:
         return Led(followed, (FOLLOWED_UP,))
+    drafted = about_the_open_draft(request, chat_for)
+    if drafted is not None:
+        return Led(drafted, (OPEN_DRAFT,) if isinstance(drafted, Answered) else ())
     asked: list[BaseMessage] = [HumanMessage(person_part(request))]
     with ThreadPoolExecutor(max_workers=1) as pool:
         reading = pool.submit(copy_context().run, read_front, request.task, request, chat_for)

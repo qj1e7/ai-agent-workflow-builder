@@ -178,8 +178,7 @@ async function moveOnToChatB(h: ReturnType<typeof harness>): Promise<void> {
 }
 
 describe('C04: a question while a draft is open for changes', () => {
-  // Missing today: sendText sends anything typed in change mode to the changes endpoint, a question included.
-  it.fails('C04: "Who would approve this?" and "Does that create a ticket now?" read the draft and make no new revision', async () => {
+  it('C04: "Who would approve this?" and "Does that create a ticket now?" read the draft and make no new revision', async () => {
     const h = harness({ [ALICE]: changingDesk('') }, (request) => (isChange(pathOf(request)) ? json(REVISION_3, 202) : json(ANSWER)))
     for (const question of ['Who would approve this?', 'Does that create a ticket now?']) {
       h.act(ALICE, { type: 'typed', text: question })
@@ -189,6 +188,24 @@ describe('C04: a question while a draft is open for changes', () => {
     }
     expect(h.seen.filter(isDraftWrite)).toEqual([])
     expect(h.desk(ALICE).thread.messages.filter((m) => m.kind === 'drafted')).toEqual([])
+  })
+
+  it('C04: a question names the draft it is about, and the draft stays open for a change', async () => {
+    const h = harness({ [ALICE]: changingDesk('') }, (request) => (isChange(pathOf(request)) ? json(REVISION_3, 202) : json(ANSWER)))
+    h.act(ALICE, { type: 'typed', text: 'Who would approve this?' })
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isPlanner).map((seen) => seen.body)).toEqual([expect.objectContaining({ text: 'Who would approve this?', drafted_id: DRAFTED_ID })])
+    expect(h.desk(ALICE).changing).toEqual(CHANGING)
+  })
+
+  it('C04: a change typed in the same box still goes to the draft as a change', async () => {
+    const h = harness({ [ALICE]: changingDesk('') }, (request) => (isChange(pathOf(request)) ? json(REVISION_3, 202) : json(ANSWER)))
+    h.act(ALICE, { type: 'typed', text: CHANGE })
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isChange).map((seen) => seen.body)).toEqual([expect.objectContaining({ words: CHANGE })])
+    expect(h.seen.filter(isPlanner)).toEqual([])
   })
 })
 

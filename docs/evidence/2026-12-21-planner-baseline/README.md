@@ -23,7 +23,7 @@ Step 1 of `docs/handover/planner-development-plan.md` asks for a baseline before
 | C01 | No draft and no write for a question, in both modes. | Rules mode crosses the question as a ticket search it can't run. |
 | C02 | | "Manual only" is not read as by hand. "Ask before creating it" and "Never post to Teams" are crossed as can'ts. "Call it Weekly review." is read alone, and platform-api would start a new draft from those three words. |
 | C03 | | Rules mode reads each correction alone. AI-led joins keep both schedules, cross the time zone, and lose the project after a can't. |
-| C04 | | With a draft open for a change, "Who would approve this?" is sent as a change and makes a new revision. |
+| C04 | Fixed since: code in the Portal tells a question from a change. "Who would approve this?" and "Does that create a ticket now?" go to the Planner's read-only question lane with the draft and the approval control in its facts. No revision is made, and the draft stays open for a change. | |
 | C05 | "Make it 10 am instead" changes only the hour, and no workflow is guessed. | A drafted workflow is never a target for a chat edit, so this holds only for saved workflows. |
 | C06 | No draft is picked by its place in a list. AI-led lists both and asks. | Rules mode takes "the other one" as a name. "The second one" binds to nothing, because the choices offered never reach the runtime. |
 | C07 | Nothing runs or writes. Fixed since: in both modes, code reads it before any model call as a request to explain the workflow in focus, which shows what it would do, and ticks both parts. | |

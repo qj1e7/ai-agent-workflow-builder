@@ -8,6 +8,7 @@ import type { PanelItem } from '../../ui/sidePanel'
 import { revisionWords } from '../drafted/drafted'
 import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Desks, type Note } from './chatState'
 import { newCardMemory, type CardMemory } from './cardMemory'
+import { asksAboutTheDraft } from './draftQuestion'
 import type { CardStart } from './SetupCard'
 import { askOf, chatOf, isThinking, type Thread } from './threadState'
 import { SAVED_DRAFTS } from './SavedDrafts'
@@ -199,6 +200,11 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
         const typed = desk.text.trim()
         if (typed === '' || busy || overLimit(typed) > 0) return
         const changing = desk.changing
+        // A question about the draft goes to the Planner, which only reads, and the draft stays open for a change (C04).
+        if (changing !== null && asksAboutTheDraft(typed)) {
+          send({ ...askOf(typed, thread), drafted_id: changing.draftedId }, typed, desk.text)
+          return
+        }
         if (changing !== null) {
           if (changeBusy.current) return
           changeBusy.current = true
