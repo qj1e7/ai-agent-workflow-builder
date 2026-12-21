@@ -102,6 +102,7 @@ ROUTES = {
     ("POST", "/api/v1/watchlist/software/{software_id}/address/undo"),
     ("GET", "/api/v1/runs"),
     ("GET", "/api/v1/runs/{run_id}"),
+    ("GET", "/api/v1/runs/{run_id}/jira-status"),
     ("POST", "/api/v1/runs/{run_id}/retry"),
     ("GET", "/api/v1/runs/{run_id}/events"),
     ("GET", "/api/v1/runs/{run_id}/troubleshoot"),
