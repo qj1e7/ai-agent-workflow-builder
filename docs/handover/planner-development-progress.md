@@ -2,6 +2,8 @@
 
 21 Dec 2026. Branch `feat/planner-conversation`, from main at `9e8999db` (after #649). It carries the work of #646, #647, #648 and #650, so those pull requests can close when this one merges. Nothing here is merged or deployed.
 
+The final handover, with each scenario's status, the settings, the migrations and the live testing steps, is `docs/handover/planner-final-handover.md`.
+
 This note follows `docs/handover/planner-development-plan.md` and the Planner part of `docs/handover/2026-12-21-desktop-regression.md`. Its details are in two evidence notes:
 
 - `docs/evidence/2026-12-21-planner-baseline/README.md`: the 18 acceptance scenarios before and after.
@@ -256,7 +258,6 @@ For the next development round:
 5. Finish ADR 0083's task state: the separate fields of decision 1, the drafted workflow it binds to (decision 2), the typed actions of decision 3 and whether code accepted each in the trace, and the Portal showing the state the server holds. Then carry constraints into Set it up.
 6. Widen the composer past day, time, zone, by hand, title, both Jira projects, what to look for and constraints, such as the assignee or the summary's wording.
 7. Let a chat edit without Ask for a change open reach the drafted workflow the chat just showed, by its id (C05). A change of the hour alone with Ask for a change open, and model-written picks (C06), are done with the setting on.
-8. Move the remaining query caches to the identity that pressed (C15).
 
 ## How to check this branch
 
