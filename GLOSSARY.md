@@ -159,6 +159,10 @@ _Avoid_: Joined request (ADR 0049's join of two turns, which it replaces when th
 A rule the person gives for the task, as "Never post to Teams" or "Ask before creating it". The set-up card keeps it, never crosses it, and every composed request carries it. When something on the card needs what it rules out, as the Teams notice an Ask an Approver step sends, the card says so and drops neither (ADR 0083, decision 6). Only with `PLANNER_TASK_STATE` on.
 _Avoid_: Restriction, negative, rules (the rules are the Planner's own)
 
+**Task state**:
+What platform-api keeps of one chat for the Planner's next turn, for the person signed in and the person they act as: the request the last answer was read from, that answer's kind, the software it named, the workflows it offered to pick from, and its question or reply, if any. The next typed turn follows on from it, never from the turn before the Portal sends. A new chat starts empty, it is ignored two hours after the chat's last message, and an answer for an older version never overwrites it. It holds no prompt and no record read from a system (ADR 0083, decisions 1 and 2). Only with `PLANNER_TASK_STATE` on.
+_Avoid_: Session, memory, chat history
+
 **Edit card**:
 The Planner's reply when someone asks to change a workflow they already have: only what changes, before and after. Saving it publishes a new version, with Undo (ADR 0043).
 _Avoid_: New draft (for a change to an existing workflow)
