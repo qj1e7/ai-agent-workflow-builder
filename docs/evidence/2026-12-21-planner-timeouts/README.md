@@ -1,6 +1,6 @@
 # Planner timeouts: what the code and a simulation show
 
-21 Dec 2026. Branch `fix/planner-timeouts`, from `feat/planner-conversation` at `2a431541`.
+21 Dec 2026. Made on branch `fix/planner-timeouts` and merged into `feat/planner-conversation`. The progress and handover note is `docs/handover/planner-development-progress.md`.
 
 The question is why the Planner's reading of a task timed out on 20 Dec (`TaskRead: the model call failed: OpenAITimeoutError` at 18:22:59.586 and 18:23:57.444 UTC, each followed within 12 ms by a 200 with the offline answer, on a runtime with a 12 second read timeout). Nothing here touched the real model or gateway. Everything was measured against a fake gateway on a local socket, through the runtime's real route and real model client. The real measurement is left to the laptop, with the script in section 6.
 
@@ -272,7 +272,7 @@ The AI-led reading always waits 8 s, so `--read-timeout` doesn't apply. Requests
 
 These steps run with the real gateway and your own key. Nothing is pushed, and nothing changes the stack's settings.
 
-1. **Start the stack from this branch.** `git checkout fix/planner-timeouts`, then start it as usual with `scripts/up.sh`. That rebuilds agent-runtime, and adds `deploy/compose.proxy-ca.yaml` when `deploy/local-certs/ca-bundle.pem` exists, as it should behind the company proxy. The script refuses to run on an image from before this branch.
+1. **Start the stack from this branch.** `git checkout feat/planner-conversation`, then start it as usual with `scripts/up.sh`. That rebuilds agent-runtime, and adds `deploy/compose.proxy-ca.yaml` when `deploy/local-certs/ca-bundle.pem` exists, as it should behind the company proxy. The script refuses to run on an image from before this branch.
 2. **Put the gateway and key in the shell, keeping the key off screen and out of history:**
 
    ```
