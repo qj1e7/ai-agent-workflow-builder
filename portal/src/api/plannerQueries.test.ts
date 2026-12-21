@@ -29,7 +29,7 @@ describe('a Planner answer that lands after a switch of account or Act as (C15)'
     const queryClient = new QueryClient()
     for (const scope of [ALICE, AS_CAROL]) queryClient.setQueryData(keys.useCase(scope, useCaseId), { use_case_id: useCaseId, state: 'on' })
 
-    await pressedThenSwitched(queryClient, (scope) => plannerAnswerOptions({} as ApiClient, queryClient, scope), paused, { body: {}, key: 'k1' })
+    await pressedThenSwitched(queryClient, (scope) => plannerAnswerOptions({} as ApiClient, queryClient, scope), paused, { body: {}, key: 'k1', scope: ALICE })
 
     expect(queryClient.getQueryState(keys.useCase(ALICE, useCaseId))?.isInvalidated).toBe(true)
     expect(queryClient.getQueryState(keys.useCase(AS_CAROL, useCaseId))?.isInvalidated).toBe(false)

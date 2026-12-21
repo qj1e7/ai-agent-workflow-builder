@@ -138,7 +138,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       to({ type: 'sent', text: shown, chat, at: Date.now(), keepsBox: restore === null })
       // The reply and a failure both name the chat, so one that comes back after New chat never lands in the next chat.
       const turn = keyForTurn(desk.lost ?? null, chat, shown)
-      askPlanner({ body: { ...ask, chat }, key: turn.key }).then(
+      askPlanner({ body: { ...ask, chat }, key: turn.key, scope: user }).then(
         (reply) => to({ type: 'answered', reply, typed: shown, chat }),
         (error: unknown) => to({ type: 'failed', chat, restore, problem: sendProblem(error), lost: turn }),
       )
