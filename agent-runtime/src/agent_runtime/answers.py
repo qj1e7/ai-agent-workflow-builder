@@ -194,7 +194,7 @@ from agent_runtime.watch_words import (
     watches_it,
     watches_them,
 )
-from agent_runtime.which_one import which_one
+from agent_runtime.which_one import which_one, with_offered
 
 __all__ = [
     "SkipRead",
@@ -2064,6 +2064,9 @@ def answer_task(
         answer = reply_to(request, gap, chat_for, verifier) if free_reply else DidntFollowAnswer()
         if isinstance(answer, FreeReplyAnswer):
             answer = with_software_named(answer, read, request.task)
+            if task_state_on():
+                # A model-written "which one?" carries the ids code finds by exact name (C06).
+                answer = with_offered(answer, request.facts)
         if isinstance(answer, DidntFollowAnswer):
             answer = fallback_of(gap, request)
         parts = parts_of(read, request.task, answer, request.facts)

@@ -159,6 +159,10 @@ _Avoid_: Joined request (ADR 0049's join of two turns, which it replaces when th
 A rule the person gives for the task, as "Never post to Teams" or "Ask before creating it". The set-up card keeps it, never crosses it, and every composed request carries it. When something on the card needs what it rules out, as the Teams notice an Ask an Approver step sends, the card says so and drops neither (ADR 0083, decision 6). Only with `PLANNER_TASK_STATE` on.
 _Avoid_: Restriction, negative, rules (the rules are the Planner's own)
 
+**Offered workflows**:
+The workflows a Planner reply lists to pick from, as "Which workflow do you mean?", each carried by its stable id in the order the reply shows them. The Portal sends the ids back with the next message, so "The second one." means the second one shown, whatever order the list has later, and never binds by position in a new list (C06). Code sets them: for its own list, and, with `PLANNER_TASK_STATE` on, for a question the model wrote, where each listed name must be the exact name of exactly one of the person's workflows, or the reply carries no ids. A pick only names the workflow and asks what to change.
+_Avoid_: Options, choices by number
+
 **Edit card**:
 The Planner's reply when someone asks to change a workflow they already have: only what changes, before and after. Saving it publishes a new version, with Undo (ADR 0043).
 _Avoid_: New draft (for a change to an existing workflow)

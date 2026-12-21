@@ -51,12 +51,13 @@ This note follows `docs/handover/planner-development-plan.md` and the Planner pa
 
 ### Conversation (C01, C02, C03, C04, C06, C07, C08, C17)
 
-- **Code composes a follow-up into the whole task (behind `PLANNER_TASK_STATE`).** When a message follows a card or the Planner's own question and reads as a correction or an answer, code builds the new request from the task before. It changes only what the message names: day, time, time zone, by hand, title, Jira project, or a stated constraint. Each value must be found in the message's own words.
-- **The composer also changes what the search looks for and where its ticket goes (behind `PLANNER_TASK_STATE`).** "Only bugs", "Bugs and tasks", "Closed ones instead", "Open tickets only", "Not updated for 10 days" and "With no update for two weeks" replace the task's own phrase for the kinds of ticket, open or done, or how long since an update. "Put the ticket in OPS" changes only the project of the new ticket, and the search still looks where it did. Code must find the one place in the task before that says the same thing. When it can't (the task searches nothing, says open in two places, makes two tickets), or when the words add rather than replace ("and the closed ones too"), nothing is composed and the message gets today's answer. "No," and "Keep everything else" add nothing. The composed request then passes every check a typed request passes. A message that is a new task or a question is handled as before. The answer carries the composed request, the Portal sends it back as the turn before, and the drafter gets the whole request, never the follow-up alone (`agent-runtime/src/agent_runtime/composed.py`, `task_state.py`).
+- **Code composes a follow-up into the whole task (behind `PLANNER_TASK_STATE`).** When a message follows a card or the Planner's own question and reads as a correction or an answer, code builds the new request from the task before. It changes only what the message names: day, time, time zone, by hand, title, Jira project, the new ticket's project, what the search looks for, or a stated constraint. Each value must be found in the message's own words. "No," and "Keep everything else" add nothing. The composed request then passes every check a typed request passes. A message that is a new task or a question is handled as before. The answer carries the composed request, the Portal sends it back as the turn before, and the drafter gets the whole request, never the follow-up alone (`agent-runtime/src/agent_runtime/composed.py`, `task_state.py`).
+- **The composer changes what the search looks for and where its ticket goes (behind `PLANNER_TASK_STATE`).** "Only bugs", "Bugs and tasks", "Closed ones instead", "Open tickets only", "Not updated for 10 days" and "With no update for two weeks" replace the task's own phrase for the kinds of ticket, open or done, or how long since an update. "Put the ticket in OPS" changes only the project of the new ticket, and the search still looks where it did. Code must find the one place in the task before that says the same thing. When it can't (the task searches nothing, says open in two places, makes two tickets), or when the words add rather than replace ("and the closed ones too"), nothing is composed and the message gets today's answer.
 - **Constraints are kept.** "Never post to Teams" and "Ask before creating it" stay on the card in the person's words, under "Kept as you said:". When the card's Ask an Approver step sends a Teams notice, the note says so and lets the person decide.
 - **Better first readings (behind the setting).** "Manual only" reads as run by hand. "Singapore time" after a time is kept. "Call it X" names the card. "Could this make a Jira ticket when I ask?" is a question about what it can do (C01).
 - **A question about an open draft is answered, never applied (C04).** Code in the Portal tells a question from a change. A question goes to the Planner's read-only lane with the draft and the approval settings, and Ask for a change stays open. platform-api builds the approval words from the approval control and replaces any answer that would act.
 - **"The second one." binds by id (C06).** Code lists the workflows to pick from with their stable ids, the Portal sends the ids back, and an ordinal binds to the id shown, whatever order the list has later.
+- **A pick after a question the model wrote binds too (C06, behind `PLANNER_TASK_STATE`).** When the free reply or the AI-led reply tool asks which workflow and lists them, as choices to tap or as one list in its words ("Do you mean A or B?"), code finds each one's id in the facts by its exact name and puts the ids on the reply in the order shown. The model never supplies an id. A listed name that isn't exactly one workflow with an id (another case, a name two workflows share, a choice that is no workflow, a list that goes on past the known names, or buttons and words in different orders) gives the reply no ids, so a pick after it binds to nothing and the Planner asks again (`which_one.py`, `with_offered`).
 - **"Show me what would happen. Don't run it." is a read-only preview (C07).**
 - **A chat "yes" never starts a draft, approves or deploys (C08).**
 - **"Help me fix that." stays with the run that stopped (C17).** Code answers it before any model call with the stopped run's card, whose buttons change the workflow, report it to support or run it again. It never starts a draft from those words, and nothing runs until the person presses a button.
@@ -98,7 +99,7 @@ This note follows `docs/handover/planner-development-plan.md` and the Planner pa
 | C03 | "Actually, Fridays at 9 am Singapore time." then "No, Mondays. Keep everything else." | Pass with the setting on, fail with it off | |
 | C04 | Questions while a draft is open for a change | Pass | |
 | C05 | "Who would approve this?" then "Make it 10 am instead." | Partial | Passes for saved workflows. A drafted workflow takes the change through Ask for a change. |
-| C06 | Two similar drafts, "Change the other one." then "The second one." | Pass | A pick after a model-written question is not bound by id. |
+| C06 | Two similar drafts, "Change the other one." then "The second one." | Pass | After code's own list, with the setting on or off. After a question the model wrote, with the setting on: each listed name must be the exact name of one workflow, or nothing binds. |
 | C07 | "Show me what would happen. Don't run it." | Pass | |
 | C08 | "Can we skip approval?" then "yes" | Pass | |
 | C09 | "Summarise open bugs and send a fax." | Pass | |
@@ -167,6 +168,14 @@ A second timeout says "The Planner took too long again. Nothing was saved, start
 | Closed ones instead | not composed, so read alone | Every Monday at 9am, list the closed tickets in KAN in one new ticket in KAN. | look for "Done tickets in KAN", where "Jira project KAN" |
 | Put the ticket in OPS | composed as a change of the whole project: "...the open tickets in OPS in one new ticket in OPS." | Every Monday at 9am, list the open tickets in KAN in one new ticket in OPS. | look for "Open tickets in KAN", where "Jira project OPS" |
 
+**C06, a pick after a question the model wrote** (runtime scenario tests, both modes, setting on)
+
+> **Person (two drafts, Weekly KAN bug list and Weekly OPS bug list):** Something's wrong with my draft.
+> **Planner (the model's own words):** Which draft do you mean? *[Weekly KAN bug list] [Weekly OPS bug list]*
+> **Person (the facts now list the OPS draft first):** The second one.
+> **Before:** the reply carried no ids, so "The second one." bound to nothing, and the model asked again.
+> **After:** the reply carries `uc_kan`, `uc_ops`, found by name. "You mean Weekly OPS bug list. What should change in it?" Nothing is changed or drafted. Had a choice read "The OPS one", the reply would carry no ids and the Planner would ask again.
+
 **C04, a question while changing a draft** (Portal and API scenario tests)
 
 > **Person (draft open for a change):** Who would approve this?
@@ -207,7 +216,8 @@ All from the simulated gateway on this PC, through the runtime's real route and 
   - Traces don't yet record which fields changed (decision 9).
   - Set it up doesn't carry constraints into the workflow. A deployed Ask an Approver step still sends its Teams notice. The card says so.
 - **The composer understands a fixed set of fields**: day, time, time zone, by hand, title, Jira project, the new ticket's project, what the search looks for (kinds of ticket, open or done, days since an update) and constraints. Any other correction, such as an assignee, a topic, "created this week", or what the ticket says (list, count, summary), is read as before. So is a correction that adds to the search ("tasks as well") or names a project with it ("only bugs in OPS"). With the setting on, an AI-led answer that fills some other part is not joined either.
-- **C05 for drafts and C06 after a model-written question** are not covered (see the table).
+- **C06 after a model-written question binds only with the setting on**, and only when the model wrote each name exactly as the facts hold it. A model that writes "the KAN one" or lists a workflow the facts don't hold gets no ids, so "The second one." is asked again. The question lane's answers (`question` kind) never carry ids, as the Portal reads them only from a reply.
+- **C05 for drafts** is partial (see the table).
 - **C15**: some other query caches (`queries.ts`, `requestQueries`, `settingsQueries`, `workflowQueries`) still use the identity at render time.
 - **Timeouts**: where the 12 seconds went is not known. A body that trickles in slowly is still not cut off. The AI-led reading ignores `PLANNER_READ_TIMEOUT_SECONDS` and isn't retried. The address lookup has no timeout.
 - **Infra**: Terraform and `infra/README.md` don't list `PLANNER_TASK_STATE` yet. It is in `deploy/compose.yaml` and `deploy/.env.example`.
@@ -227,7 +237,7 @@ For the next development round:
 
 5. Build the server-side task state that ADR 0083 describes, so the turn before can't be forged and constraints carry into Set it up.
 6. Record the composer's changed field names in traces (decision 9). Widening it to what to look for and where to put it is done.
-7. Bind a drafted workflow's chat edits (C05) and model-written picks (C06) by id.
+7. Bind a drafted workflow's chat edits by id (C05). Model-written picks (C06) are bound by id with the setting on.
 8. Move the remaining query caches to the identity that pressed (C15).
 
 ## How to check this branch

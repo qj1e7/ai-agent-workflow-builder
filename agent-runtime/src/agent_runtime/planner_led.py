@@ -101,6 +101,7 @@ from agent_runtime.reply_verifier import VerifierFlag, verify
 from agent_runtime.summary import ChatFor
 from agent_runtime.task_state import task_state_on
 from agent_runtime.watch_words import asks_to_watch, watches_it
+from agent_runtime.which_one import with_offered
 
 log = logging.getLogger(__name__)
 
@@ -737,6 +738,9 @@ def _reply(raw: Mapping[str, Any], turn: Turn) -> Acted:
             return Invalid(f"The checker refused the reply ({flag}). {VERIFIER_WORDS[flag]}")
         about = about_of(envelope.about, shown.text, given_of(turn.request).facts)
         shown = shown.model_copy(update={"about": about})
+        if task_state_on():
+            # The ids of the workflows it asks between are code's, by exact name (C06).
+            shown = with_offered(shown, turn.request.facts)
     shown = with_software_named(shown, turn.front.read, turn.request.task)
     parts = parts_of(None, turn.request.task, shown)
     return Shown(Answered(answer=shown, parts=parts), turn.text)
