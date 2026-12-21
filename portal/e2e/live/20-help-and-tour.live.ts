@@ -100,13 +100,13 @@ const TOURS: readonly { readonly role: string; readonly person: Person; readonly
       },
       {
         title: 'Look at Teams',
-        at: (page) => page.getByRole('button', { name: /^Teams/ }),
+        at: (page) => page.getByRole('button', { name: /^Practice Teams/ }),
         act: async (page) => {
-          await page.getByRole('button', { name: /^Teams/ }).click()
-          await expect(page.getByRole('dialog', { name: /^Teams/ })).toBeVisible()
+          await page.getByRole('button', { name: /^Practice Teams/ }).click()
+          await expect(page.getByRole('dialog', { name: /^Practice Teams/ })).toBeVisible()
           await page.waitForTimeout(1500)
           await expect(card(page).getByRole('heading'), 'the tick waits behind the drawer until it is closed').toHaveText('Look at Teams')
-          await page.getByRole('dialog', { name: /^Teams/ }).getByRole('button', { name: 'Close' }).click()
+          await page.getByRole('dialog', { name: /^Practice Teams/ }).getByRole('button', { name: 'Close' }).click()
         },
       },
       OPEN_WORKFLOW,
@@ -293,6 +293,8 @@ test('on day one, with nothing to point at, each step says so and can be skipped
 })
 
 const TEAMS_WORDS = 'Practice copy. Nothing reaches the real Teams. But Approve and Decline are real.'
+/** The drawer's note names where live notices go when a channel is connected, so only its promise about Approve and Decline is fixed. */
+const DRAWER_WORDS = /Practice copy\..*But Approve and Decline (here )?are real\./
 
 test('what the steps say about Enter, Teams and Act as is what the app does', async ({ page }) => {
   const api = await signIn(page, { ...CAROL, roles: ['operator', 'approver', 'admin'], can_act_as: true }, { '/home': homeOf('bob') })
@@ -314,9 +316,9 @@ test('what the steps say about Enter, Teams and Act as is what the app does', as
   await skip.click()
   await expect(heading).toHaveText('Look at Teams')
   await expect(card(page)).toContainText(TEAMS_WORDS)
-  await page.getByRole('button', { name: /^Teams/ }).click()
+  await page.getByRole('button', { name: /^Practice Teams/ }).click()
   const drawer = page.getByRole('dialog')
-  await expect(drawer, 'the drawer says it in the same words').toContainText(TEAMS_WORDS)
+  await expect(drawer, 'the drawer makes the same promise').toContainText(DRAWER_WORDS)
   const before = api.writes.length
   await drawer.getByRole('button', { name: 'Decline', exact: true }).click()
   await expect.poll(() => api.writes.slice(before), { message: 'Decline there decides the real request' }).toEqual(['POST /api/v1/approvals/apr_01JB8/decisions'])
@@ -547,8 +549,8 @@ test('the Teams drawer itself says that its Approve and Decline are real, with n
     await page.setViewportSize(size)
     await page.goto('/')
     await (await personMenu(page)).waitFor()
-    await page.getByRole('button', { name: /^Teams/ }).click()
-    await expect(page.getByRole('dialog').getByText(TEAMS_WORDS)).toBeInViewport({ ratio: 1 })
+    await page.getByRole('button', { name: /^Practice Teams/ }).click()
+    await expect(page.getByRole('dialog').getByText(DRAWER_WORDS)).toBeInViewport({ ratio: 1 })
   }
 })
 
@@ -563,7 +565,7 @@ test('Escape leaves the tour, after whatever lies above the page has taken its o
   await expect(page.getByRole('menu')).toHaveCount(0)
   await expect(card(page), 'the menu took that Escape').toBeVisible()
 
-  await page.getByRole('button', { name: /^Teams/ }).click()
+  await page.getByRole('button', { name: /^Practice Teams/ }).click()
   await expect(page.getByRole('dialog')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.getByRole('dialog')).toBeHidden()
