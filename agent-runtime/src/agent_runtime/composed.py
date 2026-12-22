@@ -508,7 +508,7 @@ def _day_words(found: re.Match[str]) -> str:
 
 def _time_words(said: str) -> str:
     said = " ".join(said.split())
-    return said if said.casefold().startswith("at ") else f"at {said}"
+    return "at " + (said[3:] if said.casefold().startswith("at ") else said)
 
 
 # Building the whole request from the task before.
@@ -621,7 +621,9 @@ def _with_when(task: str, when: _When) -> str | None:
         else:
             at = time.end() if time is not None else len(phrase)
             edits.append((at, at, f" {when.zone}"))
-    for a, b, words in sorted(edits, key=lambda e: e[0], reverse=True):
+    # Apply right to left. Insertions at the same point must keep their original order,
+    # so "at 9 am" still comes before "Singapore time" when both are new.
+    for a, b, words in reversed(sorted(edits, key=lambda e: e[:2])):
         phrase = phrase[:a] + words + phrase[b:]
     if _starts_a_sentence(task, start):
         phrase = _capitalised(phrase)

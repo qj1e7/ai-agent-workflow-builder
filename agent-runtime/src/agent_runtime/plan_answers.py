@@ -5,13 +5,14 @@ from typing import Literal
 
 from agent_runtime.composed import (
     BOTH_STEPS,
+    DAY,
     KEY,
     different_projects,
     source_project,
     summary_pending,
 )
 from agent_runtime.contract import CurrentPlan, RowKind
-from agent_runtime.reading import CLOCK, FILLED_IN
+from agent_runtime.reading import CLOCK, FILLED_IN, JIRA_TICKET
 from agent_runtime.task_state import BY_HAND_ROW
 
 type Topic = Literal[
@@ -39,13 +40,36 @@ def _row(plan: CurrentPlan, kind: RowKind) -> str | None:
     return " and ".join(values) or None
 
 
-def bare_hour(plan: CurrentPlan) -> int | None:
+def ambiguous_hour(when: str) -> int | None:
     """Only the one unresolved 'at 9' on this card, just as in the Portal's bareHour."""
-    clocks = list(CLOCK.finditer(_row(plan, "schedule") or ""))
+    clocks = list(CLOCK.finditer(when))
     if len(clocks) != 1 or not clocks[0]["bare"] or not clocks[0][0].lower().startswith("at "):
         return None
     hour = int(clocks[0]["bare"])
     return hour if 1 <= hour <= 12 else None
+
+
+def bare_hour(plan: CurrentPlan) -> int | None:
+    return ambiguous_hour(_row(plan, "schedule") or "")
+
+
+type ScheduleField = Literal["often", "day", "at"]
+
+
+def schedule_gaps(when: str) -> list[ScheduleField]:
+    """Fields the Portal still asks for on a single schedule. A checked phrase may
+    give a day without a time, or a weekly time without the day."""
+    if when == BY_HAND_ROW:
+        return []
+    gaps: list[ScheduleField] = []
+    frequency = DAY.search(when)
+    if not frequency:
+        gaps.append("often")
+    elif re.fullmatch(r"weekly|(?:every|each)\s+week", frequency[0], re.I):
+        gaps.append("day")
+    if not CLOCK.search(when) or ambiguous_hour(when):
+        gaps.append("at")
+    return gaps
 
 
 def timing(plan: CurrentPlan) -> str:
@@ -54,12 +78,17 @@ def timing(plan: CurrentPlan) -> str:
         return "We haven’t picked when it should run yet."
     if when == BY_HAND_ROW:
         return "It would run only when you start it."
-    if when in ("Weekly", "Every week"):
-        return "It would run weekly. Which day and time should I use?"
-    if when in ("Daily", "Every day"):
-        return "It would run daily. What time should I use?"
-    if hour := bare_hour(plan):
+    if hour := ambiguous_hour(when):
         return f"You said “{when}”. Did you mean {hour} am or {hour} pm?"
+    gaps = schedule_gaps(when)
+    if "often" in gaps:
+        return f"You said “{when}”. How often should it run?"
+    if "day" in gaps:
+        if "at" in gaps:
+            return "It would run weekly. Which day and time should I use?"
+        return f"{run_time(when)} Which day?"
+    if "at" in gaps:
+        return f"{run_time(when)} What time should I use?"
     return run_time(when)
 
 
@@ -99,7 +128,7 @@ def next_step(plan: CurrentPlan) -> str:
         return timing(plan)
     needed: dict[RowKind, str] = {
         "look_for": "Which tickets should it look for?"
-        if "jira" in plan.request.lower()
+        if "jira" in plan.request.lower() or _row(plan, "do") == JIRA_TICKET
         else "What should it look for?",
         "schedule": "When should it run, or would you prefer to start it yourself?",
         "where": "Where should the result go?",
@@ -117,6 +146,8 @@ def next_step(plan: CurrentPlan) -> str:
             if row.kind == "where" and _suggested_ticket(plan):
                 return "Check the repository and the Jira project on the card before continuing."
             return needed[row.kind]
+    if (when := _row(plan, "schedule")) and schedule_gaps(when):
+        return timing(plan)
     if plan.conflict:
         return (
             "You asked for no Teams posts. Choose on the card whether to allow "
@@ -280,8 +311,16 @@ def _preview(plan: CurrentPlan) -> str:
     source = _row(plan, "look_for")
     action, place = _row(plan, "do"), _row(plan, "where")
     words = [f"“{plan.name}” is still a plan."]
-    if not bare_hour(plan):
+    when = _row(plan, "schedule")
+    gaps = schedule_gaps(when) if when else []
+    missing = any(row.state == "missing" for row in plan.rows)
+    if not gaps:
         words.append(timing(plan))
+    elif missing and not bare_hour(plan):
+        # Mention the unfinished schedule, then ask just one question at the end.
+        labels = {"often": "how often it runs", "day": "the day", "at": "the time"}
+        left = " and ".join(labels[field] for field in gaps)
+        words.append(f"You chose “{when}”. We still need {left}.")
     if source:
         words.append(f"It would look for {_subject(source)}.")
     if action:
@@ -300,7 +339,7 @@ def _preview(plan: CurrentPlan) -> str:
         words.append(_notice(plan))
     elif plan.ask_before_writes and action and not summary_pending(plan):
         words.append("An Approver would need to agree before it makes changes.")
-    if bare_hour(plan) or any(r.state == "missing" for r in plan.rows):
+    if gaps or missing:
         words.append(next_step(plan))
     return " ".join(words)
 

@@ -1724,3 +1724,127 @@ def test_changing_both_projects_keeps_the_assignee_and_the_capitalised_search(fi
     result = composed_request(turn("Use MOCK for both.", card))
     assert result and result.request == request.replace("KAN", "MOCK")
     assert result.filled[0].text == f"Tickets in MOCK{filter_}"
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_the_time_is_still_open_after_the_last_ticket_filter(mode: PlannerMode):
+    task = "Every Friday create a ticket in MOCK, no need to ask anyone"
+    first, _ = ask(mode, task, [])
+    card = first.answer
+    assert card.kind == "setup_card"
+    plan = CurrentPlan(
+        request=task, name=card.name, rows=card.rows, ask_before_writes=card.ask_before_writes
+    )
+    initial = PlannerFacts(current_plan=plan)
+    when, _ = ask(mode, "When will it run?", [], facts=initial)
+    assert isinstance(when.answer, FreeReplyAnswer)
+    assert "Friday" in when.answer.text and "time" in when.answer.text and "?" in when.answer.text
+    preview, _ = ask(mode, "Show me what would happen.", [], facts=initial)
+    assert isinstance(preview.answer, FreeReplyAnswer)
+    assert "Friday" in preview.answer.text and "time" in preview.answer.text
+    assert preview.answer.text.count("?") == 1 and preview.answer.text.endswith("?")
+    filtered, _ = ask(mode, "Open bugs.", [], facts=initial)
+    updated = filtered.answer
+    assert updated.kind == "setup_card" and filtered.request
+    facts = PlannerFacts(
+        current_plan=CurrentPlan(
+            request=filtered.request,
+            rows=updated.rows,
+            name=updated.name,
+            ask_before_writes=updated.ask_before_writes,
+        )
+    )
+    for words in ("What's missing?", "Go ahead", "Show me what would happen."):
+        answer, _ = ask(mode, words, [], facts=facts)
+        assert isinstance(answer.answer, FreeReplyAnswer)
+        text = answer.answer.text
+        assert "Friday" in text and "time" in text and text.count("?") == 1
+        assert text.endswith("?")
+        assert "main details" not in text and not answer.request and not answer.changed
+        if words == "Go ahead":
+            assert "doesn’t give approval" in text
+    timed, _ = ask(mode, "At 9 am Singapore time.", [], facts=facts)
+    assert timed.answer.kind == "setup_card" and timed.request
+    assert "Every Friday at 9 am Singapore time" in timed.request
+    assert timed.answer.rows[0].text == "Every Friday at 9 am Singapore time"
+    assert timed.answer.rows[1:] == updated.rows[1:]
+    assert timed.changed == ["schedule"] and not timed.answer.ask_before_writes
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize("zone", ["Singapore time", "SGT", "UTC+8"])
+def test_a_clock_and_zone_together_leave_only_the_day_to_ask_for(mode: PlannerMode, zone: str):
+    task = "Please prepare a weekly report."
+    previous = PreviousTurn(request=task, kind="reply_clarify")
+    report, _ = ask(mode, "Summarise open Jira bugs", [], previous=previous)
+    assert report.answer.kind == "setup_card" and report.request
+    plan = CurrentPlan(request=report.request, name=report.answer.name, rows=report.answer.rows)
+    timed, _ = ask(mode, f"At 9 am {zone}", [], facts=PlannerFacts(current_plan=plan))
+    assert timed.answer.kind == "setup_card" and timed.request
+    assert timed.answer.rows[0].text == f"Weekly at 9 am {zone}"
+    updated = CurrentPlan(request=timed.request, name=timed.answer.name, rows=timed.answer.rows)
+    facts = PlannerFacts(current_plan=updated)
+    question, _ = ask(mode, "When will it run?", [], facts=facts)
+    assert isinstance(question.answer, FreeReplyAnswer)
+    assert "9 am" in question.answer.text and "Which day?" in question.answer.text
+    final, _ = ask(mode, "Monday", [], facts=facts)
+    assert final.answer.kind == "setup_card" and final.request
+    assert final.answer.rows[0].text == f"Every Monday at 9 am {zone}"
+    assert final.answer.rows[1:] == plan.rows[1:]
+    assert final.changed == ["schedule"]
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_a_zone_outside_the_team_is_never_treated_as_local_when_adding_the_time(mode: PlannerMode):
+    schedule = PLAN.rows[0].model_copy(update={"text": "Every Monday"})
+    plan = PLAN.model_copy(
+        update={
+            "request": GOAL.replace("Mondays at 9 am Singapore time", "Every Monday"),
+            "rows": [schedule, *PLAN.rows[1:]],
+        }
+    )
+    facts = PlannerFacts(current_plan=plan)
+    result, _ = ask(mode, "Friday at 10 am Eastern time", [], facts=facts)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "Singapore" in result.answer.text and not result.changed and not result.request
+    chosen, _ = ask(mode, "Friday at 10 am Singapore time", [], facts=facts)
+    assert chosen.answer.kind == "setup_card" and chosen.request
+    assert chosen.answer.rows[0].text == "Every Friday at 10 am Singapore time"
+    assert chosen.answer.rows[1:] == plan.rows[1:]
+    assert chosen.changed == ["schedule"]
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("when", "missing"),
+    [
+        ("Weekly", "day and time"),
+        ("Weekly at 9 am", "Which day?"),
+        ("Every weekday", "time"),
+        ("Every day", "time"),
+        ("At 9 am", "How often"),
+        ("Only run it manually", ""),
+        ("Every Monday at noon", ""),
+        ("Every Monday at 17", ""),
+        ("Every Monday at 09:30", ""),
+        ("Every Monday at 9", "9 am or 9 pm"),
+    ],
+)
+def test_the_remaining_schedule_question_matches_the_card(
+    mode: PlannerMode, when: str, missing: str
+):
+    schedule = UnderstoodRow(kind="schedule", text=when, state="understood")
+    source = UnderstoodRow(kind="look_for", text="Open bug tickets in KAN", state="understood")
+    plan = CurrentPlan(
+        request=f"Summarise open bug tickets in KAN in a new ticket in KAN. {when}.",
+        name="Open bugs",
+        rows=[schedule, source, *PLAN.rows[2:]],
+    )
+    facts = PlannerFacts(current_plan=plan)
+    answer, _ = ask(mode, "What else do you need?", [], facts=facts)
+    assert isinstance(answer.answer, FreeReplyAnswer)
+    assert not answer.request and not answer.changed
+    if missing:
+        assert missing in answer.answer.text and "main details" not in answer.answer.text
+    else:
+        assert "main details" in answer.answer.text and "?" not in answer.answer.text
