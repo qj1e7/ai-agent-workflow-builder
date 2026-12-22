@@ -1,7 +1,38 @@
-import type { PartReply, SetupCardReply } from '../../api/types'
+import type { PartReply, PlannerReply, SetupCardReply } from '../../api/types'
+import type { CardKept } from './cardMemory'
 import type { Message } from './threadState'
 
 type Plan = SetupCardReply | PartReply
+
+/** Mirrors the server's current_plan. A saved draft or workflow choice has its own target. */
+function keepsPlan(reply: PlannerReply): boolean {
+  switch (reply.answer) {
+    case 'offline':
+    case 'refused':
+    case 'abilities':
+    case 'needs_me':
+    case 'didnt_follow':
+      return true
+    case 'question':
+      return !reply.draft_focus
+    case 'reply':
+      return reply.context === 'plan' || reply.context === 'cancel_choice' || (!reply.context && reply.form === 'answer' && !reply.about?.length && !reply.software && !reply.offer && !reply.offered?.length)
+    default:
+      return false
+  }
+}
+
+/** Local card values have not passed through the chat. Decline an old reference without
+ * sending those values to the server as facts or instructions. */
+export function releasePlan(messages: readonly Message[], kept: (id: number) => CardKept | undefined): boolean {
+  const { live } = planThread(messages)
+  if (live === undefined) {
+    const last = messages.findLast(message => message.kind !== 'me' && message.kind !== 'thinking' && !(message.kind === 'reply' && message.reply.answer === 'offline'))
+    return last?.kind === 'card' || last?.kind === 'drafted' || (last?.kind === 'reply' && last.typed === '')
+  }
+  const card = kept(live)
+  return !!card && (card.edited === true || card.phase.kind !== 'open' || card.keeping === 'handed_over')
+}
 
 /** A side question, an unanswered request and a retry leave the current plan in place.
  * Only a correction the server actually composed can replace it without a separate save. */
@@ -16,7 +47,7 @@ export function planThread(messages: readonly Message[]) {
       continue
     }
     const reply = message.reply
-    if (reply.answer === 'offline' || reply.answer === 'refused' || (reply.answer === 'reply' && reply.context === 'plan')) continue
+    if (keepsPlan(reply)) continue
     if (reply.answer === 'part' || (reply.answer === 'setup_card' && !reply.also)) {
       if (reply.request && current) {
         before.set(message.id, current.plan)

@@ -32,7 +32,7 @@ export function isConversation(text: string): boolean {
   return SMALL_TALK.test(text.trim()) || APPROVAL.test(text.replace(OPENING, '').trim())
 }
 
-export const startsOver = (text: string): boolean => /^(?:(?:please|let['’]s) )?(?:start (?:over|again|from scratch)|new (?:task|plan|chat)|forget (?:that|this|it|the (?:plan|task))|scratch that)[.!? ]*$/i.test(text)
+export const startsOver = (text: string): boolean => /^(?:(?:please|let['’]s) )?(?:start (?:over|again|from scratch|a new (?:task|plan))|new (?:task|plan|chat)|forget (?:that|this|it|the (?:plan|task))|scratch that)[.!? ]*$/i.test(text)
 
 function isAQuestion(sentence: string): boolean {
   if (isConversation(sentence) || PREVIEW.test(sentence.replace(OPENING, ''))) return true

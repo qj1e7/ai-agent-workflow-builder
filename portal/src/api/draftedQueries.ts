@@ -122,8 +122,8 @@ export function useChangeDrafted() {
   const keep = useKeepDrafted()
   const last = useRef<KeyedChange | null>(null)
   return useMutation({
-    mutationFn: async (change: ChangeDrafted) => {
-      const { draftedId, words, revision, key, fromChat } = (last.current = keyForChange(last.current, change))
+    mutationFn: async (change: ChangeDrafted | KeyedChange) => {
+      const { draftedId, words, revision, key, fromChat } = 'key' in change ? change : (last.current = keyForChange(last.current, change))
       return unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/changes', { params: { path: { drafted_id: draftedId }, header: { 'Idempotency-Key': key } }, body: { words, revision, ...(fromChat ? { from_chat: fromChat } : {}) } }))
     },
     ...keep,

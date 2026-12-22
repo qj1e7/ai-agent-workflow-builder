@@ -503,9 +503,10 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const [form, setForm] = useState(kept?.form ?? start.form)
   const updated = useContext(CardUpdated)
   const [dirty, setDirty] = useState(false)
+  const edited = dirty || kept?.edited === true
   const [saving, setKeeping] = useState<Keeping>(kept?.keeping ?? (start.offered === true ? 'unpicked' : 'keeps'))
   // A correction needs one draft, but a manual edit or a previously saved draft belongs to the person.
-  const keeping = updated && !dirty && !kept?.draft && !start.draftId && saving === 'keeps' ? 'updated' : saving
+  const keeping = updated && !edited && !kept?.draft && !start.draftId && saving === 'keeps' ? 'updated' : saving
   const handOver = useHandOver()
   // A save names the draft before React draws the card again, so Set up and Never mind read the id here, not from the last drawing (#190).
   const draft = useRef(kept ? kept.draft : start.draftId)
@@ -569,7 +570,8 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const writes = writesOf(plan, kinds)
   const hasStep = plan?.kind === 'agents' && writes !== false
   const removed = hasStep && stepRemoved(form)
-  const notice = hasStep && !removed && form.constraints?.some(item => item.note) === true
+  const conflictingNotice = form.constraints?.some(item => item.note) === true
+  const notice = hasStep && !removed && conflictingNotice
   // Only the person's explicit choice here can make an exception. It never approves a run,
   // removes the step, or travels to another card or a reopened draft.
   const [allowsNotice, allowNotice] = useState(false)
@@ -614,7 +616,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     if (now.phase.kind !== 'open' || settingUp.current || now.keeping !== 'keeps' || session.cacheScope() !== owner) return null
     const saved = draft.current ?? newIdempotencyKey()
     draft.current = saved
-    memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps' })
+    memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps', edited })
     return draftOrder.saved(saveDraft.mutateAsync({ draftId: saved, draft: { content: draftContent(now.form, now.plan) } })).then(
       () => {
         landed.current = { form: now.form, plan: now.plan }
@@ -635,7 +637,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   })
 
   useEffect(() => {
-    memory.keep({ form, draft: draft.current, phase, keeping })
+    memory.keep({ form, draft: draft.current, phase, keeping, edited })
   })
 
   const made = held.kind === 'creating' ? press.made : undefined
@@ -706,6 +708,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   }, [editing])
 
   const edit = (next: (before: Form) => Form) => {
+    allowNotice(false)
     setDirty(true)
     setKeeping(picked)
     setForm(next)
@@ -753,6 +756,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
 
   const changePart = (index: number, text: string) => {
     const next = changeRow(form, index, text)
+    allowNotice(false)
     setDirty(true)
     setKeeping(picked)
     setForm(next)
@@ -990,7 +994,6 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     edit((before) => chooseRepo(before, ''))
   }
   const changeStep = () => {
-    allowNotice(false)
     focusStep.current = true
     edit((before) => removeStep(before, !stepRemoved(before)))
   }
@@ -1250,7 +1253,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
             <>
               <Button onClick={neverMind}>Never mind</Button>
               {pickWords(openCount) === null ? (
-                <button type="button" id={`${id}-set-up`} className={buttonClassName(main)} aria-describedby={`${id}-left`} onClick={asks ? pointAtWhatIsLeft : pressSetUp}>
+                <button type="button" id={`${id}-set-up`} disabled={planning} className={buttonClassName(main)} aria-describedby={`${id}-left`} onClick={asks ? pointAtWhatIsLeft : pressSetUp}>
                   {setUpWords()}
                 </button>
               ) : null}
@@ -1293,7 +1296,8 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
           </p>
         ) : null}
       </Card>
-      {creating ? null : anyBlock}
+      {/* The alternate drafter sees the original words only. It cannot see this card's decision. */}
+      {creating || conflictingNotice ? null : anyBlock}
       {asking ? <DiscardDialog name={title} busy={deleteDraft.isPending} problem={discardProblem} onClose={() => setAsking(false)} onConfirm={confirmDiscard} /> : null}
     </div>
   )

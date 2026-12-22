@@ -1,3 +1,4 @@
+import type { KeyedChange } from '../../api/draftedQueries'
 import { newIdempotencyKey } from '../../api/idempotency'
 import type { PlannerAnswerIn, PlannerReply } from '../../api/types'
 import type { CardStart } from './SetupCard'
@@ -40,7 +41,7 @@ export type ThreadAction =
   /** `chat` names the chat the request went in. An answer for a chat they left, with New chat, is dropped, never shown under another request. */
   | { readonly type: 'answered'; readonly reply: PlannerReply; readonly typed: string; readonly chat?: string }
   /** `restore` goes back in the box and `problem` under it, only while the request's chat is still the one shown. */
-  | { readonly type: 'failed'; readonly chat?: string; readonly restore?: string | null; readonly problem?: string; readonly lost?: KeyedTurn }
+  | { readonly type: 'failed'; readonly chat?: string; readonly restore?: string | null; readonly problem?: string; readonly lost?: LostRequest }
   /**
    * A version someone published in n8n, found while the chat is open. It comes with no message from the person before it. Like every
    * action that adds a message, it names the chat, which a chat with no id yet takes, so a card in the thread always knows its chat.
@@ -146,6 +147,9 @@ export function askOf(text: string, thread: Thread): PlannerAnswerIn {
   const previous = previousOf(thread)
   return previous === null ? { text } : { text, previous }
 }
+
+/** Retried requests retain their own target and identity even if the chat is remounted. */
+export type LostRequest = KeyedTurn | KeyedChange
 
 /** A turn sent to the Planner, with the Idempotency-Key it went with. */
 export interface KeyedTurn {

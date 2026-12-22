@@ -70,12 +70,13 @@ test('a question keeps the card open and only the corrected plan is saved when t
   expect(saved[0]).toMatchObject({ content: { form: { text: request, constraints: original.constraints } } })
 })
 
-test('a saved draft answers questions before a time change targets its precise revision', async ({ page }) => {
+test('a saved draft answers questions and retries a lost time change on its precise revision', async ({ page }) => {
   await open(page)
   const id = DRAFT.drafted_id
   const draft_focus = { drafted_id: id, revision: DRAFT.revision }
   const sent: { chat: string; drafted_id?: string }[] = []
   const changes: unknown[] = []
+  const keys: (string | null)[] = []
   let current = DRAFT
   await page.route('**/api/v1/drafted-workflows/' + id, route => route.fulfill({ json: current }))
   await page.route('**/api/v1/planner/answer', async route => {
@@ -87,6 +88,11 @@ test('a saved draft answers questions before a time change targets its precise r
   })
   await page.route('**/api/v1/drafted-workflows/' + id + '/changes', async route => {
     changes.push(route.request().postDataJSON())
+    keys.push(await route.request().headerValue('Idempotency-Key'))
+    if (changes.length === 1) {
+      await route.abort('connectionreset')
+      return
+    }
     current = { ...DRAFT, revision: DRAFT.revision + 1, settings: DRAFT.settings.map(row => row.kind === 'run_time' ? { ...row, value: 'every Monday at 10:00' } : row) }
     await route.fulfill({ status: 202, json: current })
   })
@@ -96,11 +102,20 @@ test('a saved draft answers questions before a time change targets its precise r
   await ask(page, question)
   await expect(thread(page)).toContainText(explanation)
   expect(sent[1]).toMatchObject({ drafted_id: id, chat: sent[0]?.chat })
+  await ask(page, 'Make it 10.')
+  await expect(page.getByText(/Did you mean 10 am or 10 pm/)).toBeVisible()
+  await expect(box(page)).toHaveValue('Make it 10.')
   expect(changes).toHaveLength(0)
   const words = 'Make it 10 am instead.'
   await ask(page, words)
+  await expect(page.getByText(/couldn’t confirm the new time/)).toBeVisible()
+  await expect(box(page)).toHaveValue(words)
+  await box(page).press('Enter')
   await expect(thread(page)).toContainText('is now set for every Monday at 10:00 in the draft')
-  expect(changes).toEqual([{ words, revision: DRAFT.revision, from_chat: sent[0]?.chat }])
+  const expected = { words, revision: DRAFT.revision, from_chat: sent[0]?.chat }
+  expect(changes).toEqual([expected, expected])
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBe(keys[0])
   expect(sent).toHaveLength(2)
 })
 
@@ -119,4 +134,92 @@ test('the message limit explains the wait and keeps the original words ready to 
   await box(page).press('Enter')
   await expect(thread(page)).toContainText(explanation)
   expect(sent).toEqual([question, question])
+})
+
+test('a Teams exception must be chosen on the current plan, even after a yes in chat', async ({ page }) => {
+  await open(page)
+  const note = 'This approval step sends a Teams notice.'
+  const constraints = [{ text: 'Never post to Teams', note }]
+  const rows = PLAN.rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Every Friday at 9 am Singapore time' } : row)
+  const original = { ...PLAN, rows, similar: null, constraints, draft_words: TASK }
+  const corrected = { ...original, request: TASK.replace('Friday', 'Monday'), rows: rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Every Monday at 9 am Singapore time' } : row) }
+  const replies = [original, { ...aside, text: 'Your plan is unchanged.' }, corrected]
+  await page.route('**/api/v1/planner/answer', async route => {
+    const json = replies.shift()
+    if (!json) throw new Error('Unexpected Planner request')
+    await route.fulfill({ json })
+  })
+  const plan = { decision: 'use_one', reason: '', questions: [], agents: [{ card: { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }, values: {} }] }
+  await page.route('**/api/v1/builder/plan', route => route.fulfill({ json: plan }))
+  await page.goto('/')
+  await ask(page, TASK)
+  const allow = page.getByRole('checkbox', { name: /Allow only the approval notice in Teams/ })
+  const setup = thread(page).getByRole('button', { name: 'Set it up' })
+  await expect(allow).toBeVisible()
+  await expect(allow).not.toBeChecked()
+  await expect(thread(page)).toContainText(note)
+  await expect(thread(page).getByRole('button', { name: /Build it with any n8n block/ })).toHaveCount(0)
+  await expect(setup).toHaveCount(0)
+  await ask(page, 'yes')
+  await expect(thread(page)).toContainText('Your plan is unchanged.')
+  await expect(allow).not.toBeChecked()
+  await expect(setup).toHaveCount(0)
+  await allow.check()
+  await expect(setup).toBeEnabled()
+  await ask(page, 'Actually, Mondays.')
+  await expect(thread(page)).toContainText('The updated plan is below.')
+  await expect(allow).toBeVisible()
+  await expect(allow).not.toBeChecked()
+  await expect(setup).toHaveCount(0)
+})
+
+for (const button of ['Change when it runs', 'Never mind']) {
+  test(`“${button}” leaves the earlier chat plan behind`, async ({ page }) => {
+    await open(page)
+    const rows = PLAN.rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Every Friday at 9 am Singapore time' } : row)
+    const requests: { chat: string; previous?: unknown; release_plan?: boolean }[] = []
+    await page.route('**/api/v1/planner/answer', async route => {
+      requests.push(route.request().postDataJSON() as typeof requests[number])
+      const json = requests.length === 1 ? { ...PLAN, rows, similar: null } : { ...aside, context: null }
+      await route.fulfill({ json })
+    })
+    await page.route('**/api/v1/drafts/*', route => route.fulfill({ json: {} }))
+    await page.goto('/')
+    await ask(page, TASK)
+    await thread(page).getByRole('button', { name: button }).click()
+    await ask(page, 'What was it called?')
+    await expect(thread(page)).toContainText(explanation)
+    expect(requests[1]).toMatchObject({ release_plan: true, chat: requests[0]?.chat })
+    expect(requests[1]?.previous).toBeUndefined()
+  })
+}
+
+
+test('a slow draft link keeps the first question with the draft the person opened', async ({ page }) => {
+  await open(page)
+  const id = DRAFT.drafted_id
+  let release = (): void => undefined
+  const loading = new Promise<void>(resolve => { release = resolve })
+  const sent: unknown[] = []
+  await page.route('**/api/v1/drafted-workflows/' + id, async route => {
+    await loading
+    await route.fulfill({ json: DRAFT })
+  })
+  await page.route('**/api/v1/planner/answer', async route => {
+    sent.push(route.request().postDataJSON())
+    await route.fulfill({ json: { trace_id: null, answer: 'question', text: explanation, looked_at: ['workflows'], about_software: [], parts: [], draft_focus: { drafted_id: id, revision: DRAFT.revision } } })
+  })
+  try {
+    await page.goto('/?drafted=' + id)
+    await expect(box(page)).toBeVisible()
+    await expect(box(page)).not.toBeEditable()
+    await expect(page.getByText('Opening your draft…')).toBeVisible()
+    expect(sent).toHaveLength(0)
+  } finally {
+    release()
+  }
+  await expect(box(page)).toBeEditable()
+  await ask(page, question)
+  await expect(thread(page)).toContainText(explanation)
+  expect(sent).toEqual([expect.objectContaining({ drafted_id: id, text: question })])
 })

@@ -1,10 +1,10 @@
 import { describe, expect, it } from 'vitest'
 import setup from '../../../../contracts/fixtures/planner/answer.setup_card.json'
 import slow from '../../../../contracts/fixtures/planner/answer.offline.too_slow.json'
-import type { FreeReply, PlannerReply, SetupCardReply } from '../../api/types'
+import type { FreeReply, PlannerReply, QuestionReply, SetupCardReply } from '../../api/types'
 import { startOf } from './AnswerCards'
 import { draftContent, restoreDraft } from './card'
-import { planThread, changedPlan } from './planThread'
+import { planThread, changedPlan, releasePlan } from './planThread'
 import type { Message } from './threadState'
 
 const plan = { ...(setup as SetupCardReply), similar: null }
@@ -17,6 +17,7 @@ describe('one plan through a conversation', () => {
   it('keeps the current card while waiting, after an explanation and through a timeout', () => {
     expect(planThread([...earlier, { kind: 'thinking', id: 3, pressed: null }]).live).toBe(1)
     expect(planThread([...earlier, reply(3, question), reply(4, slow as PlannerReply)]).live).toBe(1)
+    expect(planThread([...earlier, reply(3, { ...question, context: 'cancel_choice' })]).live).toBe(1)
   })
 
   it('folds each earlier version into the corrected card without retiring an unrelated task', () => {
@@ -25,6 +26,24 @@ describe('one plan through a conversation', () => {
     expect([...cards.replaced]).toEqual([1, 4])
     expect(cards.before.get(4)).toEqual(plan)
     expect(cards.before.has(6)).toBe(false)
+  })
+
+  it('keeps independent read-only help in the chat, but never a selected draft or software offer', () => {
+    expect(planThread([...earlier, reply(3, { ...question, context: null })]).live).toBe(1)
+    expect(planThread([...earlier, reply(3, { ...question, context: null, software: 'Grafana' })]).live).toBeUndefined()
+    const saved: QuestionReply = { answer: 'question', text: 'Draft', looked_at: [], about_software: [], parts: [], trace_id: null, draft_focus: { drafted_id: 'other', revision: 1 } }
+    expect(planThread([...earlier, reply(3, saved)]).live).toBeUndefined()
+  })
+
+  it('lets the server forget a card that was locally edited, dismissed or replaced by a saved card', () => {
+    const card = startOf(plan, 'Build a report')
+    const kept = { form: card.form, phase: { kind: 'open' }, draft: null, keeping: 'keeps' } as const
+    expect(releasePlan(earlier, () => kept)).toBe(false)
+    expect(releasePlan(earlier, () => ({ ...kept, edited: true }))).toBe(true)
+    expect(releasePlan(earlier, () => ({ ...kept, keeping: 'handed_over' }))).toBe(true)
+    expect(releasePlan(earlier, () => ({ ...kept, phase: { kind: 'dropped' } }))).toBe(true)
+    expect(releasePlan([...earlier, { kind: 'card', id: 3, start: card }], () => kept)).toBe(true)
+    expect(releasePlan([], () => undefined)).toBe(false)
   })
 
   it('never picks a card after a reset, a saved draft or two plans at once', () => {

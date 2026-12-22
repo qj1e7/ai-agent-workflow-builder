@@ -14,7 +14,7 @@ export function recentDraft(thread: Thread, panel: PanelItem | undefined) {
   return id ? { id, focus } : null
 }
 
-const POINTS_HERE = /\b(?:this|it|that|the (?:draft|plan|ticket|workflow|schedule)|approve|approval|what (?:time|happens|would happen)|when|who signs|what if|which project|what else|preview|recap)\b/i
+const POINTS_HERE = /\b(?:this|it|that|the (?:draft|plan|ticket|workflow|schedule)|approve|approval|what (?:time|happens|would happen)|when|who signs|what if|which project|what else|need anything|need from me|next|preview|recap)\b/i
 const ELSEWHERE = /\b(?:other|another|my workflows|workflows|watchlist|last run|needs me|team settings)\b/i
 
 export function asksAboutRecentDraft(text: string): boolean {
@@ -22,8 +22,21 @@ export function asksAboutRecentDraft(text: string): boolean {
 }
 
 /** The server checks the entire phrase, selection, revision and existing schedule again. */
-export const movesTime = (text: string): boolean =>
-  /^(?:(?:please|could you|can you|would you|let['’]s)\s+)?(?:move|set|make|change|shift)\s+(?:it|that|this|the (?:time|schedule))\s+(?:(?:to|for|at)\s+)?\d{1,2}(?::\d{2})?\s*(?:am|pm)?(?:\s+instead)?(?:,?\s+please)?[.?!]?$/i.test(text)
+const MOVE_TIME = /^(?:(?:please|could you|can you|would you|let['’]s)\s+)?(?:move|set|make|change|shift)\s+(?:it|that|this|the (?:time|schedule))\s+(?:(?:to|for|at)\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s+instead)?(?:,?\s+please)?[.?!]?$/i
+
+export const movesTime = (text: string): boolean => MOVE_TIME.test(text)
+
+/** Ask for a complete clock before sending a saved change. Leave the original in the box. */
+export function clockQuestion(text: string): string | null {
+  const match = MOVE_TIME.exec(text)
+  if (!match) return null
+  const hour = Number(match[1])
+  const minute = match[2]
+  const half = match[3]
+  if (!minute && !half && hour >= 1 && hour <= 12) return `Did you mean ${String(hour)} am or ${String(hour)} pm? Add am or pm and send it again.`
+  if ((!minute && !half) || (half ? hour < 1 || hour > 12 : hour > 23) || Number(minute) > 59) return 'What time did you mean? Try 10 am or 14:30.'
+  return null
+}
 
 /** A setting stays on the same card. Say what that revision actually contains. */
 export function timingReply(view: DraftedWorkflowView): QuestionReply {

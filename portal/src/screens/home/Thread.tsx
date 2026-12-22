@@ -58,7 +58,8 @@ function ReplyBody({ message, now, page, say, about, focus, again, update }: { u
   const memory = useContext(CardMemoryContext)
   // The card says how many parts are open as it changes, so the line above it and its footer count the same.
   const open = useSyncExternalStore(memory.open.subscribe, memory.open.get, () => undefined)
-  const sentence = sayOf(reply, asker, open === undefined ? undefined : { plan: null, matches: [], open }, again, update)
+  const replaced = useContext(CardUpdated)
+  const sentence = replaced ? null : sayOf(reply, asker, open === undefined ? undefined : { plan: null, matches: [], open }, again, update)
   useSaidOnce(readOut(reply, sentence), say)
   const words = wordsOnly(reply, asker)
   return (

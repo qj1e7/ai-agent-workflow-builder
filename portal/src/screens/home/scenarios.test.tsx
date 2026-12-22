@@ -605,6 +605,48 @@ describe('questions and a time change after a draft appears in chat', () => {
     expect(h.seen.filter(isPlanner)[0]?.body).not.toHaveProperty('drafted_id')
   })
 
+  it.each(['Start over.', 'Start a new plan.'])('releases the open draft and edit target after “%s”', async text => {
+    const open: Desk = { ...afterQuestion(text), changing: CHANGING, panel: { from: null, stack: [{ kind: 'draft', id: DRAFTED_ID }] } }
+    const h = harness({ [ALICE]: open }, () => json({ ...ANSWER, context: 'reset' }))
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.desk(ALICE).changing).toBeNull()
+    expect(h.desk(ALICE).panel).toBeNull()
+    h.act(ALICE, { type: 'typed', text: 'Who approves this?' })
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+    expect(h.seen.filter(isPlanner).map(s => s.body)).toEqual([expect.not.objectContaining({ drafted_id: DRAFTED_ID }), expect.not.objectContaining({ drafted_id: DRAFTED_ID })])
+  })
+
+  it.each(['Make it 10 instead.', 'Move it to 25 am.', 'Change the schedule to 12:92.'])('asks about an unclear clock without a request for “%s”', async text => {
+    const h = harness({ [ALICE]: afterQuestion(text) }, () => json(ANSWER))
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen).toEqual([])
+    expect(h.desk(ALICE).problem).toMatch(/did you mean/i)
+    expect(h.desk(ALICE).text).toBe(text)
+  })
+
+  it('keeps the words, revision and key after losing a time change response', async () => {
+    let tries = 0
+    const h = harness({ [ALICE]: afterQuestion(CHANGE) }, request => {
+      if (!isChange(pathOf(request))) return json(READY)
+      return ++tries === 1 ? json({}, 503) : json(REVISION_3, 202)
+    })
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.desk(ALICE).problem).toContain('couldn’t confirm')
+    expect(h.desk(ALICE).text).toBe(CHANGE)
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    const changes = h.seen.filter(isChange)
+    expect(changes).toHaveLength(2)
+    expect(changes[0]?.key).toBeTruthy()
+    expect(changes[1]?.key).toEqual(changes[0]?.key)
+    expect(changes[1]?.body).toEqual(changes[0]?.body)
+  })
+
   it('cannot change the last draft after New chat', async () => {
     const h = harness({ [ALICE]: afterQuestion(CHANGE) }, () => json(ANSWER))
     h.act(ALICE, { type: 'new_chat' })

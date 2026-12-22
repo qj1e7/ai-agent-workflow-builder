@@ -17,6 +17,7 @@ export interface CardKept {
   readonly draft: string | null
   readonly phase: Phase
   readonly keeping: Keeping
+  readonly edited?: boolean
 }
 
 /** Where an edit card is when its page is left: what they picked, and whether they saved, undid or backed out. */

@@ -1,7 +1,7 @@
 import { createContext, useCallback, useContext, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '../../api/client'
 import { useCacheScope, useErrorWords } from '../../api/context'
-import { newestRevisionOf, useChangeDrafted, useReadDrafted } from '../../api/draftedQueries'
+import { keyForChange, newestRevisionOf, useChangeDrafted, useReadDrafted } from '../../api/draftedQueries'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { usePlannerAnswer } from '../../api/plannerQueries'
 import type { EditReply, PlannerAnswerIn } from '../../api/types'
@@ -10,7 +10,8 @@ import { revisionWords } from '../drafted/drafted'
 import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Desks, type Note } from './chatState'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import { asksAboutTheDraft, startsOver } from './draftQuestion'
-import { asksAboutRecentDraft, movesTime, recentDraft, timingReply } from './recentDraft'
+import { asksAboutRecentDraft, clockQuestion, movesTime, recentDraft, timingReply } from './recentDraft'
+import { releasePlan } from './planThread'
 import { withOffered } from './offered'
 import type { CardStart } from './SetupCard'
 import { askOf, chatOf, isThinking, keyForTurn, type Thread } from './threadState'
@@ -145,8 +146,10 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       // Words from a chip or an example leave what they typed in the box, so a failed send never loses it.
       to({ type: 'sent', text: shown, chat, at: Date.now(), keepsBox: restore === null })
       // The reply and a failure both name the chat, so one that comes back after New chat never lands in the next chat.
-      const turn = keyForTurn(desk.lost ?? null, chat, shown)
-      askPlanner({ body: { ...ask, chat }, key: turn.key, scope: user }).then(
+      const turn = keyForTurn(desk.lost && 'chat' in desk.lost ? desk.lost : null, chat, shown)
+      const release = !ask.drafted_id && releasePlan(thread.messages, id => cards.current.get(`${user}:${String(id)}`)?.kept())
+      const body = ask.text && release ? { text: ask.text, chat, release_plan: true } : { ...ask, chat }
+      askPlanner({ body, key: turn.key, scope: user }).then(
         (reply) => to({ type: 'answered', reply, typed: shown, chat }),
         (error: unknown) => to({ type: 'failed', chat, restore, problem: sendProblem(error), lost: turn }),
       )
@@ -178,12 +181,17 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       const to = act(user)
       const chat = chatOf(thread)
       const { draftedId } = changing
-      if (timeOnly) to({ type: 'sent', text: typed, chat, at: Date.now() })
+      const change = { draftedId, words: typed, revision: changing.revision }
+      const last = desk.lost && 'draftedId' in desk.lost ? desk.lost : null
+      const timed = timeOnly ? keyForChange(last, { ...change, fromChat: chat }) : null
+      if (timed) to({ type: 'sent', text: typed, chat, at: Date.now() })
       else to({ type: 'change_sent', chat })
       const refused = async (error: unknown): Promise<void> => {
-        if (timeOnly) to({ type: 'failed', chat, restore: typed })
+        if (timed) to({ type: 'failed', chat, restore: typed, lost: timed })
         if (newestRevisionOf(error) === null) {
-          to({ type: 'problem', chat, problem: words(error) })
+          const uncertain = timeOnly && (!(error instanceof ApiError) || error.status >= 500)
+          const problem = uncertain ? 'I couldn’t confirm the new time. Send the same words again to check the draft.' : words(error)
+          to({ type: 'problem', chat, problem })
           return
         }
         try {
@@ -194,12 +202,12 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
           to({ type: 'problem', chat, problem: NEWEST_NOT_SHOWN })
         }
       }
-      return changeDrafted({ draftedId, words: typed, revision: changing.revision, ...(timeOnly ? { fromChat: chat } : {}) }).then((view) => {
+      return changeDrafted(timed ?? change).then((view) => {
         if (timeOnly) to({ type: 'answered', reply: timingReply(view), chat, typed })
         else to({ type: 'changed', chat, text: typed, draftedId, revision: view.card_revision })
       }, refused)
     },
-    [act, changeDrafted, readDrafted, thread, user, words],
+    [act, changeDrafted, desk.lost, readDrafted, thread, user, words],
   )
 
   const value = useMemo<Chat>(() => {
@@ -241,6 +249,11 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
         }
         const target = changing ?? (timeOnly && recent.focus ? { draftedId: recent.id, revision: recent.focus.revision } : null)
         if (target) {
+          const problem = clockQuestion(typed)
+          if (problem) {
+            here({ type: 'problem', problem })
+            return
+          }
           if (changeBusy.current) return
           changeBusy.current = true
           // Busy until the newest revision is read after a conflict too, so a second press never sends to the older one.
