@@ -1,3 +1,4 @@
+import uuid
 from collections.abc import Iterator
 from datetime import datetime
 from zoneinfo import ZoneInfo
@@ -132,6 +133,40 @@ def test_a_typed_request_is_answered_by_the_model_and_saves_nothing(
     ).json()
     assert asked["answer"] == "abilities"
     assert api.get("alice", "/api/v1/use-cases")["use_cases"] == before
+
+
+def test_the_planner_keeps_a_report_and_its_time_choice_in_one_chat_by_default(
+    api: Api, mock_model: None
+) -> None:
+    """Send only the current words and chat ID. Both services must agree on the default."""
+    chat = str(uuid.uuid4())
+
+    def say(words: str, conversation: str = chat) -> Json:
+        return api.post(
+            "alice",
+            "/api/v1/planner/answer",
+            {"text": words, "chat": conversation},
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+            expect=(200,),
+        ).json()
+
+    assert say("I need a report.")["form"] == "clarify"
+    assert say("Open bugs in MOCK.")["answer"] == "setup_card"
+    assert say("Every Monday at 9 am Singapore time.")["answer"] == "setup_card"
+    check = say("Are you creating a ticket?")
+    assert check["answer"] == "reply" and "only reads" in check["text"]
+    assert say("Make it 10.")["choices"] == ["10 am", "10 pm"]
+    recap = say("Remind me what I wanted.")
+    assert recap["answer"] == "reply" and "MOCK" in recap["text"] and "9 am" in recap["text"]
+
+    other = say("What did I ask for again?", str(uuid.uuid4()))
+    assert "in this chat" in other["text"] and "MOCK" not in other["text"]
+    corrected = say("The first one.")
+    assert corrected["answer"] == "setup_card"
+    rows = {row["kind"]: row for row in corrected["rows"]}
+    assert rows["schedule"]["text"] == "Every Monday at 10 am Singapore time"
+    assert rows["look_for"]["text"] == "Open bug tickets in MOCK"
+    assert rows["where"]["state"] == "missing"
 
 
 def test_a_drafted_agent_is_saved_then_run_approved_and_written(api: Api, mock_model: None) -> None:

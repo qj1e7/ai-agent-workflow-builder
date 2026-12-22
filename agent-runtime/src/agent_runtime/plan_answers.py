@@ -194,6 +194,8 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
         case "where":
             place = _row(plan, "where")
             if not place:
+                if summary_pending(plan):
+                    return "We haven’t chosen a destination for the summary yet."
                 if _suggested_ticket(plan):
                     return (
                         "We haven’t confirmed a Jira project here. "
@@ -223,6 +225,11 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
                 else "Which tickets should it look for?"
             )
         case "action":
+            if summary_pending(plan):
+                return (
+                    "This plan only reads and summarises Jira tickets. "
+                    "It won’t create or change a ticket."
+                )
             if _suggested_ticket(plan):
                 return (
                     "I suggested a Jira ticket to record new releases. "
@@ -322,7 +329,10 @@ def explain(plan: CurrentPlan, topics: list[Topic]) -> str:
         source = _row(plan, "look_for") or ""
         place = _row(plan, "where") or ""
         key = re.search(rf"\bin ({KEY})\b", source)
-        if key and place.startswith("Jira project ") and place != f"Jira project {key[1]}":
+        if key and (
+            summary_pending(plan)
+            or (place.startswith("Jira project ") and place != f"Jira project {key[1]}")
+        ):
             topics = ["source", *topics]
     answer = " ".join(dict.fromkeys(_piece(plan, topic) for topic in topics))
     if len(answer) > 600:

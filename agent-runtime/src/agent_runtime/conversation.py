@@ -89,8 +89,11 @@ _RESET = re.compile(
 _LOOKING_BACK = re.compile(
     r"(?:what did (?:we|i) (?:just )?(?:call|name|title) (?:it|this|that|the (?:workflow|plan))|"
     r"what (?:was|is) (?:the|our) (?:plan|workflow) (?:called|named)|"
-    r"what were we (?:doing|working on|talking about)|what (?:have|had) we (?:agreed|decided)"
-    r"(?: so far)?|what was (?:the|our) plan|where (?:were we|did we leave off))",
+    r"what were we (?:doing|working on|talking about)|"
+    r"what (?:(?:have|had) we (?:agreed|decided)|did we (?:agree|decide))(?: on)?(?: so far)?|"
+    r"(?:remind me (?:of )?)?what (?:did (?:i|we) (?:originally )?(?:ask for|ask you to do|want)|"
+    r"(?:i|we) (?:originally )?(?:asked for|asked you to do|wanted))(?: again)?|"
+    r"what was (?:the|our) plan|where (?:were we|did we leave off))",
     re.I,
 )
 _GETTING_STARTED = re.compile(
@@ -137,7 +140,19 @@ _NEW_SUMMARY = re.compile(
     r"(?: so far)?)(?: for me)?(?:,? please)?[.!? ]*$)",
     re.I,
 )
+# A check on an action is a question, even without a pronoun pointing at the card.
+# A request such as "Could you create a ticket?" still takes the directive route.
+_STEP_CHECK = re.compile(
+    r"^(?:(?:are|did|do|have) (?:you|we)|(?:is|did|does|has|will|would) "
+    r"(?:it|this|that|(?:the|this|that) (?:plan|workflow))) "
+    r"(?:(?:just|already|actually|currently|also|about to|going to) )*"
+    r"(?:creat(?:ed?|ing)|open(?:ed|ing)?|rais(?:ed?|ing)|mak(?:e|ing)|made|"
+    r"chang(?:ed?|ing)|updat(?:ed?|ing)|delet(?:ed?|ing)|post(?:ed|ing)?|send(?:ing)?|sent)"
+    r"\b[^?.!]*\b(?:tickets?|issues?|changes?|anything|it|this|that|jira)\b",
+    re.I,
+)
 _TARGET = re.compile(
+    r"^(?:(?:are|were|did|have) you|remind me (?:what|where|which))\b|"
     r"\b(?:it|that|this|these|those|we|our|ask you|"
     r"the (?:workflow|plan|draft|task|ticket|schedule))\b",
     re.I,
@@ -217,8 +232,8 @@ _TOPICS: Final[tuple[tuple[Topic, re.Pattern[str]], ...]] = (
     (
         "status",
         re.compile(
-            r"\b(?:already|live|yet|immediately|happened|running|sent|created|saved|right now)\b"
-            r"|\b(?:create|make|send|run|notify|do|post|start|open|draft)\b.*\bnow\b",
+            r"\b(?:already|live|immediately|happened|running|sent|created|saved|right now)\b"
+            r"|\b(?:create|make|send|run|notify|do|post|start|open|draft)\b.*\b(?:now|yet)\b",
             re.I,
         ),
     ),
@@ -339,6 +354,11 @@ def draft_reply(task: str, draft: DraftFact) -> QuestionAnswer | None:
 
 def _topics(question: str) -> list[Topic]:
     topics: list[Topic] = [topic for topic, pattern in _TOPICS if pattern.search(question)]
+    if _STEP_CHECK.match(question):
+        if re.match(r"^(?:did|have|has) ", question, re.I) and "status" not in topics:
+            topics.append("status")
+        if "action" not in topics:
+            topics.append("action")
     # “Where does it look for tickets?” asks for the source. The new ticket may go elsewhere.
     if (
         "source" in topics
@@ -675,6 +695,12 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
                 request,
                 "What’s one thing you do by hand that you’d like to automate? "
                 "You can describe it the way you’d explain it to a colleague.",
+            )
+        if _STEP_CHECK.match(short) and not _OTHER.search(short):
+            return _say(
+                request,
+                "I don’t have a plan to check in this chat. Asking here doesn’t start a run. "
+                "You can check Activity for past runs.",
             )
         if _LOOKING_BACK.fullmatch(short) and not (
             request.previous and request.previous.kind in ("setup_card", "part", "reply_clarify")
