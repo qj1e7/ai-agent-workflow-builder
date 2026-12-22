@@ -160,12 +160,26 @@ export function needsSummaryDestination(rows: readonly Row[]): boolean {
 
 /** The search that can take one project choice. A plain report filter may have no key yet. */
 export function summarySearch(rows: readonly Row[]): { readonly row: Row; readonly key: string | null } | null {
-  if (!needsSummaryDestination(rows)) return null
+  return needsSummaryDestination(rows) ? ticketSearch(rows) : null
+}
+
+function ticketSearch(rows: readonly Row[]) {
   const row = rows.find(item => item.kind === 'look_for')
   if (row?.state !== 'understood') return null
   const match = /\btickets(?: in ([A-Z][A-Z0-9_]{1,9}))?$/.exec(row.text)
   if (!match || /\btickets in\b/.test(row.text.slice(0, match.index))) return null
   return { row, key: match[1] ?? null }
+}
+
+/** A composed ticket summary uses one Jira agent. Offer the same two corrections as
+ * the chat only for an unambiguous pair of projects on that specific kind of card. */
+export function conflictingReportProjects(rows: readonly Row[]): readonly [string, string] | null {
+  if (rows.length !== 4 || !rows.some(row => row.kind === 'schedule')) return null
+  if (!rows.some(row => row.kind === 'do' && row.state === 'understood' && row.text === 'Create one ticket that sums them up')) return null
+  const place = rows.find(row => row.kind === 'where' && row.state === 'understood')
+  const source = ticketSearch(rows)?.key
+  const target = place && /^Jira project ([A-Z][A-Z0-9]{1,9})$/.exec(place.text)?.[1]
+  return source && target && !source.includes('_') && source !== target ? [source, target] : null
 }
 
 export function taskWithoutSchedule(rows: readonly Row[]): string {

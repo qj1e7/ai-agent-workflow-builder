@@ -555,6 +555,50 @@ test('keeping a read project survives a question, schedule and title change only
   expect(plans).toEqual([])
 })
 
+for (const pick of ['MOCK', 'OPS']) {
+  test('a ticket summary waits for one project before it previews both steps in ' + pick, async ({ page }) => {
+    await open(page)
+    const report = (source: string, target: string) => ({
+      ...PLAN, name: 'TEST - please ignore', similar: null,
+      request: `Summarise open bugs in ${source}. Every Monday at 9 am. Put the summary in one new Jira ticket in ${target}.`,
+      rows: [
+        ...reportRows(source).slice(0, 2),
+        { kind: 'do', text: 'Create one ticket that sums them up', state: 'understood', note: null },
+        { kind: 'where', text: 'Jira project ' + target, state: 'understood', note: null },
+      ],
+    })
+    const replies = [report('MOCK', 'OPS'), aside, report(pick, pick)]
+    const messages: string[] = []
+    const projects = pick === 'OPS' ? ['OPS'] : ['MOCK', 'OPS']
+    await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: projects } }))
+    await page.route('**/api/v1/planner/answer', route => {
+      messages.push((route.request().postDataJSON() as { text: string }).text)
+      return route.fulfill({ json: replies.shift() })
+    })
+    const plans: unknown[] = []
+    await page.route('**/api/v1/builder/plan', async route => {
+      plans.push(route.request().postDataJSON())
+      const card = { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }
+      await route.fulfill({ json: { decision: 'use_one', reason: '', questions: [], agents: [{ card, values: {} }] } })
+    })
+    await page.goto('/')
+    await ask(page, 'Put the summary in one new Jira ticket in OPS.')
+    const chat = thread(page)
+    await expect(chat).toContainText('Which project should I use for both steps?')
+    await expect(chat).toContainText('Pick 1 more to finish')
+    await expect(chat.getByRole('button', { name: 'Set it up' })).toHaveCount(0)
+    await expect(chat.getByRole('button', { name: /^Use .* for both$/ })).toHaveCount(projects.length)
+    if (projects.length === 1) await expect(chat).toContainText('only OPS is on the team’s list for new tickets')
+    await ask(page, question)
+    await expect(chat).toContainText(explanation)
+    expect(plans).toEqual([])
+    await chat.getByRole('button', { name: 'Use ' + pick + ' for both' }).press('Enter')
+    await expect(chat.getByRole('button', { name: 'Remove the step' })).toBeVisible()
+    expect(messages.at(-1)).toBe('Use ' + pick + ' for both.')
+    expect(plans).toEqual([{ task: `Find open bug tickets in ${pick}. Create one ticket that sums them up. Where it goes: Jira project ${pick}.` }])
+  })
+}
+
 test('a report in a known project waits for the destination before building any steps', async ({ page }) => {
   await open(page)
   const rows = reportRows('MOCK')

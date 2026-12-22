@@ -54,6 +54,7 @@ import {
   isChosenProject,
   needsSummaryDestination,
   summarySearch,
+  conflictingReportProjects,
   READ_PROJECT_QUESTION,
   JIRA_CHOICE,
   PROJECT_BOX,
@@ -471,13 +472,13 @@ function KeptAsSaid({ constraints }: Pick<Form, 'constraints'>) {
 interface SetupProps {
   start: CardStart
   anyBlock?: ReactNode
-  /** A report composed in this chat can change its source without losing the other turns. */
-  correctSource?: ((text: string) => void) | null
+  /** A report composed in this chat can correct a project without losing the other turns. */
+  correctProject?: ((text: string) => void) | null
 }
 
-export function SetupCard({ start, anyBlock = null, correctSource = null }: SetupProps) {
+export function SetupCard({ start, anyBlock = null, correctProject = null }: SetupProps) {
   const live = useContext(CardLive)
-  const card = <SettingUp start={start} anyBlock={anyBlock} correctSource={correctSource} />
+  const card = <SettingUp start={start} anyBlock={anyBlock} correctProject={correctProject} />
   return (
     <>
       {live ? <KeptAsSaid constraints={start.form.constraints} /> : null}
@@ -506,7 +507,7 @@ function repoFind(software: string | null, notAllowed: boolean, found: ReturnTyp
   return { state: 'found', matches: answer.matches.map((match) => ({ repo: match.repo, what: match.what, searched: match.found_by === 'github_search', stars: match.stars ?? null })) }
 }
 
-function SettingUp({ start, anyBlock, correctSource }: SetupProps) {
+function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   const main = useMainButton()
   const live = useContext(CardLive)
   const memory = useContext(CardMemoryContext)
@@ -560,7 +561,8 @@ function SettingUp({ start, anyBlock, correctSource }: SetupProps) {
   // A project picked on the card is not part of the request the plan answers, so picking it never asks the Planner again.
   const planRows = form.rows.filter((row) => !isChosenProject(row, form))
   // An empty task also keeps a cached failure for an unfinished summary out of this card.
-  const task = needsSummaryDestination(planRows) ? '' : taskWithoutSchedule(planRows)
+  const conflict = correctProject && !edited ? conflictingReportProjects(planRows) : null
+  const task = conflict || needsSummaryDestination(planRows) ? '' : taskWithoutSchedule(planRows)
   // The list names write destinations. A read can use another project that Jira can see.
   const summary = summarySearch(planRows)
   const source = summary?.key ?? null
@@ -610,7 +612,7 @@ function SettingUp({ start, anyBlock, correctSource }: SetupProps) {
   // removes the step, or travels to another card or a reopened draft.
   const [allowsNotice, allowNotice] = useState(false)
   const needsNotice = notice && !allowsNotice
-  const openCount = openPartsFor(form, plan, matches) + (needsNotice ? 1 : 0) + (checkSource ? 1 : 0)
+  const openCount = openPartsFor(form, plan, matches) + (needsNotice ? 1 : 0) + (checkSource || conflict ? 1 : 0)
   useEffect(() => {
     memory.open.set(openCount)
   }, [memory, openCount])
@@ -1054,8 +1056,8 @@ function SettingUp({ start, anyBlock, correctSource }: SetupProps) {
 
   const readInstead = (index: number, row: Row, key: string) => {
     if (row !== summary?.row) return
-    if (correctSource && !edited && /^[A-Z][A-Z0-9]{1,9}$/.test(key)) {
-      correctSource(source ? `Read from ${key} instead.` : `Read from ${key}.`)
+    if (correctProject && !edited && /^[A-Z][A-Z0-9]{1,9}$/.test(key)) {
+      correctProject(source ? `Read from ${key} instead.` : `Read from ${key}.`)
       return
     }
     // Local edits, saved drafts and cards outside this chat use the normal row check.
@@ -1085,8 +1087,10 @@ function SettingUp({ start, anyBlock, correctSource }: SetupProps) {
     }
     const note = noteOf(row)
     const search = row === summary?.row
+    const both = row.kind === 'where' && conflict ? conflict.filter(key => projects.includes(key)) : null
+    const choosing = (search && checkSource) || !!both
     return {
-      mark: row.state === 'cant_do' ? 'no' : row.state === 'checking' ? 'later' : search && checkSource ? 'ask' : 'ok',
+      mark: row.state === 'cant_do' ? 'no' : row.state === 'checking' ? 'later' : choosing ? 'ask' : 'ok',
       body: (
         <>
           {chipOf(row, index)}
@@ -1101,13 +1105,28 @@ function SettingUp({ start, anyBlock, correctSource }: SetupProps) {
             </button>
           ) : null}
           {editorOf(index)}
-          {search && projectList.isPending ? <span className={styles['pnote']} role="status">Checking the team’s Jira projects…</span> : null}
-          {search && projectList.isError ? (
+          {(search || both) && projectList.isPending ? <span className={styles['pnote']} role="status">Checking the team’s Jira projects…</span> : null}
+          {(search || both) && projectList.isError ? (
             <span className={styles['pnote']} role="alert">
               I couldn’t check the team’s projects. <button type="button" className={styles['link']} disabled={projectList.isFetching} onClick={() => void projectList.refetch()}>Try again</button>
             </span>
           ) : null}
           {search && availableProjects?.length === 0 ? <span className={styles['pnote']}>No Jira projects are listed. You can change the search above.</span> : null}
+          {both && correctProject && projectList.isSuccess && editing !== index ? (
+            <>
+              <span className={styles['pnote']}>
+                This agent needs one Jira project for the search and the new ticket.
+                {both.length === 1 ? ` Of these two, only ${both[0]} is on the team’s list for new tickets.` : ''}
+              </span>
+              {both.length > 0 ? asked(
+                'Which project should I use for both steps?',
+                <span className={styles['pick']} role="group" aria-labelledby={`${id}-q-both`}>
+                  {both.map(key => <button type="button" key={key} className={styles['choice']} onClick={() => correctProject(`Use ${key} for both.`)}>Use {key} for both</button>)}
+                </span>,
+                'q-both',
+              ) : <span className={styles['pnote']}>Neither project is on the team’s list. Change the search or the ticket project.</span>}
+            </>
+          ) : null}
           {search && checkSource && editing !== index ? (
             <>
               {source ? <span className={styles['pnote']}>{source} isn’t on the team’s list. You can keep it if Jira can read it.</span> : null}

@@ -24,6 +24,7 @@ import {
   cardBlockers,
   needsSummaryDestination,
   summarySearch,
+  conflictingReportProjects,
   nextQuestion,
   answerFirst,
   openParts,
@@ -762,6 +763,19 @@ describe('the Planner’s set-up card', () => {
       expect(needsSummaryDestination(rows('Sum them up', 'In the chat'))).toBe(false)
       expect(needsSummaryDestination(rows('Create one ticket that sums them up'))).toBe(false)
       expect(needsSummaryDestination(ticket().rows)).toBe(false)
+    })
+
+    it('only asks to reconcile two clear project keys on a single ticket summary', () => {
+      const rows = (source: string, target: string, step = 'Create one ticket that sums them up') =>
+        cardFrom('Bug report', [missing('schedule'), missing('look_for', source), missing('do', step), missing('where', target)], '').rows
+      const pair = rows('Open bug tickets in MOCK', 'Jira project OPS')
+      expect(conflictingReportProjects(pair)).toEqual(['MOCK', 'OPS'])
+      expect(conflictingReportProjects(rows('Open bug tickets in MOCK', 'Jira project MOCK'))).toBeNull()
+      expect(conflictingReportProjects(rows('Open bug tickets in MOCK', 'Jira project OPS', 'Sum them up'))).toBeNull()
+      expect(conflictingReportProjects(rows('Open bug tickets in MOCK-23', 'Jira project OPS'))).toBeNull()
+      expect(conflictingReportProjects(rows('Open tickets in KAN and bug tickets in MOCK', 'Jira project OPS'))).toBeNull()
+      expect(conflictingReportProjects(pair.map(row => row.kind === 'look_for' ? { ...row, state: 'changed' } : row))).toBeNull()
+      expect(conflictingReportProjects([...pair, ...pair])).toBeNull()
     })
 
     it('keeps a search input separate from any write destination and checks a changed search', () => {

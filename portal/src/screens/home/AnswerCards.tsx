@@ -63,7 +63,7 @@ export function startOf(reply: SetupCardReply | PartReply, typed: string, offere
 export function SetupCardAnswer({ reply, typed, anyBlock }: { reply: SetupCardReply | PartReply; typed: string; anyBlock?: ReactNode }) {
   const ask = useContext(AskPlanner)
   const canCorrect = reply.answer === 'setup_card' && !!reply.request && !reply.also
-  return <SetupCard start={startOf(reply, typed)} anyBlock={anyBlock} correctSource={canCorrect ? ask : null} />
+  return <SetupCard start={startOf(reply, typed)} anyBlock={anyBlock} correctProject={canCorrect ? ask : null} />
 }
 
 /**
