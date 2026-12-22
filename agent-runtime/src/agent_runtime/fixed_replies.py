@@ -74,8 +74,8 @@ TOLD: Final = (
     "when it didn’t. What would you like to do?"
 )
 DIDNT_FOLLOW: Final = "I didn’t follow that. What would you like to do?"
-APPROVER_READS: Final = {"What needs me?": NeedsMeAnswer, "What can you do?": AbilitiesAnswer}
-APPROVER_CHOICES: Final = list(APPROVER_READS)
+QUICK_READS: Final = {"What needs me?": NeedsMeAnswer, "What can you do?": AbilitiesAnswer}
+APPROVER_CHOICES: Final = list(QUICK_READS)
 """What an Approver can tap: what waits for them, and the list of what the Planner can do."""
 
 
@@ -126,9 +126,14 @@ def _without_a_plan(request: AnswerRequest) -> FreeReplyAnswer | None:
     if not request.changes_workflows:
         text = "A chat reply can’t give approval. Open Approvals to review pending requests."
     elif before and re.search(r"\b(?:jira|tickets?|issues?)\b", before.request, re.I):
-        text = (
-            "I can’t confirm a ticket or give approval here. Check Jira first to avoid a "
-            "duplicate. For a new ticket, which project should it go in and what should it say?"
+        return FreeReplyAnswer(
+            form="clarify",
+            text=(
+                "I don’t have a plan to continue. Saying yes here doesn’t start a run or give "
+                "approval. If you meant a ticket, check your Jira project first to avoid a "
+                "duplicate. What would you like to do next?"
+            ),
+            choices=["Can I create a Jira ticket?", "What needs me?"],
         )
     else:
         text = (

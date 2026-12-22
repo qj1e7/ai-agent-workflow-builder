@@ -3,7 +3,7 @@ import { DEPLOY_TO_LIVE_NOW, SEND_FOR_APPROVAL } from '../drafted/send'
 import { andList, count, type NameOf } from '../run/words'
 import { checksOnItsOwn, clockWords, everyWords, heldWords as heldScheduleWords, PAUSED_WORDS, repeatWords } from '../software/software'
 import { scheduleZoneName } from '../workflows/times'
-import { isOff, isRunning, lastRunLine, lifeWords, nextRunWords, RUN_NOW_ONLY, turnedOffWhy, type Row } from '../workflows/workflow'
+import { isOff, isRunning, lastRunLine, lifeWords, nextRunWords, NOT_RUNNING, RUN_NOW_ONLY, turnedOffWhy, type Row } from '../workflows/workflow'
 import { bareHour, cardFrom, lowerFirst, openPartsFor, readWhen, scheduleOf, setUpWords, type PlanView, type RepoChoice } from './card'
 import { cantOnCard, crossWords, quote, watchlistRuns } from './parts'
 
@@ -433,7 +433,13 @@ export function oneWorkflowSay(useCase: UseCaseView, now: Date, nameOf: NameOf, 
   const ran = useCase.last_run ? `${last.charAt(0).toUpperCase()}${last.slice(1).replace(/[.!?]+$/, '')}.` : 'It hasn’t run yet.'
   const said = nextRunWords(useCase, now)
   const next = isOff(useCase.state) ? '' : said === RUN_NOW_ONLY ? ` ${said}` : ` Next run: ${said}.`
-  if (useCase.state === 'on' && !useCase.last_run) return `There’s no run in progress. This workflow is live and hasn’t run yet.${next}`
+  if (useCase.state === 'on' && said === NOT_RUNNING) {
+    return `${ran} Open the workflow below to check what’s blocking the next run.${next}`
+  }
+  if (useCase.state === 'on' && !useCase.last_run) {
+    const detail = said === RUN_NOW_ONLY ? '' : ' Open the workflow below to check its schedule.'
+    return `Your workflow isn’t running right now. It’s live and hasn’t had its first run.${next}${detail}`
+  }
   return `This workflow is ${life}.${why} ${ran}${next}`
 }
 

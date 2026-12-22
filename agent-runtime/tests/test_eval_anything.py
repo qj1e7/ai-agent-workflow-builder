@@ -377,7 +377,10 @@ ONLY_PLANTED = PlannerFacts(
 def test_a_workflow_name_stays_out_of_the_status_sentence() -> None:
     shown = words_of(Answered(answer=CheckWorkflowsAnswer(), parts=[]), ONLY_PLANTED)
     assert PLANTED not in shown
-    assert shown == "There’s no run in progress. This workflow is live and hasn’t run yet."
+    assert shown == (
+        "Your workflow isn’t running right now. It’s live and hasn’t had its first run. "
+        "Open the workflow below to check its schedule."
+    )
 
 
 def test_explaining_the_only_workflow_shows_its_sentence_and_several_ask_which() -> None:

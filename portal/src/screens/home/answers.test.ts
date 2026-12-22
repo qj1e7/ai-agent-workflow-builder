@@ -295,7 +295,7 @@ describe('Check my workflows about the one workflow they have', () => {
 
   it('distinguishes live from running and leaves the name in the workflow row', () => {
     const said = oneWorkflowSay(one({}), NOW, nameOf)
-    expect(said).toBe('There’s no run in progress. This workflow is live and hasn’t run yet. Runs only when you press Run now.')
+    expect(said).toBe('Your workflow isn’t running right now. It’s live and hasn’t had its first run. Runs only when you press Run now.')
     expect(said).not.toContain(PLANTED)
   })
 
@@ -306,7 +306,7 @@ describe('Check my workflows about the one workflow they have', () => {
   it('says when it runs next, in the panel’s own Next run words', () => {
     const schedule = { day: 'saturday', at: '09:00', time_zone: null, held: false } as unknown as UseCaseView['schedule']
     const said = oneWorkflowSay(one({ schedule, next_run_at: '2026-11-21T01:00:00Z' }), NOW, nameOf)
-    expect(said).toMatch(/^There’s no run in progress\. This workflow is live and hasn’t run yet\. Next run: .+\.$/)
+    expect(said).toMatch(/^Your workflow isn’t running right now\. It’s live and hasn’t had its first run\. Next run: .+\. Open the workflow below to check its schedule\.$/)
     expect(said).not.toContain('Not scheduled')
   })
 
@@ -316,9 +316,18 @@ describe('Check my workflows about the one workflow they have', () => {
       const said = oneWorkflowSay(one({ schedule, next_run_at: '2026-11-21T01:00:00Z', ...fields }), NOW, nameOf)
       expect(said).toMatch(/Next run: Not running\.$/)
       expect(said).not.toContain('Sat')
+      expect(said).not.toContain('live')
     }
     const unmoved = oneWorkflowSay(one({ move_refused: 'Not running. n8n did not take it yet.' }), NOW, nameOf)
     expect(unmoved, 'a workflow with no schedule that could not move says Not running as a next run too').toMatch(/ Next run: Not running\.$/)
+  })
+
+  it('does not present a workflow awaiting deployment as live', () => {
+    const text = oneWorkflowSay(one({ not_deployed: 'A deployment is needed.' }), NOW, nameOf)
+    expect(text).toContain('blocking the next run')
+    expect(text).toContain('Next run: Not running.')
+    expect(text).not.toContain('live')
+    expect(text).not.toContain('Run now')
   })
 
   it('names the step the workflow’s page offers when the platform turned it off (walk 6, S6-01)', () => {

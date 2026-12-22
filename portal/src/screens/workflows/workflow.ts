@@ -236,6 +236,7 @@ export function nextRunOf(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | '
 
 /** How a workflow with no schedule runs, in the words the team lead approved. */
 export const RUN_NOW_ONLY = 'Runs only when you press Run now.'
+export const NOT_RUNNING = 'Not running'
 
 type ByHandFacts = Pick<UseCaseView, 'schedule'> & Partial<Pick<UseCaseView, 'state' | 'start_refused'>>
 
@@ -244,7 +245,7 @@ export const runsOnlyByHand = ({ state, schedule, start_refused: refused }: ByHa
 
 export function nextRunWords(useCase: Pick<UseCaseView, 'state' | 'next_run_at' | 'schedule'> & Partial<Pick<UseCaseView, 'move_refused' | 'start_refused' | 'not_deployed'>>, now: Date): string {
   if (useCase.state === 'paused') return 'Paused'
-  if (useCase.state === 'changed_outside' || useCase.schedule?.held || useCase.move_refused || useCase.not_deployed) return 'Not running'
+  if (useCase.state === 'changed_outside' || useCase.schedule?.held || useCase.move_refused || useCase.not_deployed) return NOT_RUNNING
   if (runsOnlyByHand(useCase)) return RUN_NOW_ONLY
   return useCase.next_run_at ? nextRunAt(useCase.next_run_at, now, useCase.schedule?.time_zone) : 'Not scheduled'
 }

@@ -40,8 +40,8 @@ from agent_runtime.contract import (
 )
 from agent_runtime.drafting import ask_model
 from agent_runtime.fixed_replies import (
-    APPROVER_READS,
     GO_AHEAD,
+    QUICK_READS,
     clarified_before,
     report_question_before,
     starter_reply,
@@ -730,8 +730,10 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
     if start := starter_reply(request):
         parts = all_asked if start.form == "clarify" else all_answered
         return Answered(answer=start, parts=parts(request.task))
-    if not request.changes_workflows and clarified_before(request):
-        read = APPROVER_READS.get(words)
+    if clarified_before(request) and not (
+        request.facts and (request.facts.open_draft or request.facts.current_plan)
+    ):
+        read = QUICK_READS.get(words)
         if read is not None:
             return Answered(answer=read(), parts=all_answered(request.task))
     if plan is None and request.changes_workflows and (ticket := recurring_ticket(words)):

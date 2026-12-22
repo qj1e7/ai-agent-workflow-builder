@@ -882,7 +882,10 @@ def _one_workflow(row: WorkflowFact) -> str:
     """The Portal's sentence about one workflow (oneWorkflowSay in answers.ts). The facts carry no
     next run, so it is left out here."""
     if row.state == "on" and row.last_run is None:
-        return "There’s no run in progress. This workflow is live and hasn’t run yet."
+        return (
+            "Your workflow isn’t running right now. It’s live and hasn’t had its first run. "
+            "Open the workflow below to check its schedule."
+        )
     life = {"draft": "a draft", "on": "live", "changed_outside": "turned off"}.get(
         row.state, row.state
     )

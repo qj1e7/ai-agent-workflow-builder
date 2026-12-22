@@ -1390,9 +1390,28 @@ def test_consent_in_chat_cannot_confirm_a_ticket_from_an_earlier_reply(
     assert isinstance(result.answer, FreeReplyAnswer)
     assert "Jira" in result.answer.text and "approval" in result.answer.text
     assert "project" in result.answer.text and "ticket" in result.answer.text
+    assert "plan to continue" in result.answer.text and "avoid a duplicate" in result.answer.text
+    assert result.answer.form == "clarify" and result.answer.text.endswith("?")
+    assert result.answer.choices == ["Can I create a Jira ticket?", "What needs me?"]
     assert not any(term in result.answer.text for term in ("Done", "created and approved", "Admin"))
     assert result.answer.offer is None
     assert not result.asks_for_a_task and not result.changed and result.request is None
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize("on", [True, False])
+def test_following_a_confirmation_without_a_plan_offers_two_reads(mode: PlannerMode, on: bool):
+    before = PreviousTurn(request="Can I open a Jira ticket?", answer="Yes.", kind="reply")
+    first, _ = ask(mode, "Go ahead.", [], previous=before, task_state=on)
+    assert isinstance(first.answer, FreeReplyAnswer) and first.answer.form == "clarify"
+    previous = PreviousTurn(request="Go ahead.", answer=first.answer.text, kind="reply_clarify")
+    examples, needs = first.answer.choices
+    help_, _ = ask(mode, examples, [], previous=previous, task_state=on)
+    assert isinstance(help_.answer, FreeReplyAnswer) and "project" in help_.answer.text
+    attention, _ = ask(mode, needs, [], previous=previous, task_state=on)
+    assert isinstance(attention.answer, NeedsMeAnswer)
+    for result in (help_, attention):
+        assert not result.request and not result.changed and not result.asks_for_a_task
 
 
 @pytest.mark.parametrize("mode", modes())
