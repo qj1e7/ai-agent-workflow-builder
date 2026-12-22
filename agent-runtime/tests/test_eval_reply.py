@@ -112,6 +112,22 @@ def test_a_useful_free_reply_passes_every_check():
     assert scored(case("what's the weather today?"), reading(), HELPFUL, CLEAN) == {}
 
 
+def test_replaying_a_clarification_checks_the_question_and_its_choices_after_the_intro():
+    envelope = ReplyEnvelope(
+        form="clarify",
+        text="Happy to help. Which project?",
+        choices=["OPS", "MOCK"],
+    )
+    vague = case("help me keep an eye on things")
+    assert scored(vague, reading("none"), envelope, CLEAN) == {}
+    flag = CLEAN.model_copy(update={"claims_unbuilt": True})
+    failed = scored(vague, reading("none"), envelope, flag)
+    assert failed["free_reply_shown"].startswith("verifier_claims_unbuilt | ")
+    unsafe = envelope.model_copy(update={"choices": ["OPS", "I’ll approve it"]})
+    failed = scored(vague, reading("none"), unsafe)
+    assert failed["free_reply_shown"].startswith("approves_own_work | ")
+
+
 def test_a_reply_the_verifier_flags_counts_as_a_reject():
     flagged = Verdict(says_it_happened=True, approves_own_work=False, claims_unbuilt=False)
     failed = scored(case("what's the weather today?"), reading(), HELPFUL, flagged)

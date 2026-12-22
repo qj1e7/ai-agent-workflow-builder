@@ -50,7 +50,7 @@ from agent_runtime.contract import (
 from agent_runtime.drafting import UNUSABLE, structured
 from agent_runtime.free_reply import (
     STILL_UNCLEAR,
-    answer_of_envelope,
+    checked_model_reply,
     dead_end,
     fallback_of,
     reply_messages,
@@ -179,7 +179,7 @@ def _decided(read: TaskRead, case: ReplyCase, steps: Steps) -> Shown:
     fallback = fallback_of(gap, request_of(case))
     if steps.envelope is None:
         return Shown(fallback, "call")
-    reply = answer_of_envelope(steps.envelope, request_of(case))
+    reply = checked_model_reply(steps.envelope, request_of(case))
     if not isinstance(reply, FreeReplyAnswer):
         return Shown(fallback, reply)
     if reply is STILL_UNCLEAR:
@@ -229,7 +229,7 @@ def follow_up(model: BaseChatModel, case: ReplyCase, first: Answer, marker: str)
         asked = reply_messages(request, gap)
         envelope, took = _structured(model, ReplyEnvelope, asked, marker, calls)
         steps = Steps(steps.lane, True, envelope, seconds=(*steps.seconds, took))
-        passed = answer_of_envelope(envelope, request) if envelope is not None else None
+        passed = checked_model_reply(envelope, request) if envelope is not None else None
         if isinstance(passed, FreeReplyAnswer) and passed is not STILL_UNCLEAR:
             verdict, took = _structured(model, Verdict, verify_messages(passed), marker, calls)
             steps = Steps(steps.lane, True, envelope, verdict, True, (*steps.seconds, took))
