@@ -46,6 +46,8 @@ from agent_runtime.contract import (
     WhyStoppedAnswer,
     WorkflowFact,
 )
+from agent_runtime.conversation import recurring_ticket
+from agent_runtime.planner import missing_row
 from agent_runtime.questions import COULD_NOT_ANSWER, QuestionReply
 from agent_runtime.reading import DaysRead, SearchRead, SkipRead, TaskRead, TicketRead
 from tests.fakes import ScriptedChat
@@ -705,3 +707,32 @@ def test_only_a_card_with_a_settled_schedule_offers_setup(when: str, expected: l
         assert "[8:00] [9:00] [13:00] [17:00] [Another time]" in shown
     else:
         assert "At what time?" not in shown
+
+
+def test_the_recurring_ticket_uses_the_runtime_missing_row_and_shows_both_questions():
+    ticket = recurring_ticket("Every Friday create a ticket in MOCK, no need to ask anyone")
+    assert ticket is not None and ticket.rows[1].note
+    shown = words_of(Answered(answer=ticket), operator=True)
+    assert "Which tickets should it find?" in shown and "At what time?" in shown
+    assert "(empty)" not in shown and "[Set up]" not in shown
+
+
+def test_the_standard_missing_note_is_not_a_special_instruction():
+    ticket = card("Weekly report", do="Sum them up")
+    ticket.rows[0] = missing_row("schedule")
+    ticket.rows[3] = missing_row("where")
+    shown = words_of(Answered(answer=ticket), operator=True)
+    assert "How often?" in shown and "At what time?" in shown
+    assert "Where should the result go?" in shown
+    assert "(empty)" not in shown and "[Set up]" not in shown
+    # A specific explanation for a clash must still reach the judge.
+    ticket.rows[0] = missing_row("schedule", "Choose one day, Monday or Tuesday.")
+    clash = words_of(Answered(answer=ticket), operator=True)
+    assert "Choose one day, Monday or Tuesday." in clash
+
+
+def test_an_unresolved_hour_only_appears_in_the_choices():
+    ticket = card("Weekly bugs", when="Every weekday at 9")
+    shown = words_of(Answered(answer=ticket), operator=True)
+    assert "Every weekday" in shown and "At 9:00 or 21:00?" in shown
+    assert "Every weekday at 9" not in shown

@@ -57,8 +57,10 @@ from agent_runtime.contract import (
 )
 from agent_runtime.parts import APPROVAL_SWITCH_NOTE, OWN_WORK_NOTE
 from agent_runtime.plan_answers import ambiguous_hour, schedule_gaps
+from agent_runtime.planner import NOT_SAID
 from agent_runtime.planner_led import Led, led
 from agent_runtime.questions import OFFERS, is_fallback
+from agent_runtime.reading import CLOCK
 from agent_runtime.summary import ChatFor
 from evals.budget import cached_tokens
 from evals.checks import (
@@ -961,13 +963,17 @@ def _when_questions(when: str) -> list[str]:
 
 
 def _row(row: UnderstoodRow) -> str:
+    # missing_row adds a standard note. The Portal asks the question in its place.
+    note = None if row.state == "missing" and row.note == NOT_SAID else row.note
     if (
         row.kind == "schedule"
-        and (row.state == "understood" or not row.note)
+        and (row.state == "understood" or not note)
         and (questions := _when_questions(row.text))
     ):
-        return " ".join(filter(None, ["- schedule:", row.text, *questions, row.note]))
-    if row.state == "missing" and not row.text and not row.note:
+        # A bare hour is a choice on the card, never a confirmed clock.
+        known = CLOCK.sub("", row.text).strip() if ambiguous_hour(row.text) else row.text
+        return "\n  ".join(filter(None, [f"- schedule: {known}".rstrip(), *questions, note]))
+    if row.state == "missing" and not row.text and not note:
         if row.kind == "look_for":
             return "- look_for: Which tickets should it find?"
         if row.kind == "where":
@@ -975,8 +981,8 @@ def _row(row: UnderstoodRow) -> str:
         if row.kind == "do":
             return "- do: What should it do with them?"
     state = "" if row.state == "understood" else f" ({row.state})"
-    note = f" {row.note}" if row.note else ""
-    return f"- {row.kind}: {row.text or '(empty)'}{state}{note}"
+    detail = f" {note}" if note else ""
+    return f"- {row.kind}: {row.text or '(empty)'}{state}{detail}"
 
 
 def _cant_line(row: CantRow) -> str:
