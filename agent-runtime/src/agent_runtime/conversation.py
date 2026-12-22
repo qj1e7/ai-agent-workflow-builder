@@ -10,7 +10,7 @@ from typing import Final, Literal
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from agent_runtime.abilities import capabilities_here
+from agent_runtime.abilities import SIGN_OFF_TARGET, approval_words, capabilities_here
 from agent_runtime.composed import (
     DAY,
     SAME_PROJECT,
@@ -157,7 +157,11 @@ _MIXED = re.compile(
 _TOPICS: Final[tuple[tuple[Topic, re.Pattern[str]], ...]] = (
     (
         "approval",
-        re.compile(r"\b(?:approv\w*|signs?[- ]off|sign off|authori[sz]\w*|permission)\b", re.I),
+        re.compile(
+            rf"\b(?:approv\w*|signs?[- ]off|signs?\s+{SIGN_OFF_TARGET}\s+off|"
+            r"authori[sz]\w*|permission)\b",
+            re.I,
+        ),
     ),
     (
         "delivery",
@@ -571,6 +575,62 @@ def _report_subject(request: AnswerRequest, words: str) -> Answered | None:
     return Answered(answer=card, parts=all_answered(task), request=task, changed=["look_for"])
 
 
+def conversation_explanation(
+    request: AnswerRequest, words: str, *, unnamed: bool
+) -> Answered | None:
+    """Resolve a short follow-up before an unqualified explanation can select a saved
+    workflow. A named workflow or an open saved revision has its own route."""
+    if not task_state_on() or (request.facts and request.facts.open_draft):
+        return None
+    plan = request.facts.current_plan if request.facts else None
+    short = _PREFIX.sub("", words.rstrip(".! ?"))
+    if (
+        request.previous
+        and request.previous.kind == "refused"
+        and re.fullmatch(
+            r"why(?: not)?|how come|can you explain(?: that)?|tell me more", short, re.I
+        )
+        and (refusal := approval_words(request.previous.request))
+    ):
+        # The refusal kept this plan, but the question is about the rule, not the schedule.
+        context: Literal["plan"] | None = "plan" if plan else None
+        if refusal.kind == "own_work":
+            return _say(
+                request,
+                "A separate review helps catch mistakes before a change takes effect. "
+                "If approval is required, someone else with the Approver role must give it.",
+                context=context,
+            )
+        if refusal.kind == "approval_switch":
+            return _say(
+                request,
+                "That setting affects the whole team. Only an Admin can change it in Settings "
+                "under Approval. Asking here leaves it unchanged.",
+                context=context,
+            )
+    if plan is None:
+        return None
+    if re.fullmatch(
+        r"why|what do you mean|how come|can you explain(?: that)?|tell me more|say that again",
+        short,
+        re.I,
+    ):
+        earlier = _earlier_topics(request)
+        if "approval" in earlier and short.casefold() != "say that again":
+            return _say(request, explain_approval(plan), context="plan")
+        if "delivery" in earlier and plan.ask_before_writes and not plan.conflict:
+            return _say(
+                request,
+                "The Approver gets a notice in Teams. They review the request in the app. "
+                "Talking about it here doesn’t send anything.",
+                context="plan",
+            )
+        return _say(request, explain(plan, earlier or ["preview"]), context="plan")
+    if unnamed and not re.search(r"\b(?:my|our) workflows?\b", words, re.I):
+        return _say(request, explain(plan, ["preview"]), context="plan")
+    return None
+
+
 def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | Composed | None:
     """Both modes answer questions without acting. Corrections always go through code checks."""
     words = visible_words(request.task)
@@ -662,22 +722,6 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
             context="plan",
             clarify=True,
         )
-    if re.fullmatch(
-        r"why|what do you mean|how come|can you explain(?: that)?|tell me more|say that again",
-        short,
-        re.I,
-    ):
-        earlier = _earlier_topics(request)
-        if "approval" in earlier and short.casefold() != "say that again":
-            return _say(request, explain_approval(plan), context="plan")
-        if "delivery" in earlier and plan.ask_before_writes and not plan.conflict:
-            return _say(
-                request,
-                "The Approver gets a notice in Teams. They review the request in the app. "
-                "Talking about it here doesn’t send anything.",
-                context="plan",
-            )
-        return _say(request, explain(plan, earlier or ["preview"]), context="plan")
     if (choice := _timing_choice(request, plan, simple)) is not None:
         return choice
     if hypothetical := _what_if(request, plan, simple):

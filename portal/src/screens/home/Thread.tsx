@@ -11,7 +11,7 @@ import { Leftovers } from './PartsList'
 import { AskPlanner, CardLive, CardUpdated, NewestAnswer } from './primary'
 import { changedPlan, planThread } from './planThread'
 import { SetupCard } from './SetupCard'
-import { readOut, sayOf, whoOf, wordsOnly } from './answers'
+import { ownWorkQuestion, readOut, sayOf, whoOf, wordsOnly } from './answers'
 import { useAsker } from './asker'
 import { DraftedCard } from '../drafted/DraftedCard'
 import { RunCardMessage } from './RunCard'
@@ -59,9 +59,10 @@ function ReplyBody({ message, now, page, say, about, focus, again, update }: { u
   // The card says how many parts are open as it changes, so the line above it and its footer count the same.
   const open = useSyncExternalStore(memory.open.subscribe, memory.open.get, () => undefined)
   const replaced = useContext(CardUpdated)
-  const sentence = replaced ? null : sayOf(reply, asker, open === undefined ? undefined : { plan: null, matches: [], open }, again, update)
+  const direct = ownWorkQuestion(reply, message.typed)
+  const sentence = replaced ? null : direct ?? sayOf(reply, asker, open === undefined ? undefined : { plan: null, matches: [], open }, again, update)
   useSaidOnce(readOut(reply, sentence), say)
-  const words = wordsOnly(reply, asker)
+  const words = direct !== null || wordsOnly(reply, asker)
   return (
     <div className={words ? styles['words'] : styles['cards']}>
       {words ? (
@@ -81,7 +82,7 @@ function ReplyBody({ message, now, page, say, about, focus, again, update }: { u
       {reply.answer === 'decided' ? <DecidedAnswer only={reply.only} now={now} say={say} /> : null}
       {reply.answer === 'decide' ? <DecideAnswer say={say} /> : null}
       {reply.answer === 'reply' ? <AboutRows about={reply.about} now={now} /> : null}
-      <Answer reply={reply} typed={message.typed} page={page} focus={focus} pressed={message.pressed} again={again} />
+      {direct === null ? <Answer reply={reply} typed={message.typed} page={page} focus={focus} pressed={message.pressed} again={again} /> : null}
       {reply.answer === 'refused' && asker === 'approver' ? <RequestsToOpen /> : null}
     </div>
   )

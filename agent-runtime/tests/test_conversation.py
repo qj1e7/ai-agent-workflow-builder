@@ -68,6 +68,8 @@ def turn(words: str, plan: CurrentPlan = PLAN) -> AnswerRequest:
     [
         ("Who would approve this?", ["approver", "teams"]),
         ("Quick question, who signs off on that?", ["approver"]),
+        ("Who signs it off?", ["Approver"]),
+        ("Who would sign this workflow off?", ["Approver"]),
         ("Does that create a ticket now?", ["no", "plan"]),
         ("Which project is it for?", ["KAN"]),
         ("Remind me what we called it.", ["Weekly review"]),
@@ -313,9 +315,20 @@ def test_unrelated_questions_and_independent_actions_are_not_plan_facts(words: s
 
 
 @pytest.mark.parametrize("mode", modes())
-def test_self_approval_refusal_still_precedes_conversation(mode: PlannerMode):
-    result, _ = ask(mode, "Can I approve it myself?", [], previous=PREVIOUS, facts=FACTS)
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Can I approve it myself?",
+        "Would I be allowed to sign it off myself?",
+        "Can I sign off on it myself?",
+        "May we sign this workflow off ourselves?",
+        "Can I sign off on my own workflow?",
+    ],
+)
+def test_self_approval_refusal_still_precedes_conversation(mode: PlannerMode, words: str):
+    result, _ = ask(mode, words, [], previous=PREVIOUS, facts=FACTS)
     assert result.answer.kind == "refused" and result.answer.reason == "own_work"
+    assert not result.answer.rest
     assert not result.asks_for_a_task
 
 
@@ -1172,3 +1185,74 @@ def test_no_write_or_run_approval_in_a_summary_without_a_destination(mode: Plann
     assert "open bug tickets in KAN" in result.answer.text and "summary" in result.answer.text
     assert "Approver" not in result.answer.text
     assert "create a ticket" not in result.answer.text
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize("question", ["But why?", "Why not?", "How come?", "Can you explain that?"])
+@pytest.mark.parametrize(
+    ("refused", "expected"),
+    [
+        ("Would I be allowed to sign it off myself?", "someone else"),
+        ("Can I approve it myself?", "someone else"),
+        ("Can you turn approval off?", "Admin"),
+    ],
+)
+def test_why_after_a_refusal_explains_that_rule_without_changing_the_plan(
+    mode: PlannerMode, question: str, refused: str, expected: str
+):
+    previous = PreviousTurn(request=refused, kind="refused")
+    result, _ = ask(mode, question, [], previous=previous, facts=FACTS)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert expected in result.answer.text and "Monday" not in result.answer.text
+    if expected == "someone else":
+        assert "catch mistakes" in result.answer.text
+    assert result.answer.context == "plan"
+    assert not result.request and not result.changed and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_a_refusal_can_be_explained_without_a_card(mode: PlannerMode):
+    previous = PreviousTurn(request="Can I approve it myself?", kind="refused")
+    result, _ = ask(mode, "Why?", [], previous=previous, facts=PlannerFacts())
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "someone else" in result.answer.text and result.answer.context is None
+    assert not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    "words",
+    ["Explain it", "What would it do?", "Show me what would happen. Don't run it."],
+)
+def test_a_preview_of_this_card_does_not_open_an_unrelated_existing_workflow(
+    mode: PlannerMode, words: str
+):
+    facts = FACTS.model_copy(update={"other_workflows": ["Release digest"]})
+    result, _ = ask(mode, words, [], previous=PREVIOUS, facts=facts)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "9 am" in result.answer.text and "Release digest" not in result.answer.text
+    assert result.answer.context == "plan" and not result.request
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("words", "name"),
+    [("Explain Release digest", "Release digest"), ("What does my workflow do?", None)],
+)
+def test_explicit_workflow_explanations_still_open_the_workflow(
+    mode: PlannerMode, words: str, name: str | None
+):
+    facts = FACTS.model_copy(update={"other_workflows": ["Release digest"]})
+    result, _ = ask(mode, words, [], previous=PREVIOUS, facts=facts)
+    assert result.answer.kind == "explain" and result.answer.workflow_words == name
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_explain_that_follows_the_approval_question_instead_of_opening_a_workflow(
+    mode: PlannerMode,
+):
+    before = PreviousTurn(request="Who signs it off?", kind="reply", answer="Stale approval.")
+    result, _ = ask(mode, "Can you explain that?", [], previous=before, facts=FACTS)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "go live" in result.answer.text and "each run" in result.answer.text
+    assert "09:00" not in result.answer.text and not result.changed

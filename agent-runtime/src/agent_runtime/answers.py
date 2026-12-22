@@ -82,7 +82,12 @@ from agent_runtime.contract import (
     WhichSoftwareAnswer,
     WhyStoppedAnswer,
 )
-from agent_runtime.conversation import conversation_turn, draft_reply, without_plan
+from agent_runtime.conversation import (
+    conversation_explanation,
+    conversation_turn,
+    draft_reply,
+    without_plan,
+)
 from agent_runtime.drafting import ask_model
 from agent_runtime.edits import (
     NEW_WORKFLOW,
@@ -2126,6 +2131,10 @@ def explained_first(request: AnswerRequest) -> Answered | None:
     (`explain_before_the_model`). Every part is ticked, as the explanation covers it."""
     text = visible_words(request.task)
     explained = explain_before_the_model(text, request.facts)
+    if (explained is None or explained.workflow_words is None) and (
+        follow_up := conversation_explanation(request, text, unnamed=explained is not None)
+    ):
+        return follow_up
     if explained is None:
         return None
     return Answered(answer=explained, parts=parts_of(None, request.task, explained, request.facts))

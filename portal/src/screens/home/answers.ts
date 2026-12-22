@@ -376,6 +376,18 @@ export function readOut(reply: PlannerReply, sentence: string | null): string | 
 /** The button that sends a free reply’s offer. It says the request itself, so what they tap is exactly what is sent. */
 export const offerLabel = (request: string): string => `Try ${quote(request.trim())}`
 
+/** The server has already refused self-approval. A standalone permission question needs
+ * the rule in plain words. Never hide another clause or a recovery action for a mixed task. */
+export function ownWorkQuestion(reply: PlannerReply, typed: string): string | null {
+  if (reply.answer !== 'refused' || reply.reason !== 'own_work' || reply.rest || !reply.said) return null
+  if (reply.parts.length !== 1 || reply.parts[0]?.reason !== 'own_work' || reply.parts[0].mark !== 'cant') return null
+  const question = typed.trim().replace(/[?!.]+$/, '').trimEnd()
+  if (!question.endsWith(reply.said)) return null
+  const lead = question.slice(0, -reply.said.length).trim()
+  if (!/^(?:(?:can|may|could|should) (?:I|we)|(?:would|will) (?:I|we) be (?:allowed|able) to|(?:am I|are we) allowed to)$/i.test(lead)) return null
+  return 'No. You can’t approve your own work. If approval is needed, another Approver must review it.'
+}
+
 /** What a refusal can do next. The words after the unsafe part go back to the Planner, never straight to a set-up (they can ask for more). */
 export interface RefusalNext {
   readonly rest: string | null
