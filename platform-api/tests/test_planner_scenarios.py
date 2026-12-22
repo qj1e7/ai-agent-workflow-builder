@@ -16,6 +16,7 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import Builder, PlannerFront, TeamRequests, Watchlist
+from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.planner_facts import PlannerFactsReader
 from platform_api.builder.task_states import TaskStates
@@ -59,7 +60,7 @@ from tests.test_builder_http import (
 )
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import Drafter, Facts, N8n
+from tests.test_drafted_workflows import Drafter, Facts, N8n, deploys_for
 from tests.test_drafted_workflows import Lab as DraftsLab
 from tests.test_drafted_workflows import lab as drafts
 from tests.test_planner_traces import KEY, Flags
@@ -148,6 +149,8 @@ async def chat(db: Database, request: pytest.FixtureRequest) -> AsyncIterator[Ch
         TEAM_TIME_ZONE.key,
         task_states=memory,
     )
+    if memory is not None:
+        deploys_for(db, approvals, drafted, people)
     answers, flags = FakeAnswers(), Flags()
     states = FakeStates(a_check("jira"), a_check("github"), a_check("teams"), a_check("model"))
     app.state.people = people
@@ -856,6 +859,9 @@ async def test_c05_schedule_follow_up_is_bound_to_the_draft_read_in_this_chat(ch
     assert (
         await chat.client.post(endpoint, json=body, headers={**marked, "X-Dev-User": "alice"})
     ).status_code == 409
+    # Same effective user, different signed-in person.
+    impersonated = {**marked, "X-Dev-User": "alice", "X-Act-As": "carol"}
+    assert (await chat.client.post(endpoint, json=body, headers=impersonated)).status_code == 409
     assert (await drafted_now(chat, draft_id))["revision"] == before["revision"]
 
     for _ in range(2):
@@ -886,3 +892,68 @@ async def test_c05_schedule_follow_up_is_bound_to_the_draft_read_in_this_chat(ch
     )
     assert reset.status_code == 409
     assert (await drafted_now(chat, draft_id))["revision"] == after["revision"]
+
+
+@pytest.mark.parametrize("chat", [True], indirect=True)
+@pytest.mark.parametrize("blocked", ["approval", "expired", "another_draft"])
+async def test_c05_short_time_change_requires_a_current_selection_and_editable_draft(
+    chat: Chat, blocked: str
+):
+    chat.answers.result = mail_task()
+    draft_id = (await chat.say("carol", MAIL_WORDS))["drafted_id"]
+    before = await drafted_now(chat, draft_id)
+    base = f"/api/v1/drafted-workflows/{draft_id}"
+    headers = {"X-Dev-User": "carol"}
+    if blocked == "approval":
+        assert before["question"] == APPROVERS
+        answer = await chat.client.post(
+            f"{base}/answers",
+            headers=headers,
+            json={"revision": before["revision"], "setting": APPROVERS, "choice": ANY_APPROVER},
+        )
+        assert answer.status_code == 200, answer.text
+        await chat.drafted.settle()
+        sent = await chat.client.post(
+            f"{base}/deploy", headers=headers, json={"revision": answer.json()["revision"]}
+        )
+        assert sent.status_code == 200, sent.text
+        assert sent.json()["state"] == "waiting"
+        before = await drafted_now(chat, draft_id)
+
+    chat_id = str(uuid.uuid4())
+    chat.answers.result = Answered(answer=QuestionAnswer(text=APPROVES, looked_at=["workflows"]))
+    question = {"text": WHO, "chat": chat_id, "drafted_id": draft_id}
+    first = await chat.client.post(ANSWER, json=question, headers=headers)
+    assert first.status_code == 200
+    assert first.json()["draft_focus"]["revision"] == before["revision"]
+    if blocked == "expired":
+        async with chat.db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.planner_task_states"
+                " SET last_message_at = last_message_at - interval '2 hours' WHERE chat = %s",
+                (chat_id,),
+            )
+    elif blocked == "another_draft":
+        chat.answers.result = mail_task()
+        another = (await chat.say("carol", MAIL_WORDS + " Test 2."))["drafted_id"]
+        assert another != draft_id
+        chat.answers.result = Answered(
+            answer=QuestionAnswer(text=APPROVES, looked_at=["workflows"])
+        )
+        switched = await chat.client.post(
+            ANSWER, json={**question, "drafted_id": another}, headers=headers
+        )
+        assert switched.json()["draft_focus"]["drafted_id"] == another
+
+    attempted = await chat.client.post(
+        f"{base}/changes",
+        json={"words": TEN, "revision": before["revision"], "from_chat": chat_id},
+        headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert attempted.status_code == 409, attempted.text
+    after = await drafted_now(chat, draft_id)
+    assert after["revision"] == before["revision"]
+    assert after["approval"] == before["approval"]
+    assert after["state"] == before["state"]
+    assert run_time_row(after) == run_time_row(before)
+    assert len(chat.drafter.asked) == (2 if blocked == "another_draft" else 1)

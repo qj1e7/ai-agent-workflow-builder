@@ -25,7 +25,7 @@ import re
 from dataclasses import dataclass, field
 from typing import Final, Literal
 
-from agent_runtime.contract import AnswerRequest, TaskField
+from agent_runtime.contract import AnswerRequest, CurrentPlan, TaskField, UnderstoodRow
 from agent_runtime.planner import visible_words
 from agent_runtime.reading import (
     BY_HAND,
@@ -34,7 +34,12 @@ from agent_runtime.reading import (
     NOT_UPDATED,
     STATUS_VOCAB,
     WHEN_VOCAB,
+    PlaceRead,
+    SearchRead,
+    StatusRead,
     clauses_of,
+    render_place,
+    render_search,
     schedule_phrases,
 )
 from agent_runtime.task_state import (
@@ -264,6 +269,7 @@ class Composed:
 
     request: str
     changed: tuple[FieldName, ...]
+    filled: UnderstoodRow | None = None
 
 
 def composed_request(request: AnswerRequest) -> Composed | None:
@@ -275,6 +281,8 @@ def composed_request(request: AnswerRequest) -> Composed | None:
         # A question and its answer can be the most recent exchange. Neither is a task.
         task = visible_words(plan.request)
         now = correction_words(request.task)
+        if completed := _missing_search(plan, now) or _missing_destination(plan, now):
+            return completed
     elif before is not None and before.kind in FOLLOWS:
         task = visible_words(before.request)
         if before.kind in NEEDS_A_TASK_BEFORE and QUESTION.search(task):
@@ -296,7 +304,8 @@ def composed_request(request: AnswerRequest) -> Composed | None:
 
 
 _SUGGEST = re.compile(
-    r"^(?:(?:could|can|would|will) (?:you|we) (?:please )?|let['’]s |(?:how|what) about )"
+    r"^(?:(?:could|can|would|will) (?:you|we) (?:please )?|let['’]s |(?:how|what) about "
+    r"|i(?:['’]d| would) (?:prefer|rather (?:do|have)) |i meant )"
     r"(?P<proposal>.+?)\??$",
     re.IGNORECASE,
 )
@@ -310,9 +319,15 @@ def correction_words(words: str) -> str:
     """Polite requests and suggestions can revise a tentative card. Only remove the conversational
     wrapper if the entire remainder is a supported field change. Never do this for a saved edit."""
     text = visible_words(words)
-    suggestion = _SUGGEST.fullmatch(text)
-    proposal = suggestion["proposal"] if suggestion else text
+    lead = re.sub(
+        r"^(?:(?:oh|sorry|actually|wait|ok(?:ay)?|please)[, ]+(?:and )?)+", "", text, flags=re.I
+    )
+    suggestion = _SUGGEST.fullmatch(lead)
+    proposal = suggestion["proposal"] if suggestion else lead
     proposal = _PREFERENCE.sub("", proposal.rstrip(".!"))
+    proposal = re.sub(
+        r"^rename (?:it|this|the (?:plan|workflow)) (?:to )?", "Call it ", proposal, flags=re.I
+    )
     proposal = re.sub(
         r"^(?:go (?:with|for)|do|try|use|have it at) ", "", proposal, flags=re.IGNORECASE
     )
@@ -630,6 +645,104 @@ def _with_project(task: str, key: str) -> str | None:
         return _with_sentence(task, f"Put it in {key}")
     (old,) = named
     return re.sub(rf"\b{re.escape(old)}\b(?!-\d)", key, task)
+
+
+_SEARCH_REPLY = re.compile(
+    rf"(?i:(?:just |only )?(?:(?P<status>{STATUS_SAID}) )?(?P<noun>{TYPE_LIST}|tickets|issues))"
+    rf"(?:(?i: in (?:jira )?(?:project )?)(?P<project>{KEY}))?"
+)
+
+
+def _missing_search(plan: CurrentPlan, words: str) -> Composed | None:
+    """A short answer to a vacant Jira search. Do not interpret a command, a new destination,
+    a negation or an additional condition as a filter. Make an inferred project visible."""
+    if plan.partial or "jira" not in plan.request.casefold():
+        return None
+    sources = [row for row in plan.rows if row.kind == "look_for"]
+    if len(sources) != 1 or sources[0].state != "missing":
+        return None
+    match = _SEARCH_REPLY.fullmatch(words.rstrip(".!"))
+    if not match:
+        return None
+    noun = match["noun"]
+    kinds = re.findall(TYPE_WORD, noun, re.I)
+    if len(kinds) > 3 or not (kinds or match["status"]):
+        return None
+    key = match["project"]
+    if not key:
+        named = _projects_named(plan.request)
+        if len(named) != 1:
+            return None
+        key = next(iter(named))
+        if not any(
+            row.kind == "where" and row.state == "understood" and re.search(rf"\b{key}\b", row.text)
+            for row in plan.rows
+        ):
+            return None
+    status = (match["status"] or "").lower()
+    state: StatusRead | None = next(
+        (s for s, vocab in STATUS_VOCAB.items() if status in vocab), None
+    )
+    if status and state is None:
+        return None
+    phrase = f"{status} {noun.lower()} in {key}".lstrip()
+    read = SearchRead(status=state, issue_types=kinds, project=key, said=phrase)
+    row = render_search(read, phrase).row
+    if row.state != "understood" or not row.text.endswith(f" in {key}"):
+        return None
+    if not match["project"]:
+        row = row.model_copy(
+            update={
+                "state": "changed",
+                "note": f"I used {key}, the project you chose for the new ticket.",
+            }
+        )
+    whole = _with_sentence(plan.request, f"Look for {phrase}")
+    return Composed(whole, ("look_for",), row) if len(whole) <= COMPOSED_LIMIT else None
+
+
+SAME_PROJECT: Final = re.compile(
+    r"(?:(?:put (?:it|the ticket) in|use|in) )?(?:the )?same (?:project|one)(?:,? please)?",
+    re.I,
+)
+
+
+def source_project(plan: CurrentPlan) -> str | None:
+    """One project named both in the task and in the confirmed Jira search."""
+    if plan.partial or "jira" not in plan.request.casefold():
+        return None
+    sources = [r for r in plan.rows if r.kind == "look_for" and r.state == "understood"]
+    named = _projects_named(plan.request)
+    if len(named) != 1 or len(sources) != 1:
+        return None
+    key = next(iter(named))
+    return key if re.search(rf"\b{key}\b", sources[0].text) else None
+
+
+def _missing_destination(plan: CurrentPlan, words: str) -> Composed | None:
+    """Answer the card's missing destination without rewriting the project it reads."""
+    if plan.partial or "jira" not in plan.request.casefold():
+        return None
+    destinations = [row for row in plan.rows if row.kind == "where"]
+    if len(destinations) != 1 or destinations[0].state != "missing":
+        return None
+    said = words.rstrip(".!")
+    if SAME_PROJECT.fullmatch(said):
+        if not (key := source_project(plan)):
+            return None
+    elif match := PROJECT_CHANGE.fullmatch(said) or DESTINATION_CHANGE.fullmatch(said):
+        key = match["key"]
+        if DAY.search(said) or key in {"AM", "PM", "WHY", "YES", "NO", "OK", "STOP"}:
+            return None
+    else:
+        return None
+    whole = _with_destination(plan.request, key)
+    if whole is None or len(whole) > COMPOSED_LIMIT:
+        return None
+    row = render_place(PlaceRead(project=key, said=f"in {key}"), whole).row
+    if row.state != "understood":
+        return None
+    return Composed(whole, ("destination",), row)
 
 
 def _projects_named(task: str) -> set[str]:

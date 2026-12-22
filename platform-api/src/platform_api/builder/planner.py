@@ -213,6 +213,12 @@ class AnswerIn(WireIn):
         "they act as, for two hours after its last message, so a new chat starts empty. Typed "
         "words sent with no chat then follow on from nothing.",
     )
+    release_plan: bool | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Stop referring to the tentative plan after a local card edit, dismissal "
+        "or switch. This can forget context, never supply a plan or select a draft.",
+    )
     drafted_id: str | None = Field(
         default=None,
         max_length=100,
@@ -557,9 +563,9 @@ class FreeReply(Reply):
     model_config = ConfigDict(json_schema_extra=_may_be_absent("request", "context"))
 
     answer: Literal["reply"] = "reply"
-    context: Literal["plan", "reset"] | None = Field(
+    context: Literal["plan", "reset", "cancel_choice"] | None = Field(
         default=None,
-        description="A side reply that keeps the current plan, or an explicit start over.",
+        description="Keep the plan, dismiss just its pending choices, or start over.",
         exclude_if=lambda context: context is None,
     )
     form: ReplyForm = Field(
@@ -1355,18 +1361,32 @@ def current_plan(
             ask_before_writes=reply.ask_before_writes,
             partial=isinstance(reply, PartReply) or any(p.mark != "will_do" for p in reply.parts),
         )
+    # An unrelated list, a refusal or a declined choice must not leave a stale ordinal
+    # available. Only a side answer explicitly about this plan carries its choices forward.
+    without_choices = (
+        previous.model_copy(update={"schedule_choices": []})
+        if previous and previous.schedule_choices
+        else previous
+    )
     if isinstance(reply, FreeReply):
-        if reply.context == "plan" and previous and reply.form == "clarify":
-            return previous.model_copy(update={"schedule_choices": list(reply.choices)})
-        if reply.context == "plan" or (
-            reply.context is None and reply.form == "answer" and not reply.about
-        ):
+        if reply.context == "plan":
+            if previous and reply.form == "clarify":
+                return previous.model_copy(update={"schedule_choices": list(reply.choices)})
             return previous
+        if reply.context == "cancel_choice" or (
+            reply.context is None
+            and reply.form == "answer"
+            and not reply.about
+            and not reply.software
+            and not reply.offer
+            and not reply.offered
+        ):
+            return without_choices
         return None
     if isinstance(
         reply, QuestionReply | NeedsMeReply | AbilitiesReply | RefusedReply | DidntFollowReply
     ):
-        return previous
+        return without_choices
     return None
 
 
@@ -1380,7 +1400,8 @@ def task_state_of(
     None for the offline answer, which read nothing, so the state stays as it was (C10)."""
     if isinstance(reply, OfflineReply):
         return None
-    words = reply.text if isinstance(reply, QuestionReply | FreeReply) else None
+    target = reply.draft_focus if isinstance(reply, DraftAwareReply) else None
+    words = reply.text if isinstance(reply, QuestionReply | FreeReply) and not target else None
     clarifies = isinstance(reply, FreeReply) and reply.form == "clarify"
     software = software_named(reply)
     return TaskState(
@@ -1389,9 +1410,7 @@ def task_state_of(
         software=software if software and len(software) <= SOFTWARE_HELD else None,
         offered=tuple(reply.offered) if isinstance(reply, FreeReply) else (),
         answer=words[:ANSWER_HELD] if words else None,
-        plan=reply.draft_focus
-        if isinstance(reply, DraftAwareReply) and reply.draft_focus
-        else current_plan(reply, typed, plan),
+        plan=target or current_plan(reply, typed, plan),
     )
 
 
@@ -1485,8 +1504,16 @@ class PlannerFront:
             return await self._answer(body, viewer, body.previous, key)
         read = await self._task_read(self._task_states, body, viewer)
         focus = read.state.plan if read is not None and read.state is not None else None
-        plan = focus if isinstance(focus, CurrentPlan) and body.drafted_id is None else None
-        reply = await self._answer(body, viewer, previous_of(read), key, plan)
+        # A local edit, a closed card or a resumed card no longer matches the server's
+        # tentative version. Neither the old plan nor its last clarification can apply.
+        released = body.release_plan and isinstance(focus, CurrentPlan)
+        plan = (
+            focus
+            if isinstance(focus, CurrentPlan) and body.drafted_id is None and not released
+            else None
+        )
+        previous = None if released else previous_of(read)
+        reply = await self._answer(body, viewer, previous, key, plan)
         if read is not None and body.text is not None and not isinstance(reply, NoSuchWorkflow):
             state = task_state_of(reply, body.text, plan)
             if state is not None and await self._task_states.keep(read, state) is None:

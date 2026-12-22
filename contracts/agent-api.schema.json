@@ -1966,6 +1966,19 @@
           ],
           "description": "Its name. Null before its first plan."
         },
+        "next_question": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Question"
+        },
         "project": {
           "anyOf": [
             {
@@ -2836,7 +2849,8 @@
             {
               "enum": [
                 "plan",
-                "reset"
+                "reset",
+                "cancel_choice"
               ],
               "type": "string"
             },

@@ -18,9 +18,9 @@ def drafted(name: str) -> DraftedWorkflowView:
 @pytest.mark.parametrize(
     ("name", "says"),
     [
-        ("ready", "Deploy to live asks 1 Approver who did not make or change it to approve it"),
-        ("two-approvers", "asks 2 different Approvers who did not make or change it"),
-        ("too-few-approvers", "Fewer people could approve it than it needs"),
+        ("ready", "One Approver who did not make or change it must approve it"),
+        ("two-approvers", "2 different Approvers who did not make or change it"),
+        ("too-few-approvers", "There aren’t enough eligible Approvers"),
         ("reads-only", "Under Ask by risk, this version only reads and reports"),
         ("approval-off", "Approval is off, so Deploy to live puts it live with no Approver."),
         ("waiting", "A deploy approval request is waiting for 1 Approver"),
@@ -56,3 +56,21 @@ def test_a_draft_still_drafting_has_no_words_for_what_it_does_yet():
 
 def test_a_deployed_one_is_live():
     assert draft_fact(drafted("deployed")).live is True
+
+
+def test_only_the_current_question_and_single_filled_schedule_are_exposed():
+    view = drafted("ready")
+    schedule = next(s for s in view.settings if s.kind == "run_time")
+    assert draft_fact(view).next_question is None
+    assert draft_fact(view).schedule == schedule.value
+    for mark in ("needed", "guessed"):
+        edited = view.model_copy(
+            update={
+                "settings": [schedule.model_copy(update={"mark": mark})],
+                "question": schedule.id,
+            }
+        )
+        assert draft_fact(edited).schedule is None
+        assert draft_fact(edited).next_question == schedule.question
+    for settings in ([schedule, schedule], [schedule.model_copy(update={"value": "x" * 201})]):
+        assert draft_fact(view.model_copy(update={"settings": settings})).schedule is None

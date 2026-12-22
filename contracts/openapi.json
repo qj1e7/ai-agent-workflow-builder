@@ -1768,6 +1768,18 @@
             ],
             "description": "With text: the turn before it. Context for the question lane, and, with PLANNER_TASK_STATE on in the agent runtime, the task a follow-up changes. With PLANNER_TASK_STATE on here too, the platform ignores it, but for trace_id, and follows the chat's task state it keeps (ADR 0083). Still accepted, so a Portal that sends it keeps working."
           },
+          "release_plan": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Stop referring to the tentative plan after a local card edit, dismissal or switch. This can forget context, never supply a plan or select a draft.",
+            "title": "Release Plan"
+          },
           "text": {
             "anyOf": [
               {
@@ -12413,7 +12425,8 @@
               {
                 "enum": [
                   "plan",
-                  "reset"
+                  "reset",
+                  "cancel_choice"
                 ],
                 "type": "string"
               },
@@ -12421,7 +12434,7 @@
                 "type": "null"
               }
             ],
-            "description": "A side reply that keeps the current plan, or an explicit start over.",
+            "description": "Keep the plan, dismiss just its pending choices, or start over.",
             "title": "Context"
           },
           "form": {

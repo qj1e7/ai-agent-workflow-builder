@@ -14,6 +14,7 @@ from agent_runtime.contract import (
 )
 from agent_runtime.contracts import answer_request
 from agent_runtime.conversation import PlanQuestion, conversation_turn
+from agent_runtime.plan_suggestions import KEEP_TIME, TimingIntent, timing_preference
 from agent_runtime.planner_led import PlannerMode
 from agent_runtime.task_state import task_state
 from tests.test_planner_scenarios import (
@@ -114,6 +115,9 @@ def test_start_over_explicitly_releases_the_task_without_deleting_it(mode: Plann
         "Let's do 10 am.",
         "How about 10 am?",
         "Actually, 10 am works better for me.",
+        "Oh, could we do 10 am?",
+        "Sorry, I meant 10 am.",
+        "I’d prefer 10 am.",
     ],
 )
 def test_an_hour_only_change_uses_the_plan_after_a_side_question(words: str):
@@ -167,6 +171,8 @@ def test_the_changed_plan_matches_the_checked_schedule(mode: PlannerMode):
         ("No, Fridays. Keep everything else.", "Fridays at 9 am Singapore time", "Weekly review"),
         ("Manual only.", "Only run it manually", "Weekly review"),
         ("Call it Support notes.", "Mondays at 9 am Singapore time", "Support notes"),
+        ("Could we rename it to Support notes?", "Mondays at 9 am Singapore time", "Support notes"),
+        ("Oh and make it Fridays, please.", "Fridays at 9 am Singapore time", "Weekly review"),
         ("Let's do 14:30.", "Mondays at 14:30 Singapore time", "Weekly review"),
     ],
 )
@@ -236,6 +242,15 @@ def test_manual_jira_capability_gets_a_direct_read_only_answer(mode: PlannerMode
         ("Actually, what project did we pick?", "KAN", "No."),
         ("How would that work?", "KAN", "No."),
         ("Anything else you need from me?", "tickets", "9 am"),
+        ("Do you need anything else?", "tickets", "9 am"),
+        ("What information do you still need?", "tickets", "9 am"),
+        ("What do we have so far?", "Weekly review", "No."),
+        ("Where did we leave off?", "Weekly review", "No."),
+        ("What do you need?", "tickets", "9 am"),
+        ("And the schedule again?", "9 am", "look for"),
+        ("Sorry, that’s not what I meant.", "get wrong", "Approver"),
+        ("Thanks, that helps.", "welcome", "approval"),
+        ("NO", "as it is", "approval"),
     ],
 )
 def test_familiar_side_questions_get_just_the_requested_details(
@@ -299,6 +314,7 @@ DRAFT = DraftFact(
     approval="Two Approvers are needed. One has approved it so far.",
     schedule="every Monday at 9:00",
     project="KAN",
+    next_question=None,
 )
 
 
@@ -332,3 +348,298 @@ def test_a_live_workflow_is_not_described_as_an_inactive_draft(mode: PlannerMode
     result, _ = ask(mode, "Is this live?", [], facts=PlannerFacts(open_draft=live))
     assert result.answer.kind == "question" and "live" in result.answer.text
     assert not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("words", "source", "explicit"),
+    [
+        ("Open bugs.", "Open bug tickets in KAN", False),
+        ("Open bugs in KAN.", "Open bug tickets in KAN", True),
+        ("Only resolved issues in project OPS", "Done tickets in OPS", True),
+        ("Bugs and tasks", "Bug and task tickets in KAN", False),
+    ],
+)
+def test_a_short_answer_fills_only_the_missing_jira_search(
+    mode: PlannerMode, words: str, source: str, explicit: bool
+):
+    result, _ = ask(mode, words, [], previous=PREVIOUS, facts=FACTS)
+    card = result.answer
+    assert card.kind == "setup_card" and card.name == PLAN.name
+    assert card.rows[1].text == source
+    assert card.rows[1].state == ("understood" if explicit else "changed")
+    assert card.rows[0] == PLAN.rows[0] and card.rows[2:] == PLAN.rows[2:]
+    assert [c.text for c in card.constraints] == PLAN.restrictions
+    assert card.ask_before_writes and card.constraints[-1].note
+    assert result.changed == ["look_for"] and result.request and result.request.startswith(GOAL)
+    assert not result.asks_for_a_task
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "No open bugs.",
+        "Open bugs or send to Teams.",
+        "Show open bugs in KAN.",
+        "Open bugs in KAN and change the project.",
+        "Open bugs in KAN?",
+        "Not closed tickets.",
+        "Open bugs assigned to me.",
+        "Open bugs in KAN-42.",
+        "Open bugs in a new project.",
+    ],
+)
+def test_missing_search_never_swallows_a_question_command_or_condition(words: str):
+    with task_state(True):
+        assert composed_request(turn(words)) is None
+
+
+def test_a_missing_search_never_guesses_between_projects_or_adds_to_a_partial_card():
+    with task_state(True):
+        for plan in (
+            PLAN.model_copy(update={"request": GOAL + " Read from OPS and for WEB."}),
+            PLAN.model_copy(update={"partial": True}),
+            PLAN.model_copy(update={"request": GOAL.replace(" for KAN", "")}),
+        ):
+            assert composed_request(turn("Open bugs.", plan)) is None
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        ("What if we switched to Thursday?", "Thursday"),
+        ("What would change if we used 10 am?", "10 am"),
+        ("Suppose we moved it to Friday?", "Friday"),
+    ],
+)
+def test_a_what_if_compares_times_without_changing_the_plan(
+    mode: PlannerMode, words: str, expected: str
+):
+    result, _ = ask(mode, words, [], previous=PREVIOUS, facts=FACTS)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert expected in result.answer.text and "9 am" in result.answer.text
+    assert "haven’t changed" in result.answer.text
+    assert not result.request and not result.changed and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    "words",
+    ["What did we just call the workflow?", "What were we working on?", "Where did we leave off?"],
+)
+def test_a_reference_in_an_empty_chat_never_picks_an_existing_workflow(
+    mode: PlannerMode, words: str
+):
+    result, _ = ask(mode, words, [], facts=PlannerFacts())
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "in this chat" in result.answer.text
+    assert "Weekly review" not in result.answer.text
+    assert not result.request and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_tell_me_more_uses_the_subject_of_the_last_turn_and_current_facts(mode: PlannerMode):
+    old = PreviousTurn(request="Who approves this?", kind="reply", answer="Stale approval text.")
+    result, _ = ask(mode, "Tell me more.", [], previous=old, facts=FACTS)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "Stale" not in result.answer.text and "Approver" in result.answer.text
+    assert "9 am" not in result.answer.text
+    assert not result.request and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_an_indirect_question_may_select_topics_but_never_supply_their_details(mode: PlannerMode):
+    old = PreviousTurn(request="Who approves this?", kind="reply", answer="An Approver.")
+    meaning = PlanQuestion(topics=["delivery"], other_request=False)
+    result, _ = ask(mode, "Would they hear from me?", [meaning], previous=old, facts=FACTS)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "Teams" in result.answer.text and "notice" in result.answer.text
+    assert not result.request and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_a_yes_cannot_pick_between_two_times(mode: PlannerMode):
+    plan = PLAN.model_copy(update={"schedule_choices": ["10 am", "10 pm"]})
+    result, _ = ask(mode, "yes", [], previous=PREVIOUS, facts=PlannerFacts(current_plan=plan))
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert result.answer.choices == plan.schedule_choices
+    assert not result.request and not result.changed
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_the_drafts_own_pending_question_wins_over_a_previous_card(mode: PlannerMode):
+    draft = DRAFT.model_copy(
+        update={"state": "Draft", "next_question": "Who should approve each ticket?"}
+    )
+    result, _ = ask(
+        mode,
+        "Do you need anything else?",
+        [],
+        facts=PlannerFacts(open_draft=draft, current_plan=PLAN),
+    )
+    assert result.answer.kind == "question"
+    assert "Who should approve each ticket?" in result.answer.text
+    assert not result.request and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("words", "key"),
+    [
+        ("Same project.", "KAN"),
+        ("Put it in the same one.", "KAN"),
+        ("OPS", "OPS"),
+        ("In OPS.", "OPS"),
+    ],
+)
+def test_answering_where_the_ticket_goes_preserves_the_search(
+    mode: PlannerMode, words: str, key: str
+):
+    task = "Summarise open bugs in KAN in a new Jira ticket every Monday at 9 am Singapore time."
+    source = UnderstoodRow(kind="look_for", text="Open bug tickets in KAN", state="understood")
+    plan = CurrentPlan(
+        request=task,
+        name="Weekly handoff",
+        rows=[
+            PLAN.rows[0],
+            source,
+            PLAN.rows[2],
+            UnderstoodRow(kind="where", text="", state="missing"),
+        ],
+    )
+    result, _ = ask(mode, words, [], previous=PREVIOUS, facts=PlannerFacts(current_plan=plan))
+    card = result.answer
+    assert card.kind == "setup_card"
+    assert card.rows[:3] == plan.rows[:3] and card.rows[3].text == f"Jira project {key}"
+    assert result.changed == ["destination"]
+    if key == "KAN":
+        unchanged = plan.model_copy(update={"rows": card.rows, "request": result.request})
+        again, _ = ask(mode, "Same project.", [], facts=PlannerFacts(current_plan=unchanged))
+        assert isinstance(again.answer, FreeReplyAnswer)
+        assert "already" in again.answer.text and key in again.answer.text
+        assert not again.request and not again.changed
+    assert result.request == task.replace("ticket every", f"ticket in {key} every")
+    assert not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_the_same_project_needs_a_known_source_and_missing_destination(mode: PlannerMode):
+    result, _ = ask(mode, "Use the same project.", [], previous=PREVIOUS, facts=FACTS)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "Which Jira project" in result.answer.text
+    assert not result.request
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_rules_cover_the_current_policy_and_what_the_person_ruled_out(mode: PlannerMode):
+    result, _ = ask(mode, "Are there any rules I should know about?", [], facts=FACTS)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "Approver" in result.answer.text and "Never post to Teams" in result.answer.text
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_pm_without_a_pending_hour_never_becomes_a_project(mode: PlannerMode):
+    result, _ = ask(mode, "PM", [], facts=FACTS)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "hour" in result.answer.text and not result.request
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_an_indirect_preference_only_offers_the_time_in_the_persons_words(mode: PlannerMode):
+    words = "Friday at 10 am fits our shift better."
+    result, _ = ask(mode, words, [TimingIntent(intent="preference")], facts=FACTS)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert result.answer.form == "clarify" and result.answer.context == "plan"
+    assert result.answer.choices == ["Friday at 10 am", KEEP_TIME]
+    assert "haven’t changed" in result.answer.text
+    assert not result.request and not result.changed and not result.asks_for_a_task
+    plan = PLAN.model_copy(update={"schedule_choices": result.answer.choices})
+    chosen, _ = ask(
+        mode, "The first one.", [], previous=PREVIOUS, facts=PlannerFacts(current_plan=plan)
+    )
+    assert chosen.changed == ["schedule"] and chosen.answer.kind == "setup_card"
+    assert chosen.answer.rows[0].text == "Every Friday at 10 am Singapore time"
+    assert chosen.answer.rows[1:] == PLAN.rows[1:]
+    assert [c.text for c in chosen.answer.constraints] == PLAN.restrictions
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize("words", ["The second one", "No", "Never mind", KEEP_TIME])
+def test_declining_a_suggestion_clears_only_the_pending_choice(mode: PlannerMode, words: str):
+    plan = PLAN.model_copy(update={"schedule_choices": ["10 am", KEEP_TIME]})
+    result, _ = ask(mode, words, [], previous=PREVIOUS, facts=PlannerFacts(current_plan=plan))
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert result.answer.context == "cancel_choice" and not result.answer.choices
+    assert not result.request and not result.changed and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Friday or Thursday would be better",
+        "10 am is not convenient",
+        "Friday is easier for us, also post in Teams",
+        "10 am Eastern time is ideal",
+        "A new workflow for Friday would work better",
+        "Friday at 10 is better",
+    ],
+)
+def test_no_suggestion_for_a_negation_condition_or_multiple_meanings(words: str):
+    with task_state(True):
+        assert timing_preference(turn(words), PLAN, words, lambda timeout: pytest.fail()) is None
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_a_failed_or_ambiguous_interpretation_cannot_offer_a_change(mode: PlannerMode):
+    for answer in [
+        TimingIntent(intent="check"),
+        TimingIntent(intent="other"),
+        TimeoutError("late"),
+    ]:
+        result, _ = ask(mode, "Friday would suit our team better.", [answer], facts=FACTS)
+        assert isinstance(result.answer, FreeReplyAnswer)
+        assert not result.answer.choices and not result.request and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    "words",
+    [
+        "I need help planning a workflow.",
+        "Hi, can you help me build a workflow?",
+        "I'm not sure where to start.",
+        "Help me automate something.",
+    ],
+)
+def test_an_opening_question_invites_one_concrete_detail_without_starting_work(
+    mode: PlannerMode, words: str
+):
+    result, _ = ask(mode, words, [])
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert result.answer.text.count("?") == 1 and "by hand" in result.answer.text
+    assert not result.request and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Could you help me build a workflow to read tickets?",
+        "Help me automate something. Send an email.",
+        "I'm not sure where to start on the deployment.",
+    ],
+)
+def test_help_never_swallows_an_actual_task(words: str):
+    request = turn(words).model_copy(update={"facts": PlannerFacts(), "previous": None})
+    with task_state(True):
+        assert conversation_turn(request, lambda *_: pytest.fail("unexpected model call")) is None
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_why_after_an_approval_question_explains_the_two_decisions(mode: PlannerMode):
+    previous = PreviousTurn(request="Who signs off?", kind="reply", answer="Old policy.")
+    result, _ = ask(mode, "But why?", [], previous=previous, facts=FACTS)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "go live" in result.answer.text and "each run" in result.answer.text
+    assert "Teams" in result.answer.text and "Old policy" not in result.answer.text
+    assert not result.request and not result.changed and not result.asks_for_a_task

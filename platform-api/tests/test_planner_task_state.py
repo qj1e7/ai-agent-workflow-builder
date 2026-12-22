@@ -421,3 +421,46 @@ async def test_schedule_options_survive_side_questions_and_end_with_the_correcti
         plans = [r["facts"].get("current_plan") for r in runtime.seen]
         assert plans[2]["schedule_choices"] == plans[3]["schedule_choices"] == ["10 am", "10 pm"]
         assert not plans[4].get("schedule_choices")
+
+
+async def test_a_card_left_or_edited_locally_cannot_reuse_its_stale_plan(db: Database):
+    runtime = Runtime(answers=[CARD, TOO_SLOW, SIDE, SIDE])
+    async with home(db, runtime=runtime) as h:
+        await h.say(TASK)
+        for _ in range(2):
+            res = await h.client.post(
+                ANSWER,
+                json={
+                    "text": "What did we call it?",
+                    "chat": CHAT,
+                    "previous": FORGED,
+                    "release_plan": True,
+                },
+                headers={"X-Dev-User": "carol"},
+            )
+            assert res.status_code == 200
+            assert not runtime.seen[-1]["facts"].get("current_plan")
+            assert not runtime.seen[-1].get("previous")
+        await h.say("What about the schedule?")
+        assert not runtime.seen[-1]["facts"].get("current_plan")
+
+
+@pytest.mark.parametrize("context", ["cancel_choice", None])
+async def test_declining_or_answering_an_unrelated_question_retires_only_the_choices(
+    db: Database, context: str | None
+):
+    ask_time = {
+        **SIDE,
+        "answer": {**SIDE["answer"], "form": "clarify", "choices": ["10 am", "10 pm"]},
+    }
+    settled = {**SIDE, "answer": {**SIDE["answer"], "context": context}}
+    runtime = Runtime(answers=[CARD, ask_time, settled, SIDE])
+    async with home(db, runtime=runtime) as h:
+        await h.say(TASK)
+        await h.say("Make it 10")
+        await h.say("Never mind" if context else "Tell me about this app")
+        await h.say("What time did we pick?")
+        plans = [r["facts"].get("current_plan") for r in runtime.seen]
+        assert plans[2]["schedule_choices"] == ["10 am", "10 pm"]
+        assert not plans[3].get("schedule_choices")
+        assert plans[3]["request"] == TASK

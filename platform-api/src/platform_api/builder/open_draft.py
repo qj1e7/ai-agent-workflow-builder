@@ -22,29 +22,30 @@ STATE_WORDS: Final[dict[DraftedState, str]] = {
     "declined": "Declined",
     "discarded": "Discarded",
 }
-ADMIN_CHOOSES: Final = "An Admin chooses how approval works, in Settings, Approval."
+ADMIN_CHOOSES: Final = "An Admin sets this in Settings under Approval."
 LIMIT: Final = 600
 
 
 def draft_fact(view: DraftedWorkflowView) -> DraftFact:
     """The drafted workflow as the question lane may read it."""
 
-    def single(kind: str) -> str | None:
-        values = [s.value for s in view.settings if s.kind == kind]
-        return (
-            values[0]
-            if len(values) == 1
-            and any(s.kind == kind and s.mark == "filled" for s in view.settings)
-            else None
-        )
+    def single(kind: str, limit: int) -> str | None:
+        matches = [s for s in view.settings if s.kind == kind]
+        if len(matches) != 1 or matches[0].mark != "filled":
+            return None
+        value = matches[0].value
+        return value if value and len(value) <= limit else None
+
+    pending = next((s.question for s in view.settings if s.id == view.question), None)
 
     return DraftFact(
         name=view.name,
         state=STATE_WORDS[view.state],
         revision=view.revision,
         live=view.state == "deployed",
-        schedule=single("run_time"),
-        project=single("jira_project"),
+        schedule=single("run_time", 200),
+        project=single("jira_project", 100),
+        next_question=pending if pending and len(pending) <= 200 else None,
         what_it_does=what_it_does(view),
         approval=approval_words(view),
     )
@@ -82,15 +83,16 @@ def approval_words(view: DraftedWorkflowView) -> str:
             "Under Ask by risk, this version only reads and reports, so Deploy to live puts it "
             f"live with no Approver. {ADMIN_CHOOSES}"
         )
-    two = " It deletes something or changes access, so it needs two." if needs.approvers > 1 else ""
-    short = (
-        " Fewer people could approve it than it needs, so it can’t be sent yet."
-        if needs.too_few
-        else ""
+    who = (
+        "One Approver who did not make or change it"
+        if needs.approvers == 1
+        else f"{_approvers(needs.approvers)} who did not make or change it"
     )
+    two = " That’s because it deletes something or changes access." if needs.approvers > 1 else ""
+    short = " There aren’t enough eligible Approvers to send it yet." if needs.too_few else ""
     return (
-        f"Deploy to live asks {_approvers(needs.approvers)} who did not make or change it to "
-        f"approve it in the app{_in_turn(needs.approvers)}.{two}{short} {ADMIN_CHOOSES}"
+        f"{who} must approve it in the app{_in_turn(needs.approvers)} "
+        f"before it goes live.{two}{short} {ADMIN_CHOOSES}"
     )
 
 

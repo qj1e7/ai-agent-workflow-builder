@@ -1091,6 +1091,9 @@ class DraftFact(WireModel):
     schedule: str | None = Field(
         default=None, max_length=200, exclude_if=lambda value: value is None
     )
+    next_question: str | None = Field(
+        default=None, max_length=200, exclude_if=lambda value: value is None
+    )
     project: str | None = Field(
         default=None, max_length=100, exclude_if=lambda value: value is None
     )
@@ -1582,7 +1585,7 @@ class FreeReplyAnswer(WireModel):
     (ADR 0047). It writes nothing: a choice or an offer is sent as the person's next message."""
 
     kind: Literal["reply"] = "reply"
-    context: Literal["plan", "reset"] | None = Field(
+    context: Literal["plan", "reset", "cancel_choice"] | None = Field(
         default=None, exclude_if=lambda context: context is None
     )
     form: ReplyForm = Field(

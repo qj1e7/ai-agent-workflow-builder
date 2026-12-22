@@ -1,7 +1,7 @@
 """Checks for a correction of a single tentative card (ADR 0083).
 
-A title or trigger never needs a new reading of the business task. Reuse the checked rows and
-run the same title, trigger, constraint and word checks as for a new card. Other field changes
+A title, trigger or missing Jira detail can reuse the checked rows. Apply the same title,
+trigger, constraint and word checks as for a new card. Other field changes
 go through the full reader. Its interpretation must still match the fields the person edited.
 """
 
@@ -59,7 +59,7 @@ def _constraints(plan: CurrentPlan, task: str) -> list[Constraint] | None:
     return kept
 
 
-def _schedule(request: AnswerRequest, task: str) -> UnderstoodRow | Answered:
+def proposed_schedule(request: AnswerRequest, task: str) -> UnderstoodRow | Answered:
     phrase = schedule_in(task)
     if phrase is not None:
         if any(not TEAM_ZONE.fullmatch(m.group()) for m in ZONE.finditer(phrase)):
@@ -76,10 +76,12 @@ def _schedule(request: AnswerRequest, task: str) -> UnderstoodRow | Answered:
 
 
 def revise_details(request: AnswerRequest, plan: CurrentPlan, change: Composed) -> Answered | None:
-    """After the word rule and composition, amend only the checked card's title or trigger.
+    """After the word rule and composition, amend only the fields the person named.
     A partial card requires a full reading so its crosses and open questions stay accounted for."""
     fields = set(change.changed)
-    if plan.partial or fields - {"title", "schedule", "by_hand"} or not request.changes_workflows:
+    if plan.partial or not request.changes_workflows:
+        return None
+    if fields - {"title", "schedule", "by_hand"} and change.filled is None:
         return None
     task = change.request
     name = plan.name
@@ -89,10 +91,12 @@ def revise_details(request: AnswerRequest, plan: CurrentPlan, change: Composed) 
             return clarify(request, "What short name should I use for the plan?")
         name = title.title
     rows = plan.rows
+    if (filled := change.filled) is not None:
+        rows = [filled if row.kind == filled.kind else row for row in rows]
     if fields & {"by_hand", "schedule"}:
         if sum(row.kind == "schedule" for row in rows) != 1:
             return clarify(request, "Which schedule would you like to change?")
-        when = _schedule(request, task)
+        when = proposed_schedule(request, task)
         if isinstance(when, Answered):
             return when
         rows = [when if row.kind == "schedule" else row for row in rows]
