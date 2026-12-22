@@ -31,6 +31,8 @@ The first run writes `deploy/.env` with random dev secrets and builds the images
 
 `scripts/up.sh` automatically adds the HTTPS overlay when both files in `deploy/local-certs/` are present. It prints both Portal addresses in that case. Without those files, it starts HTTP only and uses `PORTAL_HOST_PORT` (default 8080). See [deploy/README.md](deploy/README.md#local-https) to set up a local certificate.
 
+[Planner memory](deploy/README.md#planner-memory) is on by default. You can ask a question about a plan and then change a detail without repeating the task. Start a new chat to work on something else.
+
 If a port is already taken on your machine, change it in `deploy/.env` and run `scripts/up.sh` again. The settings are `PORTAL_HOST_PORT`, `PLATFORM_API_HOST_PORT` (try `18000` when 8000 is taken) and `N8N_HOST_PORT`.
 
 On Windows, if postgres stops with `init.sh: cannot execute: required file not found`, your copy of the repo has Windows line endings. `.gitattributes` prevents this for a new clone. To fix a copy you already have, commit or stash your changes first, then run these from the repository root, then `scripts/down.sh` and `scripts/up.sh`:

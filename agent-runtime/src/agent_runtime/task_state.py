@@ -1,5 +1,5 @@
-"""The Planner's task state (ADR 0083), behind `PLANNER_TASK_STATE`. It is off by default, and
-with it off nothing here changes an answer.
+"""The Planner keeps one task per chat by default (ADR 0083). Both services honour
+PLANNER_TASK_STATE=off to restore the earlier behaviour.
 
 This first slice keeps the task in the request itself. The rules read a few more of the person's
 own phrases as the task's fields, so they are kept and never crossed: running only by hand, as
@@ -18,12 +18,13 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Final, Literal
 
+# The API sets this for each request. Standalone readers have no chat or selected workflow.
 _ON: ContextVar[bool] = ContextVar("task_state", default=False)
 
 
 @contextmanager
 def task_state(on: bool) -> Generator[None]:
-    """Inside, the Planner reads with the task state on (`PLANNER_TASK_STATE=on`)."""
+    """Use the request's setting for this turn and restore the caller's setting afterwards."""
     token = _ON.set(on)
     try:
         yield

@@ -75,7 +75,8 @@ jobs:
       TF_VAR_team_time_zone: ${{ vars.TEAM_TIME_ZONE || 'Asia/Singapore' }}
       # Optional (ADR 0049). Unset keeps today's Planner, rules.
       TF_VAR_planner_mode: ${{ vars.PLANNER_MODE || 'rules' }}
-      TF_VAR_planner_task_state: ${{ vars.PLANNER_TASK_STATE || 'off' }}
+      # Shared by both services. Set the variable to off to disable chat memory (ADR 0083).
+      TF_VAR_planner_task_state: ${{ vars.PLANNER_TASK_STATE || 'on' }}
       # Optional, Confluence (ENGINE-PLAN E12). Unset CONFLUENCE_BASE_URL keeps it not connected.
       TF_VAR_confluence_base_url: ${{ vars.CONFLUENCE_BASE_URL }}
       TF_VAR_confluence_pages: ${{ vars.CONFLUENCE_PAGES }}

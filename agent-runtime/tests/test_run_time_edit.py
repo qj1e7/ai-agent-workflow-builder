@@ -176,9 +176,12 @@ def body_of(words: str, current: WorkflowPlan) -> dict[str, Any]:
     return json.loads(asked(words, current).model_dump_json())
 
 
-def test_the_route_makes_it_with_no_model_with_the_task_state_on(monday_at_9: WorkflowPlan):
+@pytest.mark.parametrize("settings", [{}, {"PLANNER_TASK_STATE": "on"}])
+def test_the_route_needs_no_model_by_default_or_with_memory_on(
+    monday_at_9: WorkflowPlan, settings: dict[str, str]
+):
     models: list[ModelAccess] = []
-    client = app(scripted(), {"N8N_CATALOGUE": str(CATALOGUE), "PLANNER_TASK_STATE": "on"}, models)
+    client = app(scripted(), {"N8N_CATALOGUE": str(CATALOGUE), **settings}, models)
 
     answer = client.post("/v1/workflows/draft", json=body_of(TEN, monday_at_9))
 
@@ -192,7 +195,7 @@ def test_the_route_makes_it_with_no_model_with_the_task_state_on(monday_at_9: Wo
 def test_with_the_task_state_off_the_drafter_answers_as_before(monday_at_9: WorkflowPlan):
     models: list[ModelAccess] = []
     chat = scripted(submit(GOOD, 1))
-    client = app(chat, {"N8N_CATALOGUE": str(CATALOGUE)}, models)
+    client = app(chat, {"N8N_CATALOGUE": str(CATALOGUE), "PLANNER_TASK_STATE": "off"}, models)
 
     answer = client.post("/v1/workflows/draft", json=body_of(TEN, monday_at_9))
 

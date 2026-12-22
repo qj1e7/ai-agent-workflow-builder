@@ -243,7 +243,7 @@ TASK_STATE_SETTINGS: Final = ("off", "on")
 
 
 def _task_state(env: Mapping[str, str]) -> bool:
-    named = env.get("PLANNER_TASK_STATE", "").strip().casefold() or "off"
+    named = env.get("PLANNER_TASK_STATE", "").strip().casefold() or "on"
     if named not in TASK_STATE_SETTINGS:
         raise SettingsError(f"PLANNER_TASK_STATE must be one of {', '.join(TASK_STATE_SETTINGS)}")
     return named == "on"
@@ -349,13 +349,9 @@ class Settings:
     planner_mode: PlannerMode = "rules"
     """PLANNER_MODE: rules, today's Planner and the default, or ai_led, where the model leads
     through checked tools on top of the rules (ADR 0049)."""
-    task_state: bool = False
-    """PLANNER_TASK_STATE: off, the default, or on, where a follow-up that answers or changes the
-    task before is composed by code into the whole request, and the constraints a person states
-    are kept on the card (ADR 0083, decisions 3, 5 and 6, a first slice). A reply the model wrote
-    that asks which workflow carries the ids code finds by name, and a change to a drafted
-    workflow that only moves the hour it runs at is made by code with no model. Off answers as
-    before."""
+    task_state: bool = True
+    """Keep the current task through questions and corrections by default (ADR 0083).
+    PLANNER_TASK_STATE=off on both services restores the previous single-turn context."""
     planner_read_timeout: float = ANSWER_TIMEOUT_SECONDS
     """PLANNER_READ_TIMEOUT_SECONDS: how long the Planner's reading of the task waits for the
     model. 8 seconds fits a cloud model; a model the team hosts itself can take longer on the same
