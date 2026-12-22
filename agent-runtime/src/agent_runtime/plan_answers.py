@@ -5,10 +5,22 @@ from typing import Literal
 
 from agent_runtime.composed import KEY, source_project
 from agent_runtime.contract import CurrentPlan, RowKind
+from agent_runtime.reading import CLOCK, FILLED_IN
 from agent_runtime.task_state import BY_HAND_ROW
 
 type Topic = Literal[
-    "approval", "delivery", "when", "where", "name", "status", "next", "preview", "limits", "source"
+    "approval",
+    "delivery",
+    "when",
+    "where",
+    "name",
+    "status",
+    "next",
+    "preview",
+    "empty",
+    "limits",
+    "source",
+    "action",
 ]
 
 
@@ -21,12 +33,23 @@ def _row(plan: CurrentPlan, kind: RowKind) -> str | None:
     return " and ".join(values) or None
 
 
+def bare_hour(plan: CurrentPlan) -> int | None:
+    """Only the one unresolved 'at 9' on this card, just as in the Portal's bareHour."""
+    clocks = list(CLOCK.finditer(_row(plan, "schedule") or ""))
+    if len(clocks) != 1 or not clocks[0]["bare"] or not clocks[0][0].lower().startswith("at "):
+        return None
+    hour = int(clocks[0]["bare"])
+    return hour if 1 <= hour <= 12 else None
+
+
 def timing(plan: CurrentPlan) -> str:
     when = _row(plan, "schedule")
     if when is None:
         return "We haven’t picked when it should run yet."
     if when == BY_HAND_ROW:
         return "It would run only when you start it."
+    if hour := bare_hour(plan):
+        return f"You said “{when}”. Did you mean {hour} am or {hour} pm?"
     return run_time(when)
 
 
@@ -39,6 +62,8 @@ def run_time(when: str) -> str:
 def next_step(plan: CurrentPlan) -> str:
     if plan.partial:
         return "There are parts this card can’t cover. Review those before continuing."
+    if bare_hour(plan):
+        return timing(plan)
     needed: dict[RowKind, str] = {
         "look_for": "Which tickets should it look for?"
         if "jira" in plan.request.lower()
@@ -54,6 +79,8 @@ def next_step(plan: CurrentPlan) -> str:
                     "Which Jira project should the new ticket go in? "
                     f"You can say “same project” to use {key}."
                 )
+            if row.kind == "where" and _suggested_ticket(plan):
+                return "Check the repository and the Jira project on the card before continuing."
             return needed[row.kind]
     if plan.conflict:
         return (
@@ -98,8 +125,18 @@ def _notice(plan: CurrentPlan) -> str:
             "You can decide on the card whether to allow that notice."
         )
     if plan.ask_before_writes:
-        return "If a run needs an Approver, the approval step sends a notice in Teams."
+        return (
+            "If a run needs approval, the Approver gets a notice in Teams. "
+            "Asking here sends nothing."
+        )
     return "This plan has no Ask an Approver step. Deployment notices depend on approval settings."
+
+
+def _suggested_ticket(plan: CurrentPlan) -> bool:
+    """A release check can propose a ticket the person never mentioned (ADR 0053)."""
+    return (_row(plan, "look_for") or "").startswith("New releases of ") and any(
+        r.kind == "do" and r.state == "changed" and r.note == FILLED_IN for r in plan.rows
+    )
 
 
 def _piece(plan: CurrentPlan, topic: Topic) -> str:
@@ -113,6 +150,11 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
         case "where":
             place = _row(plan, "where")
             if not place:
+                if _suggested_ticket(plan):
+                    return (
+                        "We haven’t confirmed a Jira project here. "
+                        "Check the project on the card, which may show your team’s default."
+                    )
                 return "Where should the result go?"
             if place.startswith("Jira project "):
                 return f"The new ticket would go {_to(place)}."
@@ -136,6 +178,28 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
                 if source
                 else "Which tickets should it look for?"
             )
+        case "action":
+            if _suggested_ticket(plan):
+                return (
+                    "I suggested a Jira ticket to record new releases. "
+                    "It’s a guess on the card. No ticket has been created here."
+                )
+            if action := _row(plan, "do"):
+                return f"The card says “{action}”. Asking about it here doesn’t run that step."
+            return "We haven’t decided what to do with the results yet."
+        case "empty":
+            # This is the practice expectation, never a claim about a saved or live run.
+            source = _row(plan, "look_for")
+            if not source or plan.partial:
+                return (
+                    "I can’t tell from this card what would happen with no results. "
+                    + next_step(plan)
+                )
+            none = "no new releases" if source.startswith("New releases of ") else "no matches"
+            return (
+                f"If it finds {none}, the check should finish without proposing any changes. "
+                "You can verify that in the draft with the “Nothing new to report” practice case."
+            )
         case "preview":
             return _preview(plan)
 
@@ -143,7 +207,7 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
 def _subject(text: str) -> str:
     # Begin a row mid-sentence without lowercasing a proper name or project key.
     return re.sub(
-        r"^(Open|Done|Tickets|Bug|Task|Issue|Create|Sum|List|Send|Post|Read|Search)\b",
+        r"^(New releases|Open|Done|Tickets|Bug|Task|Issue|Create|Sum|List|Send|Post|Read|Search)\b",
         lambda m: m[0].lower(),
         text,
     )
@@ -158,11 +222,15 @@ def _to(place: str) -> str:
 def _preview(plan: CurrentPlan) -> str:
     source = _row(plan, "look_for")
     action, place = _row(plan, "do"), _row(plan, "where")
-    words = [f"“{plan.name}” is still a plan.", timing(plan)]
+    words = [f"“{plan.name}” is still a plan."]
+    if not bare_hour(plan):
+        words.append(timing(plan))
     if source:
         words.append(f"It would look for {_subject(source)}.")
     if action:
-        if re.match(r"^(?:Create|Sum|List|Send|Post|Read|Search) ", action):
+        if _suggested_ticket(plan):
+            words.append(f"I suggested “{action}”. Please check that on the card.")
+        elif re.match(r"^(?:Create|Sum|List|Send|Post|Read|Search) ", action):
             step = f"Then it would {_subject(action)}" if source else f"It would {_subject(action)}"
             words.append(step.rstrip(".") + ".")
         else:
@@ -175,12 +243,16 @@ def _preview(plan: CurrentPlan) -> str:
         words.append(_notice(plan))
     elif plan.ask_before_writes and action:
         words.append("An Approver would need to agree before it makes changes.")
-    if any(r.state == "missing" for r in plan.rows):
+    if bare_hour(plan) or any(r.state == "missing" for r in plan.rows):
         words.append(next_step(plan))
     return " ".join(words)
 
 
 def explain(plan: CurrentPlan, topics: list[Topic]) -> str:
+    if "status" in topics and "delivery" in topics:
+        topics = ["status", *(t for t in topics if t != "status")]
+    if "empty" in topics and "preview" in topics:
+        topics = [t for t in topics if t != "preview"]
     if "preview" in topics:
         topics = ["preview", *(t for t in topics if t in {"approval", "limits"})]
     elif "approval" in topics and plan.conflict and "delivery" not in topics:

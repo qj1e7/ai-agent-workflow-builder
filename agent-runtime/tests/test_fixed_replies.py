@@ -248,3 +248,18 @@ def test_every_fixed_reply_passes_the_free_replys_own_checks(sets_up: bool):
         ReplyEnvelope(form="cant", text=f"I can't book meeting rooms. {nothing_close()}"),
     ]
     assert [failed_check(shown_of(reply), given) for reply in replies] == [None] * len(replies)
+
+
+def test_approvers_get_actionable_first_steps_even_after_a_general_help_read():
+    task = "How do I use this?"
+    answer = decide(reading("abilities"), request(task, changes_workflows=False))
+    assert isinstance(answer, FreeReplyAnswer) and answer.choices == APPROVER_CHOICES
+    assert "Approvals" in answer.text and "review" in answer.text
+    given = Given(message=task, facts="", sets_up=False)
+    assert (
+        failed_check(
+            shown_of(ReplyEnvelope(form=answer.form, text=answer.text, choices=answer.choices)),
+            given,
+        )
+        is None
+    )

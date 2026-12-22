@@ -79,7 +79,13 @@ def timing_preference(
     ):
         return None
     intent = ask_model(chat_for, _GUIDE, words, TimingIntent, timeout=5)
-    if isinstance(intent, ModelProblem) or intent.intent == "other":
+    if isinstance(intent, ModelProblem):
+        return clarify(
+            request,
+            "I couldn’t check that suggestion just now. The schedule is unchanged. "
+            "Which day and time would you like?",
+        )
+    if intent.intent == "other":
         return clarify(request, "I haven’t changed the plan. Which day and time would you like?")
     if intent.intent == "check":
         return clarify(request, timing(plan))

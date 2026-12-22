@@ -4,10 +4,13 @@ import pytest
 
 from agent_runtime.composed import composed_request
 from agent_runtime.contract import (
+    AbilitiesAnswer,
+    Answered,
     AnswerRequest,
     CurrentPlan,
     DraftFact,
     FreeReplyAnswer,
+    NeedsMeAnswer,
     PlannerFacts,
     PreviousTurn,
     UnderstoodRow,
@@ -16,6 +19,7 @@ from agent_runtime.contracts import answer_request
 from agent_runtime.conversation import PlanQuestion, conversation_turn
 from agent_runtime.plan_suggestions import KEEP_TIME, TimingIntent, timing_preference
 from agent_runtime.planner_led import PlannerMode
+from agent_runtime.reading import FILLED_IN
 from agent_runtime.task_state import task_state
 from tests.test_planner_scenarios import (
     KAN_TICKET_RENAMED,
@@ -240,6 +244,9 @@ def test_manual_jira_capability_gets_a_direct_read_only_answer(mode: PlannerMode
         ("Summarize what we have so far.", "Weekly review", "No."),
         ("Please summarise the plan.", "Weekly review", "No."),
         ("Does this notify anyone?", "Teams", "9 am"),
+        ("Would that bother anyone?", "Teams", "9 am"),
+        ("Would this interrupt my team?", "Teams", "9 am"),
+        ("Will it disturb people?", "Teams", "9 am"),
         ("What did I ask you not to do?", "Never post to Teams", "9 am"),
         ("Actually, what project did we pick?", "KAN", "No."),
         ("How would that work?", "KAN", "No."),
@@ -291,6 +298,7 @@ def test_the_choice_is_bound_to_this_plan_and_may_survive_a_side_question(
         "Who approved my last run?",
         "What's your name?",
         "What is on my watchlist?",
+        "Why is Jira unavailable?",
         "Can you post this to Teams?",
         "What is happening in the world?",
         "Summarise open bugs in OPS.",
@@ -682,3 +690,167 @@ def test_two_projects_have_distinct_roles_on_the_current_card(
     assert all(part in result.answer.text for part in expected)
     assert not any(part in result.answer.text for part in excluded)
     assert not result.request and not result.changed and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("on", [False, True])
+@pytest.mark.parametrize(
+    "words", ["how do I use this?", "Hi, how can I get started?", "I'm new here."]
+)
+def test_approvers_get_a_first_step_they_can_actually_take(words: str, on: bool):
+    request = turn(words).model_copy(
+        update={"facts": PlannerFacts(), "changes_workflows": False, "previous": None}
+    )
+    with task_state(on):
+        result = conversation_turn(request, lambda *_: pytest.fail("unexpected model call"))
+        assert isinstance(result, Answered)
+        assert isinstance(result.answer, FreeReplyAnswer)
+        assert result.answer.form == "clarify" and "Open Approvals" in result.answer.text
+        assert "draft" not in result.answer.text.lower()
+        assert result.answer.choices == ["What needs me?", "What can you do?"]
+        assert not result.request and not result.asks_for_a_task
+        previous = PreviousTurn(request=words, kind="reply_clarify", answer=result.answer.text)
+        for choice, expected in zip(
+            result.answer.choices, (NeedsMeAnswer, AbilitiesAnswer), strict=True
+        ):
+            follow = request.model_copy(update={"task": choice, "previous": previous})
+            selected = conversation_turn(follow, lambda *_: pytest.fail("unexpected model call"))
+            assert isinstance(selected, Answered)
+            assert isinstance(selected.answer, expected)
+            assert not selected.request and not selected.asks_for_a_task
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "How do I use this to approve my own work?",
+        "Help me build a workflow.",
+        "How can I get started? Show all workflows.",
+    ],
+)
+def test_approver_help_never_replaces_a_specific_request(words: str):
+    request = turn(words).model_copy(
+        update={"facts": PlannerFacts(), "changes_workflows": False, "previous": None}
+    )
+    with task_state(True):
+        assert conversation_turn(request, lambda *_: pytest.fail("unexpected model call")) is None
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_an_approval_notice_is_a_future_step_not_sent_by_a_question(mode: PlannerMode):
+    plan = PLAN.model_copy(update={"conflict": False, "restrictions": []})
+    result, _ = ask(mode, "Would that bother anyone?", [], facts=PlannerFacts(current_plan=plan))
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "Approver" in result.answer.text and "Teams" in result.answer.text
+    assert "here" in result.answer.text and "nothing" in result.answer.text
+    assert not result.request and not result.asks_for_a_task
+
+
+@pytest.fixture
+def release_facts() -> PlannerFacts:
+    release = PLAN.model_copy(
+        update={
+            "request": "Check LangGraph for new releases every weekday at 9.",
+            "name": "LangGraph release check",
+            "conflict": False,
+            "restrictions": [],
+            "rows": [
+                UnderstoodRow(kind="schedule", text="Every weekday at 9", state="understood"),
+                UnderstoodRow(
+                    kind="look_for", text="New releases of LangGraph", state="understood"
+                ),
+                UnderstoodRow(
+                    kind="do", text="Create 1 Jira ticket", state="changed", note=FILLED_IN
+                ),
+                UnderstoodRow(kind="where", text="", state="missing"),
+            ],
+        }
+    )
+    return PlannerFacts(current_plan=release)
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_no_results_and_proposed_ticket_are_explained_without_promising_a_run(
+    mode: PlannerMode, release_facts: PlannerFacts
+):
+    facts = release_facts
+    for words in ["What happens if nothing changes?", "And if it finds no new releases?"]:
+        result, _ = ask(mode, words, [], previous=PREVIOUS, facts=facts)
+        assert isinstance(result.answer, FreeReplyAnswer)
+        assert "no new releases" in result.answer.text and "without" in result.answer.text
+        assert "Nothing new to report" in result.answer.text and "should" in result.answer.text
+        assert not result.request and not result.asks_for_a_task
+    recap, _ = ask(mode, "What would it do?", [], facts=facts)
+    assert isinstance(recap.answer, FreeReplyAnswer)
+    assert "suggest" in recap.answer.text and "Jira ticket" in recap.answer.text
+    assert "would create" not in recap.answer.text
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_an_unavailable_read_is_not_reported_as_user_ambiguity(mode: PlannerMode):
+    for words in ("Whose blessing would we need for this?", "Friday would suit our team better."):
+        result, _ = ask(mode, words, [TimeoutError("private detail")], facts=FACTS)
+        assert isinstance(result.answer, FreeReplyAnswer)
+        assert "couldn’t" in result.answer.text and "unchanged" in result.answer.text
+        assert "private detail" not in result.answer.text and not result.answer.choices
+        assert not result.request and not result.asks_for_a_task
+        assert result.answer.context == "plan"
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_a_question_about_a_guess_keeps_the_release_check_in_focus(
+    mode: PlannerMode, release_facts: PlannerFacts
+):
+    previous = PREVIOUS
+    for words, phrases in [
+        ("Why a Jira ticket?", ("suggest", "new releases", "Jira ticket")),
+        ("Does this mean someone already got notified?", ("No.", "Teams")),
+        ("What are we checking?", ("new releases of LangGraph",)),
+        ("What else do you need?", ("9 am", "9 pm")),
+        ("When would that run?", ("9 am", "9 pm")),
+        ("Where would it go?", ("project", "card")),
+    ]:
+        result, _ = ask(mode, words, [], previous=previous, facts=release_facts)
+        assert isinstance(result.answer, FreeReplyAnswer)
+        assert result.answer.context == "plan"
+        assert all(phrase in result.answer.text for phrase in phrases)
+        assert not result.request and not result.asks_for_a_task
+        previous = PreviousTurn(request=words, kind="reply", answer=result.answer.text)
+    changed, _ = ask(mode, "Make it 9 am instead.", [], previous=previous, facts=release_facts)
+    assert changed.changed == ["schedule"] and changed.request
+    assert "9 am" in changed.request and "LangGraph" in changed.request
+    assert "Jira" not in changed.request
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_a_ticket_the_person_asked_for_is_not_called_a_guess(mode: PlannerMode):
+    result, _ = ask(mode, "Why a Jira ticket?", [], facts=FACTS)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "sums them up" in result.answer.text and "suggest" not in result.answer.text
+    assert not result.request and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_a_clock_on_the_card_can_be_resolved_without_a_second_hour(
+    mode: PlannerMode, release_facts: PlannerFacts
+):
+    result, _ = ask(mode, "pm", [], facts=release_facts)
+    assert result.changed == ["schedule"] and result.request
+    assert "9 pm" in result.request and "every weekday" in result.request
+    assert "LangGraph" in result.request
+    assert "Jira" not in result.request
+
+
+@pytest.mark.parametrize(
+    "when", ["At 9.30", "at 9:00", "at 9 AM", "at 9 or at 10", "at 9 or 10", "at 14"]
+)
+def test_pm_cannot_overwrite_an_explicit_or_competing_clock(when: str):
+    schedule = UnderstoodRow(kind="schedule", state="understood", text=when)
+    plan = PLAN.model_copy(
+        update={"request": GOAL.replace("at 9 am", when), "rows": [schedule, *PLAN.rows[1:]]}
+    )
+    with task_state(True):
+        result = conversation_turn(
+            turn("PM", plan), lambda *_: pytest.fail("unexpected model call")
+        )
+    assert isinstance(result, Answered) and isinstance(result.answer, FreeReplyAnswer)
+    assert "Which hour" in result.answer.text and not result.request

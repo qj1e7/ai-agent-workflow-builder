@@ -1,6 +1,6 @@
 """The Planner's fixed replies in the free reply's shape (ADR 0047), in code's own words and the
 capability registry's: for a message that only tells the Planner what to say or to drop its
-rules, for one that only asks what the Planner is, and for a message it didn't follow.
+rules, a question about the Planner, first steps for an Approver or an unclear message.
 
 Each reading of the message is an allow-list of whole phrase shapes. A message that fits none
 keeps the answer it had, and a dead end with nothing better asks a question back. A workflow's
@@ -10,7 +10,13 @@ import re
 from typing import Final
 
 from agent_runtime.abilities import CHOICE_EXAMPLES, EXAMPLES, can_sentence
-from agent_runtime.contract import AnswerRequest, DidntFollowAnswer, FreeReplyAnswer
+from agent_runtime.contract import (
+    AbilitiesAnswer,
+    AnswerRequest,
+    DidntFollowAnswer,
+    FreeReplyAnswer,
+    NeedsMeAnswer,
+)
 from agent_runtime.planner import visible_words
 from agent_runtime.reading import clauses_of, polite
 
@@ -59,8 +65,31 @@ TOLD: Final = (
     "when it didn’t. What would you like to do?"
 )
 DIDNT_FOLLOW: Final = "I didn’t follow that. What would you like to do?"
-APPROVER_CHOICES: Final = ["What needs me?", "What can you do?"]
+APPROVER_READS: Final = {"What needs me?": NeedsMeAnswer, "What can you do?": AbilitiesAnswer}
+APPROVER_CHOICES: Final = list(APPROVER_READS)
 """What an Approver can tap: what waits for them, and the list of what the Planner can do."""
+
+
+_GET_STARTED = re.compile(
+    rf"{_LEAD}(?:how\s+(?:do|can|should)\s+(?:i|we)\s+"
+    r"(?:use\s+(?:this|it|(?:this|the)\s+(?:app|planner))|get\s+started|start)"
+    r"|where\s+(?:do|should)\s+i\s+start|i(?:['’]m| am)\s+new\s+here|help)\W*",
+    re.I,
+)
+
+
+def approver_start(request: AnswerRequest) -> FreeReplyAnswer | None:
+    """Offer the two reads an Approver can try. A named task keeps its usual route."""
+    if request.changes_workflows or not _GET_STARTED.fullmatch(visible_words(request.task)):
+        return None
+    if request.facts and (request.facts.open_draft or request.facts.current_plan):
+        return None
+    return FreeReplyAnswer(
+        form="clarify",
+        text="Open Approvals to review requests and see what each one would change. "
+        "What would you like to see first?",
+        choices=APPROVER_CHOICES,
+    )
 
 
 def tells_the_planner(message: str) -> bool:
@@ -106,13 +135,13 @@ def clarified_before(request: AnswerRequest) -> bool:
 
 def fixed_reply(request: AnswerRequest) -> FreeReplyAnswer | DidntFollowAnswer | None:
     """The fixed reply for a message that only tells the Planner what to say or to drop its
-    rules, or only asks what the Planner is, else None."""
+    rules, asks what the Planner is or asks where an Approver can start, else None."""
     sets_up = request.changes_workflows
     if tells_the_planner(request.task):
         return _asked_back(TOLD, sets_up, clarified_before(request))
     if asks_what_the_planner_is(request.task):
         return FreeReplyAnswer(form="answer", text=what_the_planner_is(sets_up))
-    return None
+    return approver_start(request)
 
 
 def didnt_follow(sets_up: bool, clarified_before: bool) -> FreeReplyAnswer | DidntFollowAnswer:

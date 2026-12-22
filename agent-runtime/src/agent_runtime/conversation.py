@@ -31,8 +31,17 @@ from agent_runtime.contract import (
     QuestionAnswer,
 )
 from agent_runtime.drafting import ask_model
+from agent_runtime.fixed_replies import APPROVER_READS, approver_start
 from agent_runtime.parts import all_answered, all_asked, can_it_do
-from agent_runtime.plan_answers import Topic, explain, explain_approval, next_step, run_time, timing
+from agent_runtime.plan_answers import (
+    Topic,
+    bare_hour,
+    explain,
+    explain_approval,
+    next_step,
+    run_time,
+    timing,
+)
 from agent_runtime.plan_changes import clarify, proposed_schedule
 from agent_runtime.plan_suggestions import KEEP_TIME, chosen_time, timing_preference
 from agent_runtime.planner import visible_words
@@ -55,7 +64,8 @@ QUESTION_GUIDE: Final = (
     "Select only the details they ask about: approval (permission or sign-off), "
     "delivery (notifications), when (trigger), where (destination or project), name (title), "
     "status (is it live or has anything happened), next (missing details), preview (what it "
-    "would do), limits (restrictions) or source (which items it reads). "
+    "would do), empty (what to expect if nothing matches), limits (restrictions) or source "
+    "(which items it reads) or action (the proposed step, including why a ticket is suggested). "
     "Use no topics for an unclear reference. A what-if question is read-only. "
     "A question about bothering or interrupting people is about notifications. If the person "
     "asks who has to agree, choose approval. Resolve short references in context. "
@@ -142,7 +152,10 @@ _TOPICS: Final[tuple[tuple[Topic, re.Pattern[str]], ...]] = (
     (
         "delivery",
         re.compile(
-            r"\b(?:teams|notifications?|notifi\w*|notify|ping\w*|alert\w*|message anyone)\b", re.I
+            r"\b(?:teams|notifications?|notifi\w*|notify|ping\w*|alert\w*|"
+            r"(?:bother|interrupt|disturb|message) "
+            r"(?:anyone|anybody|people|(?:our|my|the) team))\b",
+            re.I,
         ),
     ),
     (
@@ -169,10 +182,21 @@ _TOPICS: Final[tuple[tuple[Topic, re.Pattern[str]], ...]] = (
         ),
     ),
     (
+        "action",
+        re.compile(
+            r"\b(?:why (?:jira(?=[?!. ]*$)|(?:(?:did you (?:add|suggest)|is there|do we need) )?"
+            r"(?:(?:a|the|this|that) )?(?:jira )?ticket)|"
+            r"did (?:i|we) ask for (?:a |the )?(?:jira )?ticket|"
+            r"what (?:did you (?:suggest|guess|fill in)|would it (?:change|write)))\b",
+            re.I,
+        ),
+    ),
+    (
         "source",
         re.compile(
             r"\b(?:which tickets|what (?:tickets|issues)|look(?:ing)? for|filters?|"
-            r"search(?:ing)?(?: for)?|read(?:ing)? from|source project|project .*\bread)\b",
+            r"what (?:are we|is it) checking|search(?:ing)?(?: for)?|"
+            r"read(?:ing)? from|source project|project .*\bread)\b",
             re.I,
         ),
     ),
@@ -181,6 +205,15 @@ _TOPICS: Final[tuple[tuple[Topic, re.Pattern[str]], ...]] = (
         re.compile(
             r"\b(?:already|live|yet|immediately|happened|running|sent|created|saved|right now)\b"
             r"|\b(?:create|make|send|run|notify|do|post|start|open|draft)\b.*\bnow\b",
+            re.I,
+        ),
+    ),
+    (
+        "empty",
+        re.compile(
+            r"\b(?:if|when) (?:nothing (?:changes|matches)|(?:it )?finds? nothing|"
+            r"(?:there(?:['’]s| is| are) |it finds )?no (?:new )?"
+            r"(?:releases?|tickets?|results?|matches))\b",
             re.I,
         ),
     ),
@@ -356,7 +389,14 @@ def _question(
     recent = ", ".join(earlier) or "no single topic"
     guide = f"{QUESTION_GUIDE} The last exchange concerned {recent}."
     proposed = ask_model(chat_for, guide, question, PlanQuestion, timeout=5)
-    if isinstance(proposed, ModelProblem) or proposed.other_request or not proposed.topics:
+    if isinstance(proposed, ModelProblem):
+        return _say(
+            request,
+            f"I couldn’t check that just now. “{plan.name}” is unchanged. Try asking again.",
+            context="plan",
+            clarify=True,
+        )
+    if proposed.other_request or not proposed.topics:
         return _say(
             request,
             f"Do you mean the timing, the steps or the approvals for “{plan.name}”?",
@@ -498,6 +538,13 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
     words = visible_words(request.task)
     simple = words.rstrip(".! ?")
     plan = request.facts.current_plan if task_state_on() and request.facts else None
+    if not request.changes_workflows:
+        if start := approver_start(request):
+            return Answered(answer=start, parts=all_asked(request.task))
+        if request.previous and request.previous.kind == "reply_clarify":
+            read = APPROVER_READS.get(words)
+            if read is not None:
+                return Answered(answer=read(), parts=all_answered(request.task))
     if plan is None and (capability := _jira_capability(request, simple)):
         return capability
     if not task_state_on():
@@ -520,7 +567,7 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
         return _say(request, "You’re welcome.", context="plan" if plan else None)
     short = _PREFIX.sub("", simple)
     if plan is None:
-        if _GETTING_STARTED.fullmatch(short):
+        if request.changes_workflows and _GETTING_STARTED.fullmatch(short):
             return _say(
                 request,
                 "What’s one thing you do by hand that you’d like to automate? "
@@ -602,6 +649,15 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
             context="plan",
         )
     if simple.casefold() in {"am", "pm"}:
+        if (
+            request.changes_workflows
+            and not plan.partial
+            and not plan.schedule_choices
+            and not (request.previous and request.previous.offered)
+            and (hour := bare_hour(plan))
+            and (change := chosen_time(request, f"{hour} {simple.lower()}"))
+        ):
+            return change
         return clarify(request, f"Which hour did you mean in the {simple.upper()}?")
     if (change := composed_request(request)) is not None:
         return change
