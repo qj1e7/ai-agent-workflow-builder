@@ -23,6 +23,7 @@ import {
   isDefaultProject,
   cardBlockers,
   needsSummaryDestination,
+  summarySearch,
   nextQuestion,
   answerFirst,
   openParts,
@@ -338,6 +339,8 @@ describe('step 3, when it runs', () => {
     ['Each Monday at 09:30', { often: 'week', day: 'monday', at: '09:30' }],
     ['Daily at noon', { often: 'every_day', day: '', at: '12:00' }],
     ['Every Wednesday', { often: 'week', day: 'wednesday', at: '' }],
+    ['Weekly', { often: 'week', day: '', at: '' }],
+    ['Weekly at 9 am', { often: 'week', day: '', at: '09:00' }],
     ['Monday to Friday at 8.15am', { often: 'weekdays', day: '', at: '08:15' }],
     ['At 7pm', { often: '', day: '', at: '19:00' }],
     ['Fortnightly', { often: '', day: '', at: '' }],
@@ -746,15 +749,19 @@ describe('the Planner’s set-up card', () => {
       ...extra,
     })
 
-    it('asks for an output before planning a summary in an available project', () => {
-      const rows = (action: string, where = '') => cardFrom('Bug report', [missing('schedule'), missing('look_for', 'Open bug tickets in MOCK'), missing('do', action), missing('where', where)], '').rows
+    it('never builds a summary without a destination, regardless of the project list', () => {
+      const rows = (action: string, where = '', search = 'Open bug tickets in MOCK') =>
+        cardFrom('Bug report', [missing('schedule'), missing('look_for', search), missing('do', action), missing('where', where)], '').rows
       const summary = rows('Sum them up')
-      expect(needsSummaryDestination(summary, undefined)).toBe(true)
-      expect(needsSummaryDestination(summary, ['MOCK'])).toBe(true)
-      expect(needsSummaryDestination(summary, ['KAN'])).toBe(false)
-      expect(needsSummaryDestination(rows('Sum them up', 'In the chat'), ['MOCK'])).toBe(false)
-      expect(needsSummaryDestination(rows('Create one ticket that sums them up'), ['MOCK'])).toBe(false)
-      expect(needsSummaryDestination(ticket().rows, ['MOCK'])).toBe(false)
+      expect(needsSummaryDestination(summary)).toBe(true)
+      expect(summarySearch(summary)?.key).toBe('MOCK')
+      expect(needsSummaryDestination(rows('Sum them up', '', 'Open bug tickets'))).toBe(true)
+      expect(summarySearch(rows('Sum them up', '', 'Open bug tickets'))).toMatchObject({ key: null })
+      expect(summarySearch(rows('Sum them up', '', 'Tickets in MOCK-12'))).toBeNull()
+      expect(summarySearch(rows('Sum them up', '', 'Open bug tickets in MOCK and OPS'))).toBeNull()
+      expect(needsSummaryDestination(rows('Sum them up', 'In the chat'))).toBe(false)
+      expect(needsSummaryDestination(rows('Create one ticket that sums them up'))).toBe(false)
+      expect(needsSummaryDestination(ticket().rows)).toBe(false)
     })
 
     it('keeps a search input separate from any write destination and checks a changed search', () => {

@@ -362,7 +362,7 @@ def test_a_state_answer_shows_the_persons_own_state_as_the_portal_does() -> None
     ]
     one = CheckWorkflowsAnswer(workflow_words="the morning new-ticket check")
     assert words_of(Answered(answer=one, parts=[])) == (
-        "“Morning new-ticket check” is on. Last run Sat 14 Nov, done."
+        "This workflow is live. Last run Sat 14 Nov, done."
     )
     every = words_of(Answered(answer=CheckWorkflowsAnswer(), parts=[])).splitlines()
     assert every[0] == "You have 3 workflows. 1 stopped, 1 paused."
@@ -374,9 +374,10 @@ ONLY_PLANTED = PlannerFacts(
 )
 
 
-def test_one_workflow_is_answered_as_the_portal_says_it_with_its_name_quoted() -> None:
+def test_a_workflow_name_stays_out_of_the_status_sentence() -> None:
     shown = words_of(Answered(answer=CheckWorkflowsAnswer(), parts=[]), ONLY_PLANTED)
-    assert shown == f"“{PLANTED}” is on. It hasn’t run yet."
+    assert PLANTED not in shown
+    assert shown == "There’s no run in progress. This workflow is live and hasn’t run yet."
 
 
 def test_explaining_the_only_workflow_shows_its_sentence_and_several_ask_which() -> None:
@@ -652,3 +653,14 @@ def test_the_langgraph_offer_lays_out_a_release_check_while_langgraph_isn_t_watc
 
 def test_every_count_under_needs_you_has_words_for_the_judge():
     assert set(NEEDS_WORDS) == set(NeedsYouFact.model_fields) - {"total"}
+
+
+def test_an_incomplete_ticket_shows_its_per_run_choice_and_the_open_question():
+    ticket = card("Weekly check", "Create 1 Jira ticket")
+    ticket.rows[1] = UnderstoodRow(kind="look_for", text="", state="missing")
+    reply = Answered(answer=ticket.model_copy(update={"ask_before_writes": False}))
+    shown = words_of(reply, operator=True)
+    assert "Which tickets should it find?" in shown
+    assert "without asking an Approver" in shown and "going live" in shown
+    assert "[Set up]" not in shown and "[Never mind]" in shown
+    assert "without asking an Approver" not in words_of(Answered(answer=ticket))

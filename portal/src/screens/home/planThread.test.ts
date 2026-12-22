@@ -34,7 +34,8 @@ describe('one plan through a conversation', () => {
     const cards = planThread([...earlier, reply(3, question), reply(4, revised), reply(5, revised), reply(6, plan)])
     expect(cards.live).toBe(6)
     expect([...cards.replaced]).toEqual([1, 4])
-    expect(cards.before.get(4)).toEqual(plan)
+    expect(cards.before.get(4)).toEqual({ id: 1, plan })
+    expect(cards.before.get(5)).toEqual({ id: 4, plan: revised })
     expect(cards.before.has(6)).toBe(false)
   })
 

@@ -211,7 +211,7 @@ describe('a set-up card', () => {
   it('never guesses a time: with no time said, the time is asked in the When row, with choices and Another time', () => {
     const html = draw(SETUP)
     expect(html.match(/data-mark="ask"/g)).toHaveLength(1)
-    expect(text(html)).toContain('Question: When At what time?')
+    expect(text(html)).toContain('Question: When Every Friday, Singapore time At what time?')
     expect(buttons(html)).toEqual(expect.arrayContaining(['8:00', '9:00', '13:00', '17:00', 'Another time']))
     expect(text(html)).toMatch(/Pick \d more to finish/)
   })
@@ -926,7 +926,9 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
 
   it('answers about the one workflow there is: live or paused, and how its last run went, in its row’s words', () => {
     const stopped = stoppedUseCase as UseCaseView
-    expect(answerOf(ask({ trace_id: null, answer: 'check_workflows', use_case_id: null, parts: [] }, { useCases: [stopped] }))).toMatch(/^“LangGraph release check” is live\. Last run .+\./)
+    const said = answerOf(ask({ trace_id: null, answer: 'check_workflows', use_case_id: null, parts: [] }, { useCases: [stopped] }))
+    expect(said).toMatch(/^This workflow is live\. Last run .+\./)
+    expect(said).toContain(stopped.name)
   })
 })
 

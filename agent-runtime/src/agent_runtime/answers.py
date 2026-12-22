@@ -86,6 +86,7 @@ from agent_runtime.conversation import (
     conversation_explanation,
     conversation_turn,
     draft_reply,
+    recurring_ticket,
     without_plan,
 )
 from agent_runtime.drafting import ask_model
@@ -147,6 +148,7 @@ from agent_runtime.reading import (
     BY_HAND,
     FILLED_IN,
     FILLER,
+    JIRA_TICKET,
     ME_WORDS,
     POLITE,
     READ_FROM,
@@ -792,8 +794,6 @@ def _watches[A: SetupCardAnswer | PartAnswer | CantAnswer](rest: A, software: st
 
 WATCH_ROW: Final = "New releases of {}"
 RELEASE_CHECK: Final = "{} release check"
-ITS_TICKET: Final = "Create 1 Jira ticket"
-"""The sketch's words for a release check's write."""
 _PLAIN_TICKETS: Final = frozenset(
     f"Create one ticket that {what}" for what in ("lists them", "counts them", "sums them up")
 )
@@ -962,7 +962,7 @@ def _release_check_beside(
         if own and stretch is not None
         else missing_row("schedule")
     )
-    filled = UnderstoodRow(kind="do", text=ITS_TICKET, state="changed", note=FILLED_IN)
+    filled = UnderstoodRow(kind="do", text=JIRA_TICKET, state="changed", note=FILLED_IN)
     rows = [schedule, missing_row("look_for"), filled, missing_row("where")]
     card = _watches(SetupCardAnswer(name=name, rows=rows), software)
     return card.model_copy(update={"also": rest})
@@ -1001,11 +1001,11 @@ def _release_check(
     writes one. Every part it can't do comes back beside it, as beside a watch, never the
     watchlist instead."""
     name = plain(RELEASE_CHECK.format(software), NAME_LIMIT)
-    filled = UnderstoodRow(kind="do", text=ITS_TICKET, state="changed", note=FILLED_IN)
+    filled = UnderstoodRow(kind="do", text=JIRA_TICKET, state="changed", note=FILLED_IN)
     rows = [
         filled
         if r.kind == "do" and r.state == "missing" and not r.text
-        else r.model_copy(update={"text": ITS_TICKET})
+        else r.model_copy(update={"text": JIRA_TICKET})
         if r.kind == "do" and r.text in _PLAIN_TICKETS
         else r
         for r in task.rows
@@ -1525,6 +1525,8 @@ def _answer_of(
     refused = _refusal(text) or _own_work_quoted(read, text)
     if refused is not None:
         return refused
+    if changes_workflows and (ticket := recurring_ticket(text)):
+        return ticket
     asked = _asked_of_approval(read, text)
     said = _constraints_said(read, text, asked.no_step) if task_state_on() else []
     covered = [*asked.covered, *(c.span for c in said)]

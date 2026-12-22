@@ -423,7 +423,7 @@ export function workflowsSay(rows: readonly Row[], asker: Asker = 'operator'): s
 /**
  * Check my workflows when there is one workflow: whether it is on, how its last run went in its row’s own words, and its next run
  * in the panel’s own Next run words, so a held schedule or a refused move says Not running there too. Paused says it once. One with
- * no schedule says it runs only on Run now, a whole sentence. Its name is quoted, so it reads as a name and never as the Planner’s words.
+ * no schedule says it runs only on Run now, a whole sentence. The name stays in the workflow row below, separate from the Planner’s words.
  * One turned off because a system moved names `step`, the next step its page’s banner offers (`movedStep`).
  */
 export function oneWorkflowSay(useCase: UseCaseView, now: Date, nameOf: NameOf, asker: Asker = 'operator', step: string | null = null): string {
@@ -433,7 +433,8 @@ export function oneWorkflowSay(useCase: UseCaseView, now: Date, nameOf: NameOf, 
   const ran = useCase.last_run ? `${last.charAt(0).toUpperCase()}${last.slice(1).replace(/[.!?]+$/, '')}.` : 'It hasn’t run yet.'
   const said = nextRunWords(useCase, now)
   const next = isOff(useCase.state) ? '' : said === RUN_NOW_ONLY ? ` ${said}` : ` Next run: ${said}.`
-  return `${quote(useCase.name)} is ${life}.${why} ${ran}${next}`
+  if (useCase.state === 'on' && !useCase.last_run) return `There’s no run in progress. This workflow is live and hasn’t run yet.${next}`
+  return `This workflow is ${life}.${why} ${ran}${next}`
 }
 
 export interface CapabilityGroups {

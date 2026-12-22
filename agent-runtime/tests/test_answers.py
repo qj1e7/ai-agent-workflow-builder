@@ -4164,3 +4164,17 @@ def test_a_checked_part_says_i_can_only_of_what_is_ready_here():
         "/v1/planner/check-part", json=check_body("do", "Archive the old tickets")
     )
     assert "read Confluence pages" in everything.json()["note"]
+
+
+@pytest.mark.parametrize("fields", [read(), read(schedule="Every Friday")])
+def test_a_plain_weekly_ticket_needs_no_model_guess_about_a_search(fields: TaskRead):
+    task = "Every Friday create a ticket in MOCK, no need to ask anyone"
+    answer = answer_of(fields, task)
+    assert isinstance(answer, SetupCardAnswer) and not answer.ask_before_writes
+    assert rows_of(answer) == [
+        ("schedule", "Every Friday", "understood"),
+        ("look_for", "", "missing"),
+        ("do", "Create 1 Jira ticket", "understood"),
+        ("where", "Jira project MOCK", "understood"),
+    ]
+    assert not any(p.mark == "cant" for p in parts_of(fields, task, answer))

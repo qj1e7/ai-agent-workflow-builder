@@ -54,6 +54,10 @@ def timing(plan: CurrentPlan) -> str:
         return "We haven’t picked when it should run yet."
     if when == BY_HAND_ROW:
         return "It would run only when you start it."
+    if when in ("Weekly", "Every week"):
+        return "It would run weekly. Which day and time should I use?"
+    if when in ("Daily", "Every day"):
+        return "It would run daily. What time should I use?"
     if hour := bare_hour(plan):
         return f"You said “{when}”. Did you mean {hour} am or {hour} pm?"
     return run_time(when)

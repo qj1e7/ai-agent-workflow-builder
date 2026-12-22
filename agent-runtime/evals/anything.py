@@ -615,6 +615,8 @@ def _buttons(shown: PlannerAnswer) -> list[str]:
     its own (`_software_card`)."""
     match shown:
         case SetupCardAnswer():
+            if any(row.kind == "look_for" and row.state == "missing" for row in shown.rows):
+                return ["[Never mind]"]
             return ["[Never mind] [Set up]"]
         case PartAnswer():
             return ["[Never mind] [Set up the part I can]"]
@@ -738,6 +740,16 @@ def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> 
         case SetupCardAnswer() | PartAnswer():
             lines = [f"Here’s what I understood. A workflow named “{shown.name}”:"]
             lines += [_row(row) for row in shown.rows]
+            if not shown.ask_before_writes and any(
+                row.kind == "do"
+                and row.state == "understood"
+                and row.text == "Create 1 Jira ticket"
+                for row in shown.rows
+            ):
+                lines.append(
+                    "Each run would create a ticket without asking an Approver. "
+                    "Your team’s rules for going live still apply."
+                )
             return lines + (
                 [_cant_line(c) for c in shown.cant] if isinstance(shown, PartAnswer) else []
             )
@@ -869,12 +881,16 @@ def _workflows(facts: PlannerFacts, workflow_words: str | None, operator: bool) 
 def _one_workflow(row: WorkflowFact) -> str:
     """The Portal's sentence about one workflow (oneWorkflowSay in answers.ts). The facts carry no
     next run, so it is left out here."""
-    life = "a draft" if row.state == "draft" else row.state
+    if row.state == "on" and row.last_run is None:
+        return "There’s no run in progress. This workflow is live and hasn’t run yet."
+    life = {"draft": "a draft", "on": "live", "changed_outside": "turned off"}.get(
+        row.state, row.state
+    )
     at = row.last_run_at
     day = "" if at is None else f" {at:%a} {at.day} {at:%b}"
     last = row.last_run
     ran = "It hasn’t run yet." if last is None else f"Last run{day}, {last.lower()}."
-    return f"“{row.name}” is {life}. {ran}"
+    return f"This workflow is {life}. {ran}"
 
 
 NEEDS_WORDS: Final = {
@@ -908,6 +924,8 @@ def _which(workflow_words: str | None) -> str:
 
 
 def _row(row: UnderstoodRow) -> str:
+    if row.kind == "look_for" and row.state == "missing" and not row.text:
+        return "- look_for: Which tickets should it find?"
     state = "" if row.state == "understood" else f" ({row.state})"
     note = f" {row.note}" if row.note else ""
     return f"- {row.kind}: {row.text or '(empty)'}{state}{note}"

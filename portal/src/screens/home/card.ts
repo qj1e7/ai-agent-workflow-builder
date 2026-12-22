@@ -149,16 +149,23 @@ export function textsOf(rows: readonly Row[], kind: RowKind): string[] {
 }
 
 /**
- * A summary with an available search project still needs a destination. Wait for it before
- * asking the builder for steps. If the project needs checking, the plan can ask for a
- * replacement under Watch. An explicit ticket action still needs the plan's project picker.
+ * A summary with no destination is still a question. Building steps now can invent a
+ * ticket in the team's default project. This stays true even while projects are loading.
  */
-export function needsSummaryDestination(rows: readonly Row[], projects: readonly string[] | undefined): boolean {
-  if (rows.length !== 4 || !rows.some(row => row.kind === 'where' && row.state === 'missing')) return false
-  if (!rows.some(row => row.kind === 'do' && row.state === 'understood' && row.text === 'Sum them up')) return false
-  const search = rows.find(row => row.kind === 'look_for')
-  const key = search && /\btickets in ([A-Z][A-Z0-9_]{1,9})$/.exec(search.text)?.[1]
-  return !!key && (projects === undefined || projects.includes(key))
+export function needsSummaryDestination(rows: readonly Row[]): boolean {
+  return rows.length === 4 && rows.some(row => row.kind === 'where' && row.state === 'missing')
+    && rows.some(row => row.kind === 'do' && row.state === 'understood' && row.text === 'Sum them up')
+    && rows.some(row => row.kind === 'look_for' && /\btickets\b/i.test(row.text))
+}
+
+/** The search that can take one project choice. A plain report filter may have no key yet. */
+export function summarySearch(rows: readonly Row[]): { readonly row: Row; readonly key: string | null } | null {
+  if (!needsSummaryDestination(rows)) return null
+  const row = rows.find(item => item.kind === 'look_for')
+  if (row?.state !== 'understood') return null
+  const match = /\btickets(?: in ([A-Z][A-Z0-9_]{1,9}))?$/.exec(row.text)
+  if (!match || /\btickets in\b/.test(row.text.slice(0, match.index))) return null
+  return { row, key: match[1] ?? null }
 }
 
 export function taskWithoutSchedule(rows: readonly Row[]): string {
@@ -477,6 +484,7 @@ export function readWhen(said: string): When {
     often = 'week'
     day = named
   } else if (/\b(?:every|each) (?:day|morning|evening)\b|\bdaily\b/.test(text)) often = 'every_day'
+  else if (/^(?:weekly|(?:every|each) week)(?: at \d[\d:. ]*(?:am|pm)?)?$/.test(text.trim())) often = 'week'
   else if (at === '' && byHand(text)) often = 'manual'
   return { often, day, at, filledFrom: said }
 }
@@ -600,6 +608,8 @@ function timeQuestion(form: Form): Question {
   return { kind: 'when', field: 'at', words: hour === null ? 'At what time?' : `At ${orList(choices.map((choice) => choice.label))}?`, choices }
 }
 
+export const READ_PROJECT_QUESTION = 'Which Jira project should I read from?'
+
 const ASK_INPUT: Readonly<Partial<Record<InputKind, string>>> = {
   jira_project: ASK_PROJECT,
   github_repo: 'Which GitHub repository should it read?',
@@ -614,7 +624,7 @@ function inputQuestions(form: Form, plan: PlanView | null, projects: readonly st
       if (valueProblem(input.kind, valueOf(form, agent, input.name)) === null) return []
       const search = input.kind === 'jira_project' && readsJiraOnly(agent)
       if ((input.kind === 'jira_project' && skip.jira && !search) || (input.kind === 'github_repo' && skip.repo)) return []
-      const words = search ? 'Which Jira project should I read from?' : ASK_INPUT[input.kind] ?? `What should the ${lowerFirst(input.name)} be?`
+      const words = search ? READ_PROJECT_QUESTION : ASK_INPUT[input.kind] ?? `What should the ${lowerFirst(input.name)} be?`
       return [{ kind: 'input', agent: agent.index, input: input.name, words, ...(input.kind === 'jira_project' ? { choices: projects } : {}) }]
     }),
   )

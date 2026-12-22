@@ -50,8 +50,11 @@ import {
   EACH_TICKET_WAITS,
   removeStep,
   stepRemoved,
+  stepRemovedByWords,
   isChosenProject,
   needsSummaryDestination,
+  summarySearch,
+  READ_PROJECT_QUESTION,
   JIRA_CHOICE,
   PROJECT_BOX,
   REPO_CHOICE,
@@ -88,7 +91,7 @@ import {
   type CardPhase,
 } from './card'
 import { DiscardDialog } from '../workflows/Sections'
-import { CardMemoryContext, type Keeping } from './cardMemory'
+import { CardMemoryContext, PriorSearch, type Keeping } from './cardMemory'
 import { useHandOver } from './handOver'
 import { ASKED_NEXT, partMark, type Mark } from './parts'
 import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP, stepWords } from './approvalStep'
@@ -465,9 +468,16 @@ function KeptAsSaid({ constraints }: Pick<Form, 'constraints'>) {
   )
 }
 
-export function SetupCard({ start, anyBlock = null }: { start: CardStart; anyBlock?: ReactNode }) {
+interface SetupProps {
+  start: CardStart
+  anyBlock?: ReactNode
+  /** A report composed in this chat can change its source without losing the other turns. */
+  correctSource?: ((text: string) => void) | null
+}
+
+export function SetupCard({ start, anyBlock = null, correctSource = null }: SetupProps) {
   const live = useContext(CardLive)
-  const card = <SettingUp start={start} anyBlock={anyBlock} />
+  const card = <SettingUp start={start} anyBlock={anyBlock} correctSource={correctSource} />
   return (
     <>
       {live ? <KeptAsSaid constraints={start.form.constraints} /> : null}
@@ -496,7 +506,7 @@ function repoFind(software: string | null, notAllowed: boolean, found: ReturnTyp
   return { state: 'found', matches: answer.matches.map((match) => ({ repo: match.repo, what: match.what, searched: match.found_by === 'github_search', stars: match.stars ?? null })) }
 }
 
-function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode }) {
+function SettingUp({ start, anyBlock, correctSource }: SetupProps) {
   const main = useMainButton()
   const live = useContext(CardLive)
   const memory = useContext(CardMemoryContext)
@@ -537,7 +547,8 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const library = useAgentCards()
   const me = useMe()
   const tools = useTools()
-  const { data: availableProjects } = useJiraProjects()
+  const projectList = useJiraProjects()
+  const availableProjects = projectList.data
   const projects = availableProjects ?? NO_PROJECTS
   const teamProject = useTeamDefaults().data?.rows.find((row) => row.key === 'jira_project')?.value ?? null
   const latch = useLatch()
@@ -549,7 +560,16 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   // A project picked on the card is not part of the request the plan answers, so picking it never asks the Planner again.
   const planRows = form.rows.filter((row) => !isChosenProject(row, form))
   // An empty task also keeps a cached failure for an unfinished summary out of this card.
-  const task = needsSummaryDestination(planRows, availableProjects) ? '' : taskWithoutSchedule(planRows)
+  const task = needsSummaryDestination(planRows) ? '' : taskWithoutSchedule(planRows)
+  // The list names write destinations. A read can use another project that Jira can see.
+  const summary = summarySearch(planRows)
+  const source = summary?.key ?? null
+  const priorSearch = useContext(PriorSearch)
+  const [keptSource, setKeptSource] = useState(() => {
+    const confirmed = kept ? kept.keptSource : priorSearch
+    return source && confirmed === source ? source : null
+  })
+  const checkSource = !!summary && !projectList.isError && projects.length > 0 && (!source || (source !== keptSource && !projects.includes(source)))
   const rowsReady = task !== '' && cardBlockers(planRows.filter((row) => !(row.kind === 'where' && row.state === 'missing'))).length === 0
   const planned = start.plan?.task === task ? start.plan.answer : undefined
   const planQuery = usePlanFor(task, rowsReady && phase.kind === 'open', planned)
@@ -590,7 +610,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   // removes the step, or travels to another card or a reopened draft.
   const [allowsNotice, allowNotice] = useState(false)
   const needsNotice = notice && !allowsNotice
-  const openCount = openPartsFor(form, plan, matches) + (needsNotice ? 1 : 0)
+  const openCount = openPartsFor(form, plan, matches) + (needsNotice ? 1 : 0) + (checkSource ? 1 : 0)
   useEffect(() => {
     memory.open.set(openCount)
   }, [memory, openCount])
@@ -630,7 +650,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     if (now.phase.kind !== 'open' || settingUp.current || now.keeping !== 'keeps' || session.cacheScope() !== owner) return null
     const saved = draft.current ?? newIdempotencyKey()
     draft.current = saved
-    memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps', edited })
+    memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps', edited, keptSource })
     const pending = { kind: 'saving' } as const
     memory.save.set(pending)
     return draftOrder.saved(saveDraft.mutateAsync({ draftId: saved, draft: { content: draftContent(now.form, now.plan) } })).then(
@@ -658,7 +678,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   })
 
   useEffect(() => {
-    memory.keep({ form, draft: draft.current, phase, keeping, edited })
+    memory.keep({ form, draft: draft.current, phase, keeping, edited, keptSource })
   })
 
   const made = held.kind === 'creating' ? press.made : undefined
@@ -956,12 +976,15 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
       />
     ) : null
   const whenQs = questions.filter((q): q is Extract<Question, { kind: 'when' }> => q.kind === 'when')
+  const { often, day } = form.when
+  const repeat = often === 'week' && day ? `Every ${upperFirst(day)}` : often === 'weekdays' || often === 'every_day' ? OFTEN_NAMES[often] : null
   const whenPiece =
     whenQs.length > 0
       ? {
           mark: 'ask' as const,
           body: (
             <>
+              {repeat && whenQs.length === 1 && whenQs[0]?.field === 'at' ? <span>{repeat}, {teamTime()}</span> : null}
               {whenQs.map((q) => (
                 <span key={q.field} className={styles['piece']}>
                   {asked(
@@ -1029,6 +1052,16 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   }
   const projectPicks = (choices: readonly string[]): readonly KeyPick[] => choices.map((key) => ({ key, label: key }))
 
+  const readInstead = (index: number, row: Row, key: string) => {
+    if (row !== summary?.row) return
+    if (correctSource && !edited && /^[A-Z][A-Z0-9]{1,9}$/.test(key)) {
+      correctSource(source ? `Read from ${key} instead.` : `Read from ${key}.`)
+      return
+    }
+    // Local edits, saved drafts and cards outside this chat use the normal row check.
+    changePart(index, source ? row.text.slice(0, -source.length) + key : `${row.text} in ${key}`)
+  }
+
   const rowPiece = (row: Row, index: number): { readonly mark: Mark; readonly body: ReactNode } => {
     const project = questions.find((q): q is Extract<Question, { kind: 'project' }> => q.kind === 'project' && q.index === index)
     if (row.state === 'missing' && project)
@@ -1051,19 +1084,43 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
       return row_ ? { mark: 'ask', body: asked(row_.words, <>{chipOf(row, index)}{editorOf(index)}</>, `q-row-${String(index)}`) } : { mark: 'later', body: <span className="muted">{ASKED_NEXT}</span> }
     }
     const note = noteOf(row)
+    const search = row === summary?.row
     return {
-      mark: row.state === 'cant_do' ? 'no' : row.state === 'checking' ? 'later' : 'ok',
+      mark: row.state === 'cant_do' ? 'no' : row.state === 'checking' ? 'later' : search && checkSource ? 'ask' : 'ok',
       body: (
         <>
           {chipOf(row, index)}
           {row.state === 'changed' ? <Pill tone="quiet">I guessed</Pill> : null}
           {note ? <span className={styles['pnote']}>{note}</span> : null}
+          {!plan && stepRemovedByWords(form) && row.kind === 'do' && row.state === 'understood' && row.text === 'Create 1 Jira ticket' ? (
+            <span className={styles['pnote']}>Each run would create a ticket without asking an Approver. Your team’s rules for going live still apply.</span>
+          ) : null}
           {row.state === 'cant_do' && canDrop(form.rows, index) ? (
             <button type="button" className={styles['link']} onClick={() => leaveOut(index)}>
               Leave it out
             </button>
           ) : null}
           {editorOf(index)}
+          {search && projectList.isPending ? <span className={styles['pnote']} role="status">Checking the team’s Jira projects…</span> : null}
+          {search && projectList.isError ? (
+            <span className={styles['pnote']} role="alert">
+              I couldn’t check the team’s projects. <button type="button" className={styles['link']} disabled={projectList.isFetching} onClick={() => void projectList.refetch()}>Try again</button>
+            </span>
+          ) : null}
+          {search && availableProjects?.length === 0 ? <span className={styles['pnote']}>No Jira projects are listed. You can change the search above.</span> : null}
+          {search && checkSource && editing !== index ? (
+            <>
+              {source ? <span className={styles['pnote']}>{source} isn’t on the team’s list. You can keep it if Jira can read it.</span> : null}
+              {asked(
+                READ_PROJECT_QUESTION,
+                <span className={styles['pick']} role="group" aria-labelledby={`${id}-q-source`}>
+                  {projects.map(key => <button type="button" key={key} className={styles['choice']} onClick={() => readInstead(index, row, key)}>{key}</button>)}
+                  {source ? <button type="button" className={styles['choice']} onClick={() => { focusNext.current = true; setKeptSource(source) }}>Keep {source}</button> : null}
+                </span>,
+                'q-source',
+              )}
+            </>
+          ) : null}
         </>
       ),
     }

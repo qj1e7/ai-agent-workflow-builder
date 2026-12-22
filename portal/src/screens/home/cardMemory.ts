@@ -21,6 +21,8 @@ export interface CardKept {
   readonly phase: Phase
   readonly keeping: Keeping
   readonly edited?: boolean
+  /** A read project kept on this card. Never a permission or a write destination. */
+  readonly keptSource?: string | null
 }
 
 /** Where an edit card is when its page is left: what they picked, and whether they saved, undid or backed out. */
@@ -107,5 +109,8 @@ export function newCardMemory(): CardMemory {
 const forgets = <T,>(): Slot<T> => ({ kept: () => undefined, keep: () => undefined })
 
 export const NO_MEMORY: CardMemory = { ...forgets<CardKept>(), edit: forgets<EditKept>(), beside: forgets<true>(), run: forgets<string>(), approvals: forgets<readonly RequestRef[]>(), removals: forgets<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: forgets<string | null>(), flush: forgets<() => Promise<void>>(), save: unwatched<DraftSave>(), open: unwatched<number>() }
+
+/** Only a correction of the same plan can inherit a confirmed search. */
+export const PriorSearch = createContext<string | null>(null)
 
 export const CardMemoryContext = createContext<CardMemory>(NO_MEMORY)
