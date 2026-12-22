@@ -14,7 +14,7 @@ export function recentDraft(thread: Thread, panel: PanelItem | undefined) {
   return id ? { id, focus } : null
 }
 
-const POINTS_HERE = /\b(?:this|it|that|the (?:draft|plan|ticket|workflow|schedule)|approve|approval|what (?:time|happens|would happen)|when|who signs|what if|which project|what else|need anything|need from me|next|preview|recap)\b/i
+const POINTS_HERE = /\b(?:this|it|that|the (?:draft|plan|ticket|workflow|schedule)|approve|approval|what (?:time|happens|happened|would happen)|when|who signs|what if|which project|what else|need anything|need from me|next|preview|recap)\b/i
 const ELSEWHERE = /\b(?:other|another|my workflows|workflows|watchlist|last run|needs me|team settings)\b/i
 
 export function asksAboutRecentDraft(text: string): boolean {
@@ -22,7 +22,7 @@ export function asksAboutRecentDraft(text: string): boolean {
 }
 
 /** The server checks the entire phrase, selection, revision and existing schedule again. */
-const MOVE_TIME = /^(?:(?:please|could you|can you|would you|let['’]s)\s+)?(?:move|set|make|change|shift)\s+(?:it|that|this|the (?:time|schedule))\s+(?:(?:to|for|at)\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s+instead)?(?:,?\s+please)?[.?!]?$/i
+const MOVE_TIME = /^(?:(?:actually|sorry),?\s+)?(?:(?:please|could you|can you|would you|let['’]s)\s+)?(?:move|set|make|change|shift)\s+(?:it|that|this|the (?:time|schedule))\s+(?:(?:to|for|at)\s+)?(\d{1,2})(?::(\d{2}))?\s*(am|pm)?(?:\s+instead)?(?:,?\s+please)?[.?!]?$/i
 
 export const movesTime = (text: string): boolean => MOVE_TIME.test(text)
 
@@ -44,4 +44,18 @@ export function timingReply(view: DraftedWorkflowView): QuestionReply {
   const which = view.name ? '“' + view.name + '”' : 'The draft'
   const text = when ? which + ' is now set for ' + when + ' in the draft.' : 'The draft shows the latest schedule.'
   return { answer: 'question', text, draft_focus: { drafted_id: view.drafted_id, revision: view.revision }, trace_id: null, looked_at: ['workflows'], about_software: [], parts: [] }
+}
+
+/** A replacement without an edit target must not create another workflow from a fragment. */
+export function replacementOfDraft(text: string): boolean {
+  const words = text.trim().replace(/^(?:actually|please|no|sorry)[,\s]+/i, '')
+  if (movesTime(text.trim()) || asksAboutTheDraft(words)) return false
+  return /^(?:instead\b|(?:use|send|put|post|create|try|make|do|switch)\b.*\binstead\b|(?:replace|swap)\b.+\b(?:with|for)\b|(?:change|switch) (?:it|this|that|the (?:destination|source|project|schedule|title|name)) to\b)/i.test(words)
+}
+
+/** A failed draft has nothing to edit. Only point to a change action on an editable card. */
+export function changeHint(view: DraftedWorkflowView | undefined): string {
+  if (view?.state === 'not_drafted') return 'The earlier request didn’t produce a draft. Include the full task with your change and send it again.'
+  if (view?.state === 'draft' && view.in_n8n === null) return 'To update the draft, choose Ask for a change on its card. To start a separate task, use New chat.'
+  return 'I can’t apply that change here. Check the draft’s current status or start a separate task in New chat.'
 }

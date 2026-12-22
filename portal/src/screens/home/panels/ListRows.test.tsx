@@ -3,13 +3,14 @@ import type { ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router'
 import { describe, expect, it } from 'vitest'
+import saved from '../../../../../contracts/fixtures/builder/drafted.list.json'
 import agentUseCase from '../../../../../contracts/fixtures/cards/use-case.json'
 import watchlistUseCase from '../../../../../contracts/fixtures/builder/use-case.json'
 import peopleList from '../../../../../contracts/fixtures/people/list.json'
 import statuses from '../../../../../contracts/fixtures/watchlist/statuses.json'
 import { ApiProvider } from '../../../api/context'
 import { createDevSession } from '../../../api/session'
-import type { Me, PersonOut, UseCaseView, WatchlistView } from '../../../api/types'
+import type { DraftedItemView, Me, PersonOut, UseCaseView, WatchlistView } from '../../../api/types'
 import { InChat } from '../../../ui/fromChat'
 import type { PanelItem } from '../../../ui/sidePanel'
 import { SoftwareRoute } from '../../software/SoftwarePage'
@@ -53,14 +54,15 @@ const EVERY_WORKFLOW: UseCaseView[] = [
   { ...(watchlistUseCase as UseCaseView), last_run: lr({ state: 'awaiting_approval', proposed: 1, tickets: true }) },
 ]
 
-function render(page: ReactNode, { watchlist = EVERY_SOFTWARE, path = '/' }: { watchlist?: WatchlistView; path?: string } = {}): string {
+function render(page: ReactNode, { watchlist = EVERY_SOFTWARE, path = '/', useCases = EVERY_WORKFLOW, drafts = [] }: { watchlist?: WatchlistView; path?: string; useCases?: UseCaseView[]; drafts?: DraftedItemView[] } = {}): string {
   const session = createDevSession({ getItem: () => ALICE.id, setItem: () => undefined })
   const scope = session.cacheScope()
   const client = new QueryClient({ defaultOptions: { queries: { retryOnMount: false } } })
   client.setQueryData(['me', scope], ALICE)
   client.setQueryData(['people', scope], TEAM)
   client.setQueryData(['watchlist', scope], watchlist)
-  client.setQueryData(['use-cases', scope], EVERY_WORKFLOW)
+  client.setQueryData(['use-cases', scope], useCases)
+  client.setQueryData(['drafted', scope, 'list', null], drafts)
   return renderToStaticMarkup(
     <QueryClientProvider client={client}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
@@ -141,5 +143,59 @@ describe('a list in the chat says what its page says', () => {
     const card = stateRowsIn(render(<CheckWorkflowsAnswer useCaseId={null} now={NOW} say={() => undefined} />))
     expect(card).toEqual(page.slice(0, card.length))
     expect(card.length).toBeGreaterThan(0)
+  })
+})
+
+
+describe('saved workflows in chat', () => {
+  const [item, waiting] = saved.drafted as [DraftedItemView, DraftedItemView]
+  const answer = (typed: string, drafts: DraftedItemView[], useCases: UseCaseView[] = []) => render(<CheckWorkflowsAnswer useCaseId={null} typed={typed} now={NOW} say={() => undefined} />, { drafts, useCases })
+
+  it('offers the exact draft and explains why there is no next run', () => {
+    const card = answer('When does the morning Hacker News digest run next?', [waiting, item])
+    expect(text(card)).toContain('Morning Hacker News digest')
+    expect(text(card)).toContain('no next run')
+    expect(card).toContain('href="/?drafted=' + item.drafted_id + '"')
+    expect(card).not.toContain('no workflows yet')
+  })
+
+  it('tells me where to check approval rather than answering a timing question', () => {
+    const card = answer('Who needs to approve the Morning Hacker News digest?', [item])
+    expect(text(card)).toContain('approval')
+    expect(text(card)).not.toContain('next run')
+    expect(card).toContain('href="/?drafted=' + item.drafted_id + '"')
+  })
+
+  it('keeps punctuation inside the name and matches quoted names as whole words', () => {
+    const first = { ...item, name: 'Jira v1.2' }
+    const second = { ...item, name: 'Jira v1 2', drafted_id: 'dw_other' }
+    const card = answer('When does “Jira v1.2” run next?', [first, second])
+    expect(card).toContain('href="/?drafted=' + item.drafted_id + '"')
+    expect(answer('When does Jira v1 2 run?', [first])).not.toContain('?drafted=')
+    expect(answer('Is Jira v1.20 live?', [first])).not.toContain('?drafted=')
+  })
+
+  it('does not choose from duplicate names or a matching workflow and draft', () => {
+    const other = { ...item, drafted_id: 'dw_other' }
+    const question = 'Is Morning Hacker News digest live?'
+    const duplicates = answer(question, [item, other])
+    expect(duplicates).not.toContain('?drafted=')
+    expect(text(duplicates)).toContain('2 saved drafts')
+    expect(answer(question, [item], [flow('uc_named', { name: item.name ?? '' })])).not.toContain('?drafted=')
+  })
+
+  it('keeps the draft list reachable without guessing from a fragment', () => {
+    const card = answer('When does the morning check run next?', [item, waiting])
+    expect(text(card)).toContain('2 saved drafts')
+    expect(card).toContain('href="/workflows"')
+    expect(card).not.toContain('?drafted=')
+    expect(text(answer('List my workflows', []))).toContain('You have no workflows yet.')
+  })
+
+  it('takes an Approver to the waiting decision without making one', () => {
+    const card = answer('Who approves Release check?', [{ ...waiting, approval_to_decide: 'apr_request' }])
+    expect(card).toContain('href="/deploy-approvals/apr_request"')
+    expect(card).not.toContain('?drafted=')
+    expect(text(card)).toContain('waiting for approval')
   })
 })

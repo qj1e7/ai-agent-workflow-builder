@@ -823,7 +823,12 @@ async def test_c18_a_post_that_timed_out_is_told_apart_from_a_refusal(team: Team
 
 
 @pytest.mark.parametrize("chat", [True], indirect=True)
-async def test_c05_schedule_follow_up_is_bound_to_the_draft_read_in_this_chat(chat: Chat):
+@pytest.mark.parametrize(
+    "words", [TEN, "Actually, make it 10 am instead.", "Sorry, could you move it to 10:00?"]
+)
+async def test_c05_schedule_follow_up_is_bound_to_the_draft_read_in_this_chat(
+    chat: Chat, words: str
+):
     chat.answers.result = mail_task()
     headers = {"X-Dev-User": "carol"}
     chat_id = str(uuid.uuid4())
@@ -844,7 +849,7 @@ async def test_c05_schedule_follow_up_is_bound_to_the_draft_read_in_this_chat(ch
     assert res.status_code == 200 and res.json()["draft_focus"] == target
     assert (await drafted_now(chat, draft_id))["revision"] == target["revision"]
     endpoint = f"/api/v1/drafted-workflows/{draft_id}/changes"
-    body: dict[str, Any] = {"words": TEN, "revision": before["revision"], "from_chat": chat_id}
+    body: dict[str, Any] = {"words": words, "revision": before["revision"], "from_chat": chat_id}
     key = str(uuid.uuid4())
     marked = {**headers, "Idempotency-Key": key}
     for unsafe in (
@@ -853,6 +858,9 @@ async def test_c05_schedule_follow_up_is_bound_to_the_draft_read_in_this_chat(ch
         {"words": "yes"},
         {"words": "Make it 10 am and delete the ticket."},
         {"words": "What if we tried 10 am?"},
+        {"words": "Actually, what if we made it 10 am instead?"},
+        {"words": "Sorry, make it 10 am and send it."},
+        {"words": "No, make it 10 am instead."},
     ):
         refused = await chat.client.post(endpoint, json={**body, **unsafe}, headers=marked)
         assert refused.status_code == 409, refused.text

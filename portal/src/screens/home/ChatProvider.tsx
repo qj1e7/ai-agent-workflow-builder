@@ -1,16 +1,17 @@
 import { createContext, useCallback, useContext, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../api/client'
 import { useCacheScope, useErrorWords } from '../../api/context'
-import { keyForChange, newestRevisionOf, useChangeDrafted, useReadDrafted } from '../../api/draftedQueries'
+import { draftedKey, keyForChange, newestRevisionOf, useChangeDrafted, useReadDrafted } from '../../api/draftedQueries'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { usePlannerAnswer } from '../../api/plannerQueries'
-import type { EditReply, PlannerAnswerIn } from '../../api/types'
+import type { DraftedWorkflowView, EditReply, PlannerAnswerIn } from '../../api/types'
 import type { PanelItem } from '../../ui/sidePanel'
 import { revisionWords } from '../drafted/drafted'
 import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Desks, type Note } from './chatState'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import { asksAboutTheDraft, startsOver } from './draftQuestion'
-import { asksAboutRecentDraft, clockQuestion, movesTime, recentDraft, timingReply } from './recentDraft'
+import { asksAboutRecentDraft, changeHint, clockQuestion, movesTime, recentDraft, replacementOfDraft, timingReply } from './recentDraft'
 import { releasePlan } from './planThread'
 import { withOffered } from './offered'
 import type { CardStart } from './SetupCard'
@@ -117,6 +118,7 @@ export async function clearAfterSaves(unfinished: readonly CardMemory[], clear: 
  */
 export function ChatProvider({ children, initial = {} }: { children: ReactNode; initial?: Desks }) {
   const user = useCacheScope()
+  const queryClient = useQueryClient()
   const { mutateAsync: askPlanner } = usePlannerAnswer()
   const { mutateAsync: changeDrafted } = useChangeDrafted()
   const readDrafted = useReadDrafted()
@@ -243,8 +245,9 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
           return
         }
         const timeOnly = !changing && recent && movesTime(typed)
-        if (timeOnly && !recent.focus) {
-          here({ type: 'problem', problem: 'Open the draft and choose Ask for a change to move its run time.' })
+        if (!changing && recent && (replacementOfDraft(typed) || (timeOnly && !recent.focus))) {
+          const view = queryClient.getQueryData<DraftedWorkflowView>(draftedKey(user, recent.id))
+          here({ type: 'problem', problem: changeHint(view) })
           return
         }
         const target = changing ?? (timeOnly && recent.focus ? { draftedId: recent.id, revision: recent.focus.revision } : null)
@@ -303,7 +306,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       backPanel,
       closePanel,
     }
-  }, [act, backPanel, busy, cardMemory, closePanel, desk.changing, desk.note, desk.problem, desk.text, openPanel, panel, pushPanel, savingDrafts, scroll, send, sendChange, thread, user])
+  }, [act, backPanel, busy, cardMemory, closePanel, desk.changing, desk.note, desk.problem, desk.text, openPanel, panel, pushPanel, queryClient, savingDrafts, scroll, send, sendChange, thread, user])
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
 }

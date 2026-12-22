@@ -208,6 +208,17 @@ describe('an example or a chip sent while words wait in the box (review F23)', (
   })
 })
 
+it('clears the hint and keeps the words when Ask for a change selects the draft', () => {
+  const changing = { draftedId: 'dw_1', name: 'Daily check', revision: 4 }
+  const text = 'Use Jira instead.'
+  const selected = run([
+    ['alice', { type: 'typed', text }],
+    ['alice', { type: 'problem', problem: 'Choose Ask for a change.' }],
+    ['alice', { type: 'change_start', changing }],
+  ])
+  expect(deskOf(selected, 'alice')).toMatchObject({ text, changing, problem: null })
+})
+
 describe('a change sent from one chat that answers after New chat (C12)', () => {
   const changing = { draftedId: 'dw_1', name: 'Release check', revision: 2 }
   const inChatA = run([

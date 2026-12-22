@@ -106,7 +106,7 @@ test('a saved draft answers questions and retries a lost time change on its prec
   await expect(page.getByText(/Did you mean 10 am or 10 pm/)).toBeVisible()
   await expect(box(page)).toHaveValue('Make it 10.')
   expect(changes).toHaveLength(0)
-  const words = 'Make it 10 am instead.'
+  const words = 'Actually, make it 10 am instead.'
   await ask(page, words)
   await expect(page.getByText(/couldn’t confirm the new time/)).toBeVisible()
   await expect(box(page)).toHaveValue(words)
@@ -251,4 +251,72 @@ test('a slow draft link keeps the first question with the draft the person opene
   await ask(page, question)
   await expect(thread(page)).toContainText(explanation)
   expect(sent).toEqual([expect.objectContaining({ drafted_id: id, text: question })])
+})
+
+test('a question naming a saved draft offers its link before routing a follow-up to it', async ({ page }) => {
+  await open(page)
+  const id = DRAFT.drafted_id
+  const name = 'TEST - Weekly Open Issue Summary'
+  const draft = { ...DRAFT, name }
+  const draft_focus = { drafted_id: id, revision: draft.revision }
+  const sent: { text: string; drafted_id?: string }[] = []
+  const changes: string[] = []
+  await page.route('**/api/v1/use-cases', route => route.fulfill({ json: { use_cases: [] } }))
+  await page.route('**/api/v1/drafted-workflows', route => route.fulfill({ json: { drafted: [{ drafted_id: id, name, state: 'draft', approval_to_decide: null }] } }))
+  await page.route('**/api/v1/drafted-workflows/' + id, route => route.fulfill({ json: draft }))
+  await page.route('**/api/v1/drafted-workflows/*/changes', async route => {
+    changes.push(route.request().url())
+    await route.abort()
+  })
+  await page.route('**/api/v1/planner/answer', async route => {
+    sent.push(route.request().postDataJSON() as typeof sent[number])
+    const json = sent.length === 1
+      ? { trace_id: null, answer: 'check_workflows', use_case_id: null, parts: [] }
+      : { trace_id: null, answer: 'question', text: explanation, looked_at: ['workflows'], about_software: [], parts: [], draft_focus }
+    await route.fulfill({ json })
+  })
+  await page.goto('/')
+  await ask(page, 'When does ' + name + ' run next?')
+  await expect(thread(page)).toContainText('no next run')
+  expect(sent[0]?.drafted_id).toBeFalsy()
+  await expect(page).not.toHaveURL(/drafted=/)
+  await thread(page).getByRole('link', { name: 'Open draft', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp('[?&]drafted=' + id))
+  await expect(box(page)).toBeEditable()
+  await ask(page, question)
+  await expect(thread(page)).toContainText(explanation)
+  expect(sent[1]).toMatchObject({ drafted_id: id, text: question })
+  const words = 'Change the destination to MOCK.'
+  await ask(page, words)
+  await expect(page.getByText(/To update the draft, choose Ask for a change/)).toBeVisible()
+  await expect(box(page)).toHaveValue(words)
+  expect(sent).toHaveLength(2)
+  expect(changes).toHaveLength(0)
+})
+
+test('a failed draft keeps a question and replacement together without starting an unrelated draft', async ({ page }) => {
+  await open(page)
+  const id = DRAFT.drafted_id
+  const sent: { text: string; drafted_id?: string }[] = []
+  const failed = { ...DRAFT, state: 'not_drafted', name: null, report: null, said: 'No block sends a fax.', settings: [], blocks: [] }
+  await page.route('**/api/v1/drafted-workflows/' + id, route => route.fulfill({ json: failed }))
+  await page.route('**/api/v1/planner/answer', async route => {
+    sent.push(route.request().postDataJSON() as typeof sent[number])
+    await route.fulfill({ json: { trace_id: null, answer: 'question', text: 'The earlier request could not be drafted.', looked_at: ['workflows'], about_software: [], parts: [], draft_focus: { drafted_id: id, revision: DRAFT.revision } } })
+  })
+  await page.goto('/?drafted=' + id)
+  await expect(thread(page)).toContainText('No block sends a fax.')
+  await ask(page, 'What happened here?')
+  await expect(thread(page)).toContainText('The earlier request could not be drafted.')
+  expect(sent[0]?.drafted_id).toBe(id)
+  const words = 'Use one new Jira ticket in MOCK instead of a fax. Ask before creating it.'
+  await ask(page, words)
+  await expect(page.getByText(/Include the full task with your change/)).toBeVisible()
+  await expect(box(page)).toHaveValue(words)
+  expect(sent).toHaveLength(1)
+  const full = 'Summarise open bugs in one new Jira ticket in MOCK. Ask before creating it.'
+  await ask(page, full)
+  await expect.poll(() => sent.length).toBe(2)
+  expect(sent[1]?.text).toBe(full)
+  expect(sent[1]?.drafted_id).toBeFalsy()
 })

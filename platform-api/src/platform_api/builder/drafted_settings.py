@@ -597,6 +597,7 @@ def typed_time(typed: str) -> str | None:
 
 
 _MOVE_TIME: Final = re.compile(
+    r"(?:(?:actually|sorry),?\s+)?"
     r"(?:(?:please|could you|can you|would you|let['’]s)\s+)?"
     r"(?:move|set|make|change|shift)\s+(?:it|that|this|the (?:time|schedule))\s+"
     r"(?:(?:to|for|at)\s+)?(?P<time>\d{1,2}(?::\d{2})?\s*(?:am|pm)?)"

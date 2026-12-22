@@ -87,7 +87,7 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
     case 'note':
       return { ...desk, note: { id: (desk.note?.id ?? 0) + 1, text: action.text } }
     case 'change_start':
-      return { ...desk, changing: action.changing }
+      return { ...desk, changing: action.changing, problem: null }
     case 'change_cancel':
       return { ...desk, changing: null }
     case 'change_sent':
