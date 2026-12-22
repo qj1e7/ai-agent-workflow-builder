@@ -1084,7 +1084,7 @@ const NOT_QUESTIONS: Readonly<Record<string, string>> = {
   [LEFT_CANT]: 'Change the part I can’t do yet, or leave it out.',
   [LEFT_CHECKING]: 'Checking your new words…',
   [LEFT_PLAN]: 'Waiting for the Planner…',
-  'the Planner to answer': 'Waiting for the Planner…',
+  'the Planner to answer': 'Your choices are still on the card.',
   [LEFT_REQUEST]: 'Change your words to something I can do.',
   [LEFT_FIX]: 'The new agent has a problem. Change your words to fix it.',
   [LEFT_TOOL]: 'Part of it needs a tool I don’t have. Change your words to leave it out.',

@@ -553,7 +553,11 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const rowsReady = task !== '' && cardBlockers(planRows.filter((row) => !(row.kind === 'where' && row.state === 'missing'))).length === 0
   const planned = start.plan?.task === task ? start.plan.answer : undefined
   const planQuery = usePlanFor(task, rowsReady && phase.kind === 'open', planned)
-  const plan = useMemo(() => (planQuery.data ? planView(planQuery.data, form.rows) : null), [planQuery.data, form.rows])
+  const planError = planQuery.isError ? words(planQuery.error) : null
+  const plan = useMemo<PlanView | null>(() => {
+    if (planError !== null) return { kind: 'trouble', message: planError }
+    return planQuery.data ? planView(planQuery.data, form.rows) : null
+  }, [planError, planQuery.data, form.rows])
   const kinds: ToolKinds = useMemo(() => new Map((tools.data ?? []).map((tool) => [tool.id, tool.kind])), [tools.data])
   const reused = reusedAgents(plan, library.data, me.data?.id)
   const left = setupLeft(form, plan)
@@ -570,7 +574,11 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     return () => clearTimeout(timer)
   }, [looking, software])
   const lookedTooLong = looking && waited === software
-  const planning = rowsReady && phase.kind === 'open' && planQuery.isPending
+  // On a failed HTTP request there is no data. A model problem comes back as data.
+  // Keep the same button while either retries, so a second press never replaces the first.
+  const retryPlan = plan?.kind === 'trouble' || (planQuery.isPending && planQuery.isFetched)
+  const retryingPlan = retryPlan && planQuery.isFetching
+  const planning = rowsReady && phase.kind === 'open' && (planQuery.isPending || retryingPlan)
   const questions = questionsOf(form, plan, projects, repos, planning)
   // One count for the lead above the card and the footer: the form, the plan and what the finder said.
   const writes = writesOf(plan, kinds)
@@ -1290,14 +1298,16 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
         pill={<DraftPill label={creating ? 'Building' : 'Draft'} tone={creating ? 'new' : 'quiet'} />}
         status={
           <span id={`${id}-left`} role="status">
-            {creating ? 'Starting…' : (pickWords(openCount) ?? leftWords(left))}
+            {creating ? 'Starting…' : retryingPlan ? 'Checking the plan again…' : (pickWords(openCount) ?? leftWords(left))}
           </span>
         }
         actions={
           creating ? undefined : (
             <>
               <Button onClick={neverMind}>Never mind</Button>
-              {pickWords(openCount) === null ? (
+              {retryPlan ? (
+                <Button variant={main} loading={retryingPlan} onClick={() => void planQuery.refetch({ cancelRefetch: false })}>Try again</Button>
+              ) : pickWords(openCount) === null ? (
                 <button type="button" id={`${id}-set-up`} disabled={planning} className={buttonClassName(main)} aria-describedby={`${id}-left`} onClick={asks ? pointAtWhatIsLeft : pressSetUp}>
                   {setUpWords()}
                 </button>
@@ -1307,17 +1317,13 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
         }
       >
         <PartsList parts={parts} short />
-        {plan?.kind === 'cannot' || plan?.kind === 'trouble' || planQuery.isError ? (
+        {plan?.kind === 'cannot' || (plan?.kind === 'trouble' && !retryingPlan) ? (
           <div className={styles['trouble']}>
-            {plan?.kind === 'cannot' ? <p className={styles['problem']}>I can’t set this up. {plan.reason}</p> : null}
-            {plan?.kind === 'trouble' || planQuery.isError ? (
-              <>
-                <p className={styles['problem']} role="alert">
-                  {plan?.kind === 'trouble' ? plan.message : planQuery.isError ? words(planQuery.error) : ''}
-                </p>
-                <Button onClick={() => void planQuery.refetch()}>Try again</Button>
-              </>
-            ) : null}
+            {plan.kind === 'cannot' ? (
+              <p className={styles['problem']}>I can’t set this up. {plan.reason}</p>
+            ) : (
+              <p className={styles['problem']} role="alert">{plan.message}</p>
+            )}
           </div>
         ) : null}
         {plan?.kind === 'agents' && (plan.problems.length > 0 || plan.notIncluded.length > 0) ? (

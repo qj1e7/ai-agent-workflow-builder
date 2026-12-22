@@ -661,6 +661,7 @@ describe('the Planner’s set-up card', () => {
       expect(leftWords({ choices: [], leftOut: [] }), 'nothing left to answer says nothing: the button says what it sets up').toBe('')
       expect(leftWords({ choices: ['when it runs'], leftOut: [] })).toBe('1 question to answer')
       expect(leftWords({ choices: ['when it runs', 'the Jira project'], leftOut: [] })).toBe('2 questions to answer')
+      expect(leftWords({ choices: ['the Planner to answer'], leftOut: [] })).toBe('Your choices are still on the card.')
       expect(leftWords({ choices: ['the Planner to choose the agents'], leftOut: [] }), 'waiting on the Planner is no question for them').toBe('Waiting for the Planner…')
       expect(leftWords({ choices: ['my check of your new words'], leftOut: [] })).toBe('Checking your new words…')
       expect(andList(['a', 'b', 'c'])).toBe('a, b and c')

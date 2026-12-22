@@ -477,6 +477,52 @@ test('a report in a known project waits for the destination before building any 
   expect(plans).toEqual([{ task: 'Find open bug tickets in MOCK. Create one ticket that sums them up. Where it goes: Jira project MOCK.' }])
 })
 
+for (const failure of ['model response', 'HTTP error']) {
+  test('a failed builder request keeps the card and retries the same task once after ' + failure, async ({ page }) => {
+    await open(page)
+    const rows = PLAN.rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Every Friday at 9 am Singapore time' } : row)
+    await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: { ...PLAN, rows, similar: null } }))
+    const plans: unknown[] = []
+    let release = (): void => undefined
+    const waiting = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/api/v1/builder/plan', async route => {
+      plans.push(route.request().postDataJSON())
+      if (plans.length === 1) {
+        if (failure === 'HTTP error') await route.fulfill({ status: 503, json: { detail: 'Unavailable' } })
+        else await route.fulfill({ json: { decision: 'model_problem', message: 'The AI model could not be reached.' } })
+        return
+      }
+      await waiting
+      const card = { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }
+      await route.fulfill({ json: { decision: 'use_one', reason: '', questions: [], agents: [{ card, values: {} }] } })
+    })
+    await page.goto('/')
+    await ask(page, TASK)
+    const chat = thread(page)
+    const retry = chat.getByRole('button', { name: 'Try again', exact: true })
+    const setup = chat.getByRole('button', { name: 'Set it up', exact: true })
+    try {
+      await expect(chat.getByRole('alert')).toBeVisible()
+      await expect(chat).toContainText('Your choices are still on the card.')
+      await expect(chat).not.toContainText('Waiting for the Planner')
+      await expect(setup).toHaveCount(0)
+      await retry.click()
+      await expect(chat).toContainText('Checking the plan again…')
+      await expect(retry).toBeDisabled()
+      await expect(chat.getByRole('alert')).toHaveCount(0)
+      await retry.press('Enter')
+      await expect.poll(() => plans.length).toBe(2)
+    } finally {
+      release()
+    }
+    await expect(setup).toBeEnabled()
+    await expect(retry).toHaveCount(0)
+    await expect(chat).toContainText('Every Friday')
+    await expect(chat).toContainText('MOCK')
+    expect(plans).toEqual([plans[0], plans[0]])
+  })
+}
+
 test('a slow plan finishing above a short follow-up keeps the newest answer in view', async ({ page }) => {
   await open(page)
   const replies = [{ ...PLAN, similar: null }, aside]
