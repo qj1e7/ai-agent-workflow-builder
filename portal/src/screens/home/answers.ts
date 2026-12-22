@@ -1,9 +1,10 @@
 import type { CantRowView, CapabilitiesView, CapabilityView, Day, OfflineReply, PartView, PauseReply, PlannerReply, QuestionReply, RemoveSoftwareReply, ResumeReply, RowKind, ScheduleView, UnderstoodRowView, UseCaseView, WatchlistView } from '../../api/types'
+import { DEPLOY_TO_LIVE_NOW, SEND_FOR_APPROVAL } from '../drafted/send'
 import { andList, count, type NameOf } from '../run/words'
 import { checksOnItsOwn, clockWords, everyWords, heldWords as heldScheduleWords, PAUSED_WORDS, repeatWords } from '../software/software'
 import { scheduleZoneName } from '../workflows/times'
 import { isOff, isRunning, lastRunLine, lifeWords, nextRunWords, RUN_NOW_ONLY, turnedOffWhy, type Row } from '../workflows/workflow'
-import { bareHour, cardFrom, lowerFirst, openPartsFor, readWhen, scheduleOf, type PlanView, type RepoChoice } from './card'
+import { bareHour, cardFrom, lowerFirst, openPartsFor, readWhen, scheduleOf, setUpWords, type PlanView, type RepoChoice } from './card'
 import { cantOnCard, crossWords, quote, watchlistRuns } from './parts'
 
 /** The words for each part of a request. They match the names the removed New workflow screen used. */
@@ -498,17 +499,18 @@ export function startingPoints(view: CapabilitiesView): readonly string[] {
   return view.examples.filter((example) => example.kind !== 'learn').map((example) => example.text)
 }
 
-/** What How to start says first, so a question about what the app is for gets that answer before the steps. */
-export const START_LEAD = 'This app runs repetitive work for you. Tell me the task and I’ll draft it. A draft goes live only through Send for approval.'
+/** How to start uses the same button labels as the two cards. The evaluation mirrors this
+ * presentation in evals/anything.py. */
+export const START_LEAD = 'I can help you turn a task you repeat into a workflow. You’ll see a draft before it goes live.'
 
-/** How to start, step by step: the registry’s first example in their words, and Teams named only while the platform can ask for a yes there. */
 export function startSteps(view: CapabilitiesView): readonly string[] {
   const example = startingPoints(view)[0]
   const teams = view.capabilities.some((entry) => entry.id === 'teams.ask' && entry.state === 'ready')
+  const notice = teams ? ' Approvers get a notice in Teams and decide in the Portal.' : ''
   return [
-    example === undefined ? 'Tell me what should run by itself, in your own words.' : `Tell me what should run by itself, in your own words, like “${example}”.`,
-    'Check the card I make, and change anything I guessed.',
-    'Press Send for approval. I check it first, which writes nothing, and ask an Approver to say yes.',
-    teams ? 'Where an Ask an Approver step comes before a write, the write waits for an Approver, on each run or only above a number of records. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal.' : 'Where an Ask an Approver step comes before a write, the write waits for an Approver, on each run or only above a number of records. Without one, it is made with no approval.',
+    example === undefined ? 'Describe the task in your own words.' : `Describe the task in your own words, like “${example}”.`,
+    `Check the plan and tell me what to change. Choose ${setUpWords()} to save a draft.`,
+    `Look for Ask an Approver. This step can pause every run or only runs above a record limit. Without it, runs don’t wait for approval.${notice}`,
+    `When you’re ready, choose ${SEND_FOR_APPROVAL}. If approval isn’t required, the button says ${DEPLOY_TO_LIVE_NOW}.`,
   ]
 }
