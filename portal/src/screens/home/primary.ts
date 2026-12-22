@@ -11,8 +11,8 @@ export function useMainButton(): 'primary' | 'secondary' {
 }
 
 /**
- * Whether a set-up card is on the newest answer. A card on an older answer is kept as a draft and folds away, so only one card
- * is ever open for editing and the page's address names that one draft.
+ * The latest reply, the current plan and its pending choices stay interactive through side questions.
+ * After a correction the earlier card folds away and its old choices cannot change the next plan.
  */
 export const CardLive = createContext(true)
 

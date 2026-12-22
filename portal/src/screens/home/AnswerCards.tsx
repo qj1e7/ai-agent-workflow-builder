@@ -19,7 +19,7 @@ import { cardFrom, removeStep, upperFirst } from './card'
 import { asksOnCard, cantOnCard, crossesInstead, crossesOnCard, followedNothing, isOwnTime, onlyOwnTime, ownTimeOnCard } from './parts'
 import { PartsList, type Part } from './PartsList'
 import { SetupCard, type CardStart } from './SetupCard'
-import { AskPlanner, NewestAnswer, useMainButton } from './primary'
+import { AskPlanner, CardLive, NewestAnswer, useMainButton } from './primary'
 import { AddToWatchlist, WhichSoftware } from './WatchlistCard'
 import { SoftwareActions } from './WatchlistActions'
 import { ExplainAnswer } from '../explain/ExplainAnswer'
@@ -639,6 +639,7 @@ export function ReplyCant({ reply, typed, ask, variant }: { reply: FreeReply; ty
 /** What sits under a free reply’s words, one case for each form. The words themselves are drawn as the answer’s sentence, as plain text. */
 function FreeReplyAnswer({ reply, typed, page }: { reply: FreeReply; typed: string; page: Page }) {
   const main = useMainButton()
+  const live = useContext(CardLive)
   const looked = <LookedAt sections={reply.looked_at} />
   switch (reply.form) {
     case 'answer':
@@ -647,7 +648,7 @@ function FreeReplyAnswer({ reply, typed, page }: { reply: FreeReply; typed: stri
       return (
         <>
           {looked}
-          <ReplyChoices choices={reply.choices} ask={page.ask} />
+          {reply.context !== 'plan' || live ? <ReplyChoices choices={reply.choices} ask={page.ask} /> : null}
         </>
       )
     case 'cant':

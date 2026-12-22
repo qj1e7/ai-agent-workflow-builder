@@ -61,7 +61,7 @@ test('a question keeps the card open and only the corrected plan is saved when t
   await ask(page, 'Actually, Mondays.')
   await expect(thread(page)).toContainText('The updated plan is below.')
   await expect(cards).toHaveCount(1)
-  await expect(thread(page)).toContainText('Every Monday')
+  await expect(thread(page)).toContainText('I’ve changed the plan to every Monday.')
   await expect(thread(page).getByText('Never post to Teams')).toHaveCount(1)
   expect(saved).toHaveLength(0)
   await page.getByRole('button', { name: 'New chat', exact: true }).click()
@@ -194,6 +194,35 @@ for (const button of ['Change when it runs', 'Never mind']) {
   })
 }
 
+
+test('a time choice survives a side question and disappears after it was used', async ({ page }) => {
+  await open(page)
+  const original = { ...PLAN, similar: null }
+  const choices = { ...aside, form: 'clarify', text: 'Did you mean 10 am or 10 pm?', choices: ['10 am', '10 pm'] }
+  const revised = { ...original, request: TASK + ' At 10 pm.', rows: original.rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Every Friday at 10 pm' } : row) }
+  const replies = [original, choices, aside, revised]
+  const sent: string[] = []
+  await page.route('**/api/v1/planner/answer', async route => {
+    sent.push((route.request().postDataJSON() as { text: string }).text)
+    const json = replies.shift()
+    if (!json) throw new Error('Unexpected Planner request')
+    await route.fulfill({ json })
+  })
+  await page.goto('/')
+  await ask(page, TASK)
+  await expect(thread(page).getByRole('heading', { name: PLAN.name })).toBeVisible()
+  await ask(page, 'Make it 10.')
+  const pm = thread(page).getByRole('button', { name: '10 pm', exact: true })
+  await expect(pm).toBeVisible()
+  await ask(page, question)
+  await expect(thread(page)).toContainText(explanation)
+  await pm.click()
+  await expect(thread(page)).toContainText('I’ve changed the plan to every Friday at 10 pm.')
+  await expect(thread(page)).toContainText('Every Friday at 22:00, Singapore time')
+  await expect(pm).toHaveCount(0)
+  await expect(thread(page).getByRole('button', { name: '10 am', exact: true })).toHaveCount(0)
+  expect(sent).toEqual([TASK, 'Make it 10.', question, '10 pm'])
+})
 
 test('a slow draft link keeps the first question with the draft the person opened', async ({ page }) => {
   await open(page)

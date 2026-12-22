@@ -38,15 +38,21 @@ export function releasePlan(messages: readonly Message[], kept: (id: number) => 
  * Only a correction the server actually composed can replace it without a separate save. */
 export function planThread(messages: readonly Message[]) {
   let current: { id: number; plan: Plan } | null = null
+  let choice: number | undefined
   const replaced = new Set<number>()
   const before = new Map<number, Plan>()
   for (const message of messages) {
     if (message.kind === 'me' || message.kind === 'thinking') continue
     if (message.kind !== 'reply') {
+      choice = undefined
       current = null
       continue
     }
     const reply = message.reply
+    // Only a side answer about this plan or a failed read preserves the outstanding choice.
+    if (reply.answer === 'reply' && reply.context === 'plan') {
+      if (reply.form === 'clarify') choice = current && reply.choices.length > 0 ? message.id : undefined
+    } else if (reply.answer !== 'offline') choice = undefined
     if (keepsPlan(reply)) continue
     if (reply.answer === 'part' || (reply.answer === 'setup_card' && !reply.also)) {
       if (reply.request && current) {
@@ -56,7 +62,7 @@ export function planThread(messages: readonly Message[]) {
       current = { id: message.id, plan: reply }
     } else current = null
   }
-  return { live: current?.id, replaced, before }
+  return { live: current?.id, choice, replaced, before }
 }
 
 /** Describe the difference between cards, never claim that an external change took place. */
@@ -68,7 +74,7 @@ export function changedPlan(before: Plan, after: Plan): string | null {
     if (!row.text || before.rows.some(old => old.kind === row.kind && old.text === row.text)) continue
     switch (row.kind) {
       case 'schedule':
-        changes.push(row.text === 'Only run it manually' ? 'The plan now runs only when you start it.' : `I’ve changed the plan to ${row.text}.`)
+        changes.push(row.text === 'Only run it manually' ? 'The plan now runs only when you start it.' : `I’ve changed the plan to ${row.text.replace(/^(Every|Each|Daily|Weekly|On|At)\b/, start => start.toLowerCase())}.`)
         break
       case 'look_for':
         changes.push(`It would now look for “${row.text}”.`)

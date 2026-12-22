@@ -130,7 +130,7 @@ export function Thread({ thread, now, page, memory }: ThreadProps) {
           const update = prior && message.kind === 'reply' && (message.reply.answer === 'setup_card' || message.reply.answer === 'part') ? changedPlan(prior, message.reply) : null
           const state: BotState = message.kind === 'thinking' ? 'thinking' : message.kind === 'reply' && isSorry(message.reply) ? 'sorry' : 'idle'
           return (
-            <li key={message.id} className={styles['said']} tabIndex={-1} data-answer={isAnswer(message) || undefined} inert={pending && plans.live === message.id}>
+            <li key={message.id} className={styles['said']} tabIndex={-1} data-answer={isAnswer(message) || undefined} inert={pending && (plans.live === message.id || plans.choice === message.id)}>
               <PlannerBot state={state} size={FACE} />
               <CardMemoryContext.Provider value={memory?.(message.id) ?? NO_MEMORY}>
                 {message.kind === 'card' ? (
@@ -170,7 +170,7 @@ export function Thread({ thread, now, page, memory }: ThreadProps) {
                   </div>
                 ) : (
                   <NewestAnswer.Provider value={message.id === newest}>
-                    <CardLive.Provider value={message.id === newest || message.id === plans.live}>
+                    <CardLive.Provider value={message.id === newest || message.id === plans.live || message.id === plans.choice}>
                       <CardUpdated.Provider value={plans.replaced.has(message.id)}>
                         <ReplyBody update={update} message={message} now={now} page={page} say={message.id === newest ? sayFor(message.id) : () => undefined} about={aboutBefore(thread.messages, index, memory)} focus={focusBefore(thread.messages, index, panel)} again={failedAgain(thread.messages, index)} />
                       </CardUpdated.Provider>

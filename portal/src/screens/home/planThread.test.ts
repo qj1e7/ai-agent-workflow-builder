@@ -20,6 +20,16 @@ describe('one plan through a conversation', () => {
     expect(planThread([...earlier, reply(3, { ...question, context: 'cancel_choice' })]).live).toBe(1)
   })
 
+  it('keeps only the pending time choices through a question or timeout', () => {
+    const choice: FreeReply = { ...question, form: 'clarify', choices: ['10 am', '10 pm'] }
+    const picked = [...earlier, reply(3, choice), reply(4, question), reply(5, slow as PlannerReply)]
+    expect(planThread(picked).choice).toBe(3)
+    expect(planThread([...picked, reply(6, { ...choice, choices: ['11 am', '11 pm'] })]).choice).toBe(6)
+    for (const after of [revised, plan, { ...question, context: 'cancel_choice' as const }, { ...question, context: 'reset' as const }, { ...question, context: null }]) {
+      expect(planThread([...picked, reply(6, after)]).choice).toBeUndefined()
+    }
+  })
+
   it('folds each earlier version into the corrected card without retiring an unrelated task', () => {
     const cards = planThread([...earlier, reply(3, question), reply(4, revised), reply(5, revised), reply(6, plan)])
     expect(cards.live).toBe(6)
@@ -68,6 +78,8 @@ describe('one plan through a conversation', () => {
     expect(startOf(revised, 'Call it Weekly review.').form.text).toBe(revised.request)
     const monday = { ...revised, rows: revised.rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Mondays at 10 am Singapore time' } : row) }
     expect(changedPlan(revised, monday)).toContain('Mondays at 10 am Singapore time')
+    const friday = { ...revised, rows: revised.rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Every Friday at 9 am' } : row) }
+    expect(changedPlan(revised, friday)).toBe('I’ve changed the plan to every Friday at 9 am.')
     expect(changedPlan(revised, revised)).toBeNull()
   })
 })
