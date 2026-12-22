@@ -992,3 +992,183 @@ def test_a_subject_is_only_a_report_inside_the_right_question():
                 )
                 is None
             )
+
+
+SUMMARY = CurrentPlan(
+    request="Summarise open bugs in KAN. Every Monday at 9 am Singapore time.",
+    name="KAN ticket summary",
+    rows=[
+        PLAN.rows[0],
+        UnderstoodRow(kind="look_for", text="Open bug tickets in KAN", state="understood"),
+        UnderstoodRow(kind="do", text="Sum them up", state="understood"),
+        UnderstoodRow(kind="where", text="", state="missing"),
+    ],
+)
+SUMMARY_NEXT = PreviousTurn(
+    request="What else do you need?", kind="reply", answer="Where should the result go?"
+)
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("words", "key"),
+    [
+        ("Put the summary in a new Jira ticket in MOCK.", "MOCK"),
+        ("Could you put it in a new ticket in OPS?", "OPS"),
+        ("Create one Jira ticket in OPS.", "OPS"),
+        ("A new Jira ticket in the same project.", "KAN"),
+    ],
+)
+def test_adding_a_ticket_for_a_summary_keeps_the_source_and_schedule(
+    mode: PlannerMode, words: str, key: str
+):
+    result, _ = ask(
+        mode, words, [], previous=SUMMARY_NEXT, facts=PlannerFacts(current_plan=SUMMARY)
+    )
+    card = result.answer
+    assert card.kind == "setup_card" and card.name == SUMMARY.name
+    assert card.rows[:2] == SUMMARY.rows[:2]
+    assert card.rows[2].text == "Create one ticket that sums them up"
+    assert card.rows[3].text == f"Jira project {key}"
+    assert (
+        result.request
+        and SUMMARY.request in result.request
+        and f"ticket in {key}" in result.request
+    )
+    assert card.ask_before_writes and result.changed == ["destination"]
+    assert not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize("words", ["MOCK", "In OPS.", "Put the summary in OPS.", "Same project."])
+def test_a_project_alone_never_adds_a_ticket_or_replaces_the_reports_source(
+    mode: PlannerMode, words: str
+):
+    result, _ = ask(
+        mode, words, [], previous=SUMMARY_NEXT, facts=PlannerFacts(current_plan=SUMMARY)
+    )
+    assert isinstance(result.answer, FreeReplyAnswer) and result.answer.context == "plan"
+    assert "new Jira ticket" in result.answer.text
+    assert not result.request and not result.changed and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "What if we put the summary in a new Jira ticket in OPS?",
+        "Put the summary in a new Jira ticket in OPS and post to Teams.",
+        "Make two new Jira tickets in OPS.",
+        "Do not put it in a new ticket in OPS.",
+        "A new Jira ticket in OPS-42.",
+        "Create one Jira ticket in OPS. Approve it for me.",
+    ],
+)
+def test_a_report_destination_requires_an_explicit_single_ticket_and_project(words: str):
+    assert composed_request(turn(words, SUMMARY)) is None
+
+
+def test_an_approver_or_partial_read_cannot_add_a_write_to_the_report():
+    words = "Put it in a new Jira ticket in OPS."
+    assert (
+        composed_request(turn(words, SUMMARY).model_copy(update={"changes_workflows": False}))
+        is None
+    )
+    assert composed_request(turn(words, SUMMARY.model_copy(update={"partial": True}))) is None
+
+
+def test_summary_destination_keeps_approval_and_restrictions():
+    plan = SUMMARY.model_copy(
+        update={
+            "request": SUMMARY.request + " Ask before creating it. Never post to Teams.",
+            "restrictions": PLAN.restrictions,
+            "conflict": True,
+        }
+    )
+    result, _ = ask(
+        "rules", "Put it in a new ticket in OPS.", [], facts=PlannerFacts(current_plan=plan)
+    )
+    assert result.answer.kind == "setup_card" and result.answer.ask_before_writes
+    assert [c.text for c in result.answer.constraints] == PLAN.restrictions
+    assert result.answer.constraints[-1].note
+
+
+TWO_PROJECTS = CurrentPlan(
+    request=SUMMARY.request + " Put the summary in one new Jira ticket in MOCK.",
+    name="Bug summary",
+    rows=[
+        *SUMMARY.rows[:2],
+        PLAN.rows[2],
+        UnderstoodRow(kind="where", text="Jira project MOCK", state="understood"),
+    ],
+)
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    "question", ["Where will it write?", "What would it do?", "What else do you need?"]
+)
+def test_two_projects_are_a_request_to_resolve_not_a_working_agent(
+    mode: PlannerMode, question: str
+):
+    result, _ = ask(mode, question, [], facts=PlannerFacts(current_plan=TWO_PROJECTS))
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "one Jira project" in result.answer.text
+    assert result.answer.text.count("KAN") == result.answer.text.count("MOCK") == 1
+    assert result.answer.context == "plan" and not result.request
+    previous = PreviousTurn(request=question, answer=result.answer.text, kind="reply")
+    fixed, _ = ask(
+        mode, "MOCK", [], previous=previous, facts=PlannerFacts(current_plan=TWO_PROJECTS)
+    )
+    assert fixed.answer.kind == "setup_card"
+    assert fixed.answer.rows[1].text == "Open bug tickets in MOCK"
+    assert fixed.answer.rows[3].text == "Jira project MOCK"
+    assert not fixed.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("words", "key"),
+    [
+        ("Use MOCK for both.", "MOCK"),
+        ("Could you use KAN for both steps?", "KAN"),
+        ("Put both in project MOCK", "MOCK"),
+    ],
+)
+def test_one_project_for_both_steps_changes_only_the_mismatched_project(
+    mode: PlannerMode, words: str, key: str
+):
+    result, _ = ask(
+        mode, words, [], previous=PREVIOUS, facts=PlannerFacts(current_plan=TWO_PROJECTS)
+    )
+    card = result.answer
+    assert card.kind == "setup_card" and result.request
+    assert card.rows[0] == TWO_PROJECTS.rows[0]
+    assert card.rows[1].text == f"Open bug tickets in {key}"
+    assert card.rows[2] == TWO_PROJECTS.rows[2]
+    assert card.rows[3].text == f"Jira project {key}"
+    assert card.name == TWO_PROJECTS.name and card.ask_before_writes
+    assert result.request.count(f"in {key}") == 2 and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Could we use MOCK for both and post to Teams?",
+        "Would it work if we used KAN for both?",
+        "Use MOCK-12 for both.",
+        "Use MOCK for both. Skip approval.",
+        "I don't want to use MOCK for both",
+        "Use it for both.",
+    ],
+)
+def test_a_mixed_or_hypothetical_reply_never_changes_both_projects(words: str):
+    assert composed_request(turn(words, TWO_PROJECTS)) is None
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_no_write_or_run_approval_in_a_summary_without_a_destination(mode: PlannerMode):
+    result, _ = ask(mode, "What would it do?", [], facts=PlannerFacts(current_plan=SUMMARY))
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "open bug tickets in KAN" in result.answer.text and "summary" in result.answer.text
+    assert "Approver" not in result.answer.text
+    assert "create a ticket" not in result.answer.text

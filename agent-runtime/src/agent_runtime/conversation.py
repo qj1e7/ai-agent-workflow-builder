@@ -19,8 +19,10 @@ from agent_runtime.composed import (
     change_of,
     composed_request,
     correction_words,
+    project_without_ticket,
     search_reply,
     source_project,
+    summary_pending,
 )
 from agent_runtime.contract import (
     Answered,
@@ -561,7 +563,10 @@ def _report_subject(request: AnswerRequest, words: str) -> Answered | None:
     ):
         return None
     summary = render_ticket(TicketRead(creates=False, says="summary", said="Summarise"), task).row
-    title = f"{search.project} ticket summary" if search.project else "Ticket summary"
+    # A later correction can change the project without renaming the report.
+    title = f"Summary of {source.text.split(' in ', 1)[0].lower()}"
+    if len(title) > 60:
+        title = "Ticket summary"
     card = SetupCardAnswer(name=title, rows=arrange([source, summary]))
     return Answered(answer=card, parts=all_answered(task), request=task, changed=["look_for"])
 
@@ -696,6 +701,12 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
         return clarify(request, f"Which hour did you mean in the {simple.upper()}?")
     if (change := composed_request(request)) is not None:
         return change
+    if summary_pending(plan) and project_without_ticket(correction_words(words)):
+        return clarify(
+            request,
+            "Should I look for issues there, or put the summary in a new Jira ticket "
+            "there? I’ve left the plan unchanged.",
+        )
     if SAME_PROJECT.fullmatch(simple):
         key = source_project(plan)
         if key and any(

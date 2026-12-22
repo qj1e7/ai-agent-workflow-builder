@@ -3,7 +3,13 @@
 import re
 from typing import Literal
 
-from agent_runtime.composed import KEY, source_project
+from agent_runtime.composed import (
+    BOTH_STEPS,
+    KEY,
+    different_projects,
+    source_project,
+    summary_pending,
+)
 from agent_runtime.contract import CurrentPlan, RowKind
 from agent_runtime.reading import CLOCK, FILLED_IN
 from agent_runtime.task_state import BY_HAND_ROW
@@ -59,7 +65,21 @@ def run_time(when: str) -> str:
     return f"It would run on {when}."
 
 
+def _project_question(plan: CurrentPlan) -> str | None:
+    pair = different_projects(plan)
+    if not pair:
+        return None
+    source = _row(plan, "look_for") or ""
+    search = f"look for {_subject(source)}" if 0 < len(source) <= 150 else f"read from {pair[0]}"
+    return (
+        f"You asked me to {search} and create a ticket in Jira project {pair[1]}. "
+        f"This agent can use only one Jira project. {BOTH_STEPS}"
+    )
+
+
 def next_step(plan: CurrentPlan) -> str:
+    if question := _project_question(plan):
+        return question
     if plan.partial:
         return "There are parts this card can’t cover. Review those before continuing."
     if bare_hour(plan):
@@ -82,6 +102,11 @@ def next_step(plan: CurrentPlan) -> str:
                 return (
                     "Which Jira project should the new ticket go in? "
                     f"You can say “same project” to use {key}."
+                )
+            if row.kind == "where" and summary_pending(plan):
+                return (
+                    "Where should the summary go? If you want a new Jira ticket, "
+                    "tell me which project to put it in."
                 )
             if row.kind == "where" and _suggested_ticket(plan):
                 return "Check the repository and the Jira project on the card before continuing."
@@ -245,7 +270,7 @@ def _preview(plan: CurrentPlan) -> str:
         words.append("Some parts are still unsupported.")
     if plan.conflict:
         words.append(_notice(plan))
-    elif plan.ask_before_writes and action:
+    elif plan.ask_before_writes and action and not summary_pending(plan):
         words.append("An Approver would need to agree before it makes changes.")
     if bare_hour(plan) or any(r.state == "missing" for r in plan.rows):
         words.append(next_step(plan))
@@ -261,6 +286,21 @@ def explain(plan: CurrentPlan, topics: list[Topic]) -> str:
         topics = ["preview", *(t for t in topics if t in {"approval", "limits"})]
     elif "approval" in topics and plan.conflict and "delivery" not in topics:
         topics = [*topics, "delivery"]
+    if set(topics) & {"preview", "where", "action", "next"} and (
+        question := _project_question(plan)
+    ):
+        # Explain a requested pair of projects without promising that an agent can run it.
+        lines: list[str] = []
+        if "preview" in topics or "when" in topics:
+            lines.append(timing(plan))
+        if "delivery" in topics:
+            lines.append(_notice(plan))
+        if "approval" in topics:
+            lines.append(_approval(plan))
+        if "limits" in topics:
+            lines.append(_piece(plan, "limits"))
+        whole = " ".join([*lines, question])
+        return whole if len(whole) <= 600 else question
     if "where" in topics:
         # The same plan may read KAN and create a ticket in OPS. Show both roles when
         # the project question doesn't say which one. Use only the confirmed card rows.
