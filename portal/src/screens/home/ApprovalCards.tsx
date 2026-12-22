@@ -18,7 +18,7 @@ import { approvalItem, runItem } from './home'
 import { useMainButton } from './primary'
 import styles from './Planner.module.css'
 
-/** The chat shows this many requests at a time, newest first. */
+/** The chat shows this many requests at a time, in the order the caller supplies. */
 export const REQUESTS_SHOWN = 3
 
 /** How often a card reads its run while the approved write is being made, so "Approved." becomes "Approved. MOCK-22 created.". */
@@ -97,7 +97,7 @@ function RequestCard({ request, main, nameOf }: { request: RequestRef & { readon
 }
 
 interface ApprovalCardsProps {
-  /** The requests, newest first: those waiting for this person's yes from the same list as Needs you, or their own that wait for another's. */
+  /** Requests awaiting this person's decision follow Needs you. Their own pending requests come newest first. */
   readonly items: readonly RequestRef[]
   readonly total: number
   readonly nameOf: NameOf

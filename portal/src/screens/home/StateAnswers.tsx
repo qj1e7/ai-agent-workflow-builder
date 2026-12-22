@@ -189,7 +189,7 @@ const requestItems = (needs: Needs): RequestRef[] => needs.shown.flatMap((need) 
 const theirsWaiting = (items: readonly WaitingItem[]): RequestRef[] => items.map((item) => ({ approvalId: null, runId: item.run_id }))
 
 /**
- * The requests waiting for this person’s yes, as the sketch's approval cards, the newest few and how many more. It is what an
+ * The requests waiting for this person’s yes, as the sketch's approval cards, the most urgent few and how many more. It is what an
  * approve, a decline or a refused way around the gate offers instead: the request, where they decide.
  */
 export function RequestsToOpen() {
