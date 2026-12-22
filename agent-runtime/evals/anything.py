@@ -56,6 +56,7 @@ from agent_runtime.contract import (
     answer_result_adapter,
 )
 from agent_runtime.parts import APPROVAL_SWITCH_NOTE, OWN_WORK_NOTE
+from agent_runtime.plan_answers import ambiguous_hour, schedule_gaps
 from agent_runtime.planner_led import Led, led
 from agent_runtime.questions import OFFERS, is_fallback
 from agent_runtime.summary import ChatFor
@@ -623,8 +624,9 @@ def _buttons(shown: PlannerAnswer) -> list[str]:
     its own (`_software_card`)."""
     match shown:
         case SetupCardAnswer():
-            if _asks_ticket_project(shown) or any(
-                row.kind == "look_for" and row.state == "missing" for row in shown.rows
+            if any(
+                row.state == "missing" or (row.kind == "schedule" and schedule_gaps(row.text))
+                for row in shown.rows
             ):
                 return ["[Never mind]"]
             return ["[Never mind] [Set up]"]
@@ -942,9 +944,36 @@ def _which(workflow_words: str | None) -> str:
     return f"“{workflow_words}”" if workflow_words else "your workflows"
 
 
+def _when_questions(when: str) -> list[str]:
+    """The Portal's open time questions, with the clock choices it actually offers."""
+    questions: list[str] = []
+    for field in schedule_gaps(when):
+        if field == "often":
+            questions.append("How often?")
+        elif field == "day":
+            questions.append("Which day?")
+        elif hour := ambiguous_hour(when):
+            am, pm = f"{hour % 12}:00", f"{hour % 12 + 12}:00"
+            questions.append(f"At {am} or {pm}? [{am}] [{pm}] [Another time]")
+        else:
+            questions.append("At what time? [8:00] [9:00] [13:00] [17:00] [Another time]")
+    return questions
+
+
 def _row(row: UnderstoodRow) -> str:
-    if row.kind == "look_for" and row.state == "missing" and not row.text:
-        return "- look_for: Which tickets should it find?"
+    if (
+        row.kind == "schedule"
+        and (row.state == "understood" or not row.note)
+        and (questions := _when_questions(row.text))
+    ):
+        return " ".join(filter(None, ["- schedule:", row.text, *questions, row.note]))
+    if row.state == "missing" and not row.text and not row.note:
+        if row.kind == "look_for":
+            return "- look_for: Which tickets should it find?"
+        if row.kind == "where":
+            return "- where: Where should the result go?"
+        if row.kind == "do":
+            return "- do: What should it do with them?"
     state = "" if row.state == "understood" else f" ({row.state})"
     note = f" {row.note}" if row.note else ""
     return f"- {row.kind}: {row.text or '(empty)'}{state}{note}"
