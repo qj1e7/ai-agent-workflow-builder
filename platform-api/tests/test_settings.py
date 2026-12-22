@@ -378,11 +378,17 @@ def test_fix_it_for_me_stays_off_unless_its_setting_is_on():
         settings_from_env({**LOCAL_ENV, "FIX_MODEL": "yes"})
 
 
-def test_the_planners_task_state_stays_off_unless_its_setting_is_on():
-    """The same setting the agent runtime reads (ADR 0083). Off, nothing is kept for a chat."""
-    assert settings_from_env(LOCAL_ENV).planner_task_state is False
-    assert settings_from_env({**LOCAL_ENV, "PLANNER_TASK_STATE": "off"}).planner_task_state is False
-    assert settings_from_env({**LOCAL_ENV, "PLANNER_TASK_STATE": "On"}).planner_task_state is True
+def test_the_planner_keeps_the_chat_task_by_default_and_can_be_switched_off():
+    assert settings_from_env(LOCAL_ENV).planner_task_state is True
+    for value in ("", "  ", " On "):
+        assert (
+            settings_from_env({**LOCAL_ENV, "PLANNER_TASK_STATE": value}).planner_task_state is True
+        )
+    for value in ("off", " OFF "):
+        assert (
+            settings_from_env({**LOCAL_ENV, "PLANNER_TASK_STATE": value}).planner_task_state
+            is False
+        )
     with pytest.raises(ConfigError, match="PLANNER_TASK_STATE takes on or off"):
         settings_from_env({**LOCAL_ENV, "PLANNER_TASK_STATE": "yes"})
 

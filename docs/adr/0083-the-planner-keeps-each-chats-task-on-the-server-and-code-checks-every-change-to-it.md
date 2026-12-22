@@ -4,7 +4,7 @@ status: proposed
 
 # The Planner keeps each chat's task on the server, and code checks every change to it
 
-This amends ADR 0049, decision 5, which lets code join two turns into one request and keeps the turn before on the client. It adds a task state that platform-api keeps for one chat. It adds no write and no new data store. It does not change the approval gate, the safety checker, the word rule, the skip verdict or who may decide anything. It starts behind a setting that is off, and the default changes only when the team lead decides, as ADR 0049, decision 6, sets out.
+This proposal amends ADR 0049, decision 5. The API maintains one checked task per chat. The existing database, permissions, approval controls and safety checks still apply.
 
 ## Context
 
@@ -51,20 +51,20 @@ Code then shows the confirmed facts from the state. The model never writes the s
 
 **7. A chat "yes" never approves anything.** A yes may confirm an ordinary field choice only while exactly one pending question is open and its choices are still current. It can't approve, deploy, change a policy or turn approval off. Those stay on their own pages and rules, as today.
 
-**8. It starts behind a setting.** `PLANNER_TASK_STATE` is `off` by default. With it off, the Planner works as it does today. The team lead turns it on in a test environment first. It becomes the default only after the comparison in step 4 of the plan and ADR 0049, decision 6, both pass, and the team lead decides. Going back is one setting.
+**8. One setting controls chat memory.** The initial rollout required an explicit opt-in. From 22 December 2026 the default is `PLANNER_TASK_STATE=on`. Both services must use the same value. An explicit `off` on both restores the previous handling of follow-ups. It leaves saved revisions in place.
 
 **9. Traces name fields, not values.** Langfuse records the action, the names of the fields that changed and whether code accepted them (ADR 0050). It records no new values beyond what a Planner trace holds today.
 
-## Implementation under review, 22 December 2026
+## Default and implementation, 22 December 2026
 
-This proposal still needs the team lead’s decision. The [desktop comparison](../evidence/2026-12-22-planner-conversation/README.md) records what the branch implements and where it differs from the proposal.
+The rollout decision after #654 enables memory for both modes. The [desktop comparison](../evidence/2026-12-22-planner-conversation/README.md) records the opt-in tests and implementation limits. The [browser and service checks](https://github.com/qj1e7/ai-agent-workflow-builder/actions/runs/51003483240) passed. The original proposal coupled this switch to the full comparison in ADR 0049, decision 6. We enabled memory separately at the user's request. That comparison remains outstanding for the choice of Planner mode. `PLANNER_MODE` still defaults to `rules`. The other proposed design details remain under review.
 
 - Migration 0075 holds one latest exchange per signed-in person, effective identity and chat. Migration 0076 adds a nullable `current_plan` JSON object to that row. An existing row remains valid. A tentative plan carries its composed request, card name, rows, restrictions, conflicts and any pending schedule options. A saved selection holds only the draft ID and revision. Platform-api reads the current approval policy or draft facts afresh.
 - The latest exchange can include a bounded text answer and the last request. There is no transcript. A question about a saved revision does not persist its answer. The implementation does not yet store the original wording of every individual field separately. Older clients can still send `previous`. With task state on, the API reads its own turn for the chat.
 - A model may identify question topics or interpret an indirect time preference. It cannot supply a time, project, target or approval. Code checks the exact value and the current card. An indirect preference offers a choice. An explicit correction to the tentative card can change its label, timing or a supported field. A manual card edit releases the old chat reference on the next turn.
 - A saved time correction uses the existing changes endpoint. It needs a matching chat, editable revision, a single confirmed schedule and an idempotency key. The revision and selection advance in one transaction. The card’s approval notice exception is local to the reviewed card. No chat answer provides consent.
 - The two-hour limit governs whether a row can be used. It does not promise physical deletion after two hours. New chat and identity changes use a separate scope. A late response cannot overwrite a newer stored version.
-- Enable `PLANNER_TASK_STATE=on` on both services in an isolated environment for this comparison. The default is still off. The two-mode desktop sample does not replace the evaluation in ADR 0049, decision 6.
+- Missing or blank values enable memory in both services. When testing the previous behaviour, set `PLANNER_TASK_STATE=off` and recreate both services. Use a new chat when comparing configurations.
 
 ## Considered options
 

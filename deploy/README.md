@@ -68,6 +68,12 @@ The copier checks the copy every 5 seconds, even when nothing new is logged. If 
 
 At each start, the emulator's own start script upgrades its packages from packages.microsoft.com (`tdnf distro-sync`). That needs the internet, which DevNet does not have. It also writes about 585 MB into the container, and it means the image digest no longer pins what runs. So compose points packages.microsoft.com at 127.0.0.1 for the `cosmos` service (`extra_hosts`). The upgrade then finds nothing to do, and the emulator runs exactly the pinned image. CI's emulator gets the same mapping.
 
+## Planner memory
+
+By default the Planner keeps one current task per chat. Ask a side question and then say “Actually, Mondays” to change just the day. **New chat** starts fresh. After two hours of inactivity, the next message starts a new task. The database row can remain after that cutoff. A chat message cannot grant approval or put a workflow live.
+
+When upgrading, run `scripts/up.sh` from the repository root to apply builder migrations 0075 and 0076 and rebuild the Portal, platform-api and agent-runtime. Both services use `PLANNER_TASK_STATE`. Leaving it unset or blank enables memory. An existing explicit `off` still takes precedence. To disable memory, set `PLANNER_TASK_STATE=off` in `deploy/.env` and rerun `scripts/up.sh`. This keeps saved work and revisions intact. The Planner mode is independent and still defaults to `rules`.
+
 ## Upgrading to DG13 (builder 0044)
 
 Builder migration 0044 describes Jira again on every deploy record that names it, now that Jira has two identities: Jira, where our reads and n8n's Jira blocks go, and "Jira, for approved changes", the `JIRA_` account. It keeps every other system at the place the record named. [ADR 0061](../docs/adr/0061-the-only-approval-is-at-deploy-to-live-and-an-approval-switch-in-settings-can-turn-it-off.md) has the full note.

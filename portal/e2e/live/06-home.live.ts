@@ -24,21 +24,27 @@ async function notReloaded(page: Page): Promise<boolean> {
   return page.evaluate(() => (window as unknown as { __homeNotReloaded?: boolean }).__homeNotReloaded === true)
 }
 
-test('bob sees the run alice started at the top of Home, and its row opens that request at the decision', async ({ browser, backend }, info) => {
+test('bob sees the approval that ends soonest first on Home and opens alice’s request at the decision', async ({ browser, backend }, info) => {
   const { approvalId } = await backend.waitingRun('alice')
+  // Other runs can still be waiting. Home shows the earliest deadline on the page first.
+  const { approvals } = await backend.get<{ approvals: { approval_id: string; expires_at: string }[] }>('bob', '/api/v1/home')
+  const [soonest] = approvals.sort((a, b) => a.expires_at.localeCompare(b.expires_at))
+  if (!soonest) throw new Error('Bob has no pending approval on Home')
   const context = await devContext(browser, 'bob')
   const page = await context.newPage()
   const watch = watchPage(page)
   await page.goto('/')
   const first = needsYou(page).locator('li[data-home-item]').first()
-  await expect(first).toHaveAttribute('data-home-item', `approval:${approvalId}`)
-  await expect(first).toContainText(/needs your approval/)
-  await expect(first.getByRole('link')).toHaveCount(1)
-  await expect(first.getByRole('link')).toHaveAttribute('href', `/approvals/${approvalId}`)
+  await expect(first).toHaveAttribute('data-home-item', `approval:${soonest.approval_id}`)
+  const request = itemOf(page, approvalId)
+  await expect(request).toBeVisible()
+  await expect(request).toContainText(/needs your approval/)
+  await expect(request.getByRole('link')).toHaveCount(1)
+  await expect(request.getByRole('link')).toHaveAttribute('href', `/approvals/${approvalId}`)
   await expect(page.getByRole('main').getByRole('button', { name: /^Approve/ }), 'nothing is decided on Home').toHaveCount(0)
   await shot(page, info, 'p11-06-bob-home')
 
-  await first.getByRole('link').click()
+  await request.getByRole('link').click()
   await expect(page).toHaveURL(new RegExp(`/approvals/${approvalId}$`))
   await expect(page.locator('#decision'), 'the request’s page lands on the decision').toBeFocused()
   await expect(page.getByRole('button', { name: 'Approve', exact: true })).toBeVisible()

@@ -226,11 +226,9 @@ class Settings:
     planner_answers_per_minute: int = ANSWERS_PER_MINUTE
     """PLANNER_ANSWERS_PER_MINUTE: how many typed requests one person may send the Planner in a
     minute (ADR 0047). The end-to-end suite raises it, since it sends many as one person."""
-    planner_task_state: bool = False
-    """PLANNER_TASK_STATE, the same setting the agent runtime reads (ADR 0083, proposed). Off, the
-    default, the Planner follows on from the turn before the Portal sends, as before. On, the
-    platform keeps each chat's task state and builds the turn before from it, and the Portal's
-    is ignored, so a client can't forge it."""
+    planner_task_state: bool = True
+    """Keep each chat's task on the server by default (ADR 0083). Both services must read
+    the same PLANNER_TASK_STATE value. With off, the Portal supplies the previous turn."""
     node_key: str | None = field(default=None, repr=False)
     """WAB_NODE_KEY, which our n8n node pack sends. Without it no node call is taken."""
     start_secret: str | None = field(default=None, repr=False)
@@ -763,7 +761,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         confluence=confluence_from_env(env, jira, test_environment=test_environment),
         team_time_zone=team_time_zone_from_env(env),
         planner_answers_per_minute=answers_per_minute_from_env(env),
-        planner_task_state=on_or_off(env, "PLANNER_TASK_STATE"),
+        planner_task_state=on_or_off(env, "PLANNER_TASK_STATE", default=True),
         node_key=env.get("WAB_NODE_KEY", "").strip() or None,
         start_secret=env.get("WAB_START_SECRET", "").strip() or None,
         metrics_key=metrics_key_from_env(env),
@@ -955,9 +953,11 @@ def _is_ip_address(host: str) -> bool:
     return True
 
 
-def on_or_off(env: Mapping[str, str], name: str) -> bool:
-    """Off unless it is set on."""
-    match env.get(name, "").strip().lower() or "off":
+def on_or_off(env: Mapping[str, str], name: str, *, default: bool = False) -> bool:
+    """A missing or blank value uses this setting's default."""
+    match env.get(name, "").strip().lower():
+        case "":
+            return default
         case "on":
             return True
         case "off":

@@ -138,7 +138,9 @@ def test_a_turn_is_one_trace_under_the_platforms_id_naming_the_person_only_by_ps
     recorded: Recorded,
 ):
     chat = ScriptedChat(structured=[reading(), HELPFUL, CLEAN])
-    app_with(recorded, chat).post("/v1/planner/answer", json=turn())
+    app_with(recorded, chat, replace(SETTINGS, task_state=False)).post(
+        "/v1/planner/answer", json=turn()
+    )
     trace = traced_answer_request().trace
     assert trace is not None
     root = recorded.root("planner-turn")
@@ -211,7 +213,7 @@ def metadata_of(span: ReadableSpan) -> dict[str, str]:
     }
 
 
-def test_with_the_task_state_on_a_composed_turn_names_the_fields_it_changed_never_their_values(
+def test_a_composed_turn_names_changed_fields_by_default_but_never_their_values(
     recorded: Recorded,
 ):
     """ADR 0083, decision 9: the trace says code composed the request, and which field the
@@ -220,9 +222,9 @@ def test_with_the_task_state_on_a_composed_turn_names_the_fields_it_changed_neve
     chat = ScriptedChat(structured=[KAN_TICKET_RENAMED])
     body = turn(C02_SECOND)
     body["previous"] = {"request": C02_FIRST, "kind": "setup_card"}
-    on = replace(SETTINGS, task_state=True, free_reply=False)
+    settings = replace(SETTINGS, free_reply=False)
 
-    answered = app_with(recorded, chat, on).post("/v1/planner/answer", json=body).json()
+    answered = app_with(recorded, chat, settings).post("/v1/planner/answer", json=body).json()
 
     assert answered["changed"] == ["title"]
     metadata = metadata_of(recorded.root("planner-turn"))
@@ -353,7 +355,7 @@ def test_the_secret_key_goes_only_over_https_or_inside_the_stack(address: str, a
             Settings.from_env(env)
 
 
-def led_app(recorded: Recorded, chat: BaseChatModel) -> TestClient:
+def led_app(recorded: Recorded, chat: BaseChatModel, *, memory_off: bool = False) -> TestClient:
     clock = FakeClock()
     runtime = Runtime(
         checker=VersionChecker(
@@ -364,29 +366,50 @@ def led_app(recorded: Recorded, chat: BaseChatModel) -> TestClient:
         callbacks=HttpCallbacks(transport=httpx.MockTransport(Posts())),
         chat_source=lambda access: (lambda timeout: chat) if access else None,
     )
-    settings = Settings.from_env({**BASE_ENV, "PLANNER_MODE": "ai_led"})
+    env = {**BASE_ENV, "PLANNER_MODE": "ai_led"}
+    if memory_off:
+        env["PLANNER_TASK_STATE"] = "off"
+    settings = Settings.from_env(env)
     return TestClient(
         create_app(settings, runtime, tracing=recorded.tracing), headers={"X-Agent-Key": KEY}
     )
 
 
-def test_an_ai_led_turn_whose_reply_is_refused_twice_writes_flag_fallback(recorded: Recorded):
+def test_a_greeting_is_answered_locally_by_default_without_a_model_fallback(recorded: Recorded):
+    chat = ScriptedChat()
+    reply = led_app(recorded, chat).post("/v1/planner/answer", json=turn("hi"))
+    assert reply.status_code == 200
+    assert reply.json()["answer"]["text"] == "Hi! What would you like to work on?"
+    assert not chat.calls
+    assert "fell_back" not in metadata_of(recorded.root("planner-turn"))
+    assert "flag_fallback" not in [s["name"] for s in recorded.scores()]
+
+
+# With memory on, a greeting never calls the model. Use an open question to exercise
+# both model failure paths by default and retain the original greeting with memory off.
+@pytest.mark.parametrize("memory_off", [False, True])
+def test_an_ai_led_turn_whose_reply_is_refused_twice_writes_flag_fallback(
+    recorded: Recorded, memory_off: bool
+):
     said_done = {"form": "answer", "text": "I set it up."}
     chat = ScriptedChat(
         script=[asks(call("reply", said_done, "c1")), asks(call("reply", said_done, "c2"))],
         structured=[reading()],
     )
-    led_app(recorded, chat).post("/v1/planner/answer", json=turn("hi"))
+    client = led_app(recorded, chat, memory_off=memory_off)
+    client.post("/v1/planner/answer", json=turn("hi" if memory_off else WEATHER))
     assert "flag_fallback" in [s["name"] for s in recorded.scores()]
     attributes = recorded.root("planner-turn").attributes or {}
     assert json.loads(str(attributes["langfuse.trace.metadata.fell_back"])) == "invalid"
 
 
+@pytest.mark.parametrize("memory_off", [False, True])
 def test_an_ai_led_turn_whose_model_call_failed_fell_back_but_was_not_rejected(
-    recorded: Recorded,
+    recorded: Recorded, memory_off: bool
 ):
     chat = ScriptedChat(script=[TimeoutError("slow")], structured=[reading()])
-    led_app(recorded, chat).post("/v1/planner/answer", json=turn("hi"))
+    client = led_app(recorded, chat, memory_off=memory_off)
+    client.post("/v1/planner/answer", json=turn("hi" if memory_off else WEATHER))
     assert "flag_fallback" not in [s["name"] for s in recorded.scores()]
     attributes = recorded.root("planner-turn").attributes or {}
     assert json.loads(str(attributes["langfuse.trace.metadata.fell_back"])) == "call"

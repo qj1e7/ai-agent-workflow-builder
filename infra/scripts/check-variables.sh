@@ -80,6 +80,7 @@ expect accepted - "another team time zone" -var team_time_zone=America/Argentina
 expect accepted - "UTC as the team time zone" -var team_time_zone=UTC
 expect accepted - "the AI-led Planner" -var planner_mode=ai_led
 expect accepted - "the Planner's task state" -var planner_task_state=on
+expect accepted - "the Planner without chat memory" -var planner_task_state=off
 
 expect refused oidc_issuer "issuer over http" -var oidc_issuer=http://mock-oidc:8080/default
 expect refused oidc_issuer "issuer with no host" -var oidc_issuer=https:///tenant/v2.0

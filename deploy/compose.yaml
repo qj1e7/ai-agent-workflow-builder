@@ -271,10 +271,8 @@ services:
       AGENT_MODEL_PRIVATE_HOSTS: ${AGENT_MODEL_PRIVATE_HOSTS:-}
       # rules is today's Planner. ai_led lets the model lead through checked tools (ADR 0049).
       PLANNER_MODE: ${PLANNER_MODE:-rules}
-      # off answers as today. on builds a follow-up that changes one detail of the task before,
-      # as its title or the day it runs, into the whole request, and keeps stated rules (ADR 0083).
-      # Set platform-api's to the same value: it keeps each chat's task state.
-      PLANNER_TASK_STATE: ${PLANNER_TASK_STATE:-off}
+      # Both services use the same memory setting for follow-ups in one chat (ADR 0083).
+      PLANNER_TASK_STATE: ${PLANNER_TASK_STATE:-on}
       # The model the workflow drafter runs on, through the Planner's connection (ADR 0051,
       # section 7). Empty keeps the model in the image, which a private gateway may not serve.
       DRAFTER_MODEL: ${DRAFTER_MODEL:-}
@@ -389,9 +387,8 @@ services:
       # The model writes practice cases and explains failures, which are paid calls, and Refine it
       # and a change's Fix it for me are offered (ADR 0054, ADR 0055). Needs the linked simulation.
       SIMULATION_MODEL: ${SIMULATION_MODEL:-off}
-      # The same switch as the agent runtime's (ADR 0083). on keeps each chat's task state for two
-      # hours and sends the Planner the turn before from it, never from the Portal.
-      PLANNER_TASK_STATE: ${PLANNER_TASK_STATE:-off}
+      # After two hours of inactivity the next turn starts a fresh task (ADR 0083).
+      PLANNER_TASK_STATE: ${PLANNER_TASK_STATE:-on}
       DATABASE_URL_BUILDER: postgresql://wab_builder:${WAB_BUILDER_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
       DATABASE_URL_ORCHESTRATION: postgresql://wab_orchestration:${WAB_ORCHESTRATION_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
       DATABASE_URL_MONITORING: postgresql://wab_monitoring:${WAB_MONITORING_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform

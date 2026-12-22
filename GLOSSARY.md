@@ -152,7 +152,7 @@ The Planner when `PLANNER_MODE` is `ai_led`: the model leads each conversation t
 _Avoid_: Agent mode, autopilot
 
 **Composed request**:
-The whole request code builds when a follow-up after a set-up card, a can't or the Planner's own question changes one detail of the task before, as "Call it Weekly review." or "No, Mondays. Keep everything else.". Code keeps the task before as it was and replaces only what the follow-up names: the day, time or time zone it runs at, running only by hand, the title, the Jira project, the project the new ticket goes in ("Put the ticket in OPS"), what the search looks for ("Only bugs", "Closed ones instead", "Not updated for 10 days"), or a stated constraint. Each new value is found in the follow-up's words and put where the task before says the same thing. When code can't find that place, nothing is composed. The Planner reads it as if typed whole, with every check, and the Workflow drafter starts from it. A model never writes it, and earlier messages are never joined. Only with `PLANNER_TASK_STATE` on, while ADR 0083 is proposed.
+The whole request code builds when a follow-up after a set-up card, a can't or the Planner's own question changes one detail of the task before, as "Call it Weekly review." or "No, Mondays. Keep everything else.". Code keeps the task before as it was and replaces only what the follow-up names: the day, time or time zone it runs at, running only by hand, the title, the Jira project, the project the new ticket goes in ("Put the ticket in OPS"), what the search looks for ("Only bugs", "Closed ones instead", "Not updated for 10 days"), or a stated constraint. Each new value is found in the follow-up's words and put where the task before says the same thing. When code can't find that place, nothing is composed. The Planner reads it as if typed whole, with every check, and the Workflow drafter starts from it. A model never writes it, and earlier messages are never joined. Available by default through `PLANNER_TASK_STATE` (ADR 0083).
 _Avoid_: Joined request (ADR 0049's join of two turns, which it replaces when the setting is on), merged prompt
 
 **Stated constraint**:
@@ -164,7 +164,7 @@ The workflows a Planner reply lists to pick from, as "Which workflow do you mean
 _Avoid_: Options, choices by number
 
 **Task state**:
-What platform-api keeps of one chat for the Planner's next turn, for the person signed in and the person they act as: the request the last answer was read from, that answer's kind, the software it named, the workflows it offered to pick from, and its question or reply, if any. The next typed turn follows on from it, never from the turn before the Portal sends. A new chat starts empty, it is ignored two hours after the chat's last message, and an answer for an older version never overwrites it. It holds no prompt and no record read from a system (ADR 0083, decisions 1 and 2). Only with `PLANNER_TASK_STATE` on.
+By default, platform-api keeps one task per chat, scoped to the signed-in person and the person they act as. It keeps the latest exchange and a checked plan or a reference to the selected draft revision. A new chat starts empty. After two hours without a message the Planner stops using the previous task. This limit governs reuse, and the database row may remain. An older answer cannot overwrite newer state. Set `PLANNER_TASK_STATE=off` on both services to disable this behaviour (ADR 0083).
 _Avoid_: Session, memory, chat history
 
 **Edit card**:

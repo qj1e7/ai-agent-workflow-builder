@@ -71,6 +71,8 @@ def turn(words: str, plan: CurrentPlan = PLAN) -> AnswerRequest:
         ("Who signs it off?", ["Approver"]),
         ("Who would sign this workflow off?", ["Approver"]),
         ("Does that create a ticket now?", ["no", "plan"]),
+        ("Are you creating a ticket?", ["Create one ticket", "doesn’t run"]),
+        ("Did you just create it?", ["No.", "plan"]),
         ("Which project is it for?", ["KAN"]),
         ("Remind me what we called it.", ["Weekly review"]),
         ("What did I call it?", ["Weekly review"]),
@@ -346,6 +348,8 @@ def test_the_choice_is_bound_to_this_plan_and_may_survive_a_side_question(
         "What is on my watchlist?",
         "Why is Jira unavailable?",
         "Can you post this to Teams?",
+        "Would you create a Jira ticket for me?",
+        "Will you create a Jira ticket in OPS?",
         "What is happening in the world?",
         "Summarise open bugs in OPS.",
         "Please summarise my tasks for this month.",
@@ -497,7 +501,16 @@ def test_a_what_if_compares_times_without_changing_the_plan(
 @pytest.mark.parametrize("mode", modes())
 @pytest.mark.parametrize(
     "words",
-    ["What did we just call the workflow?", "What were we working on?", "Where did we leave off?"],
+    [
+        "What did we just call the workflow?",
+        "What were we working on?",
+        "Where did we leave off?",
+        "Remind me what I wanted.",
+        "What did I ask for again?",
+        "Are you creating a ticket?",
+        "Will that create a Jira issue?",
+        "Did you just create a ticket?",
+    ],
 )
 def test_a_reference_in_an_empty_chat_never_picks_an_existing_workflow(
     mode: PlannerMode, words: str
@@ -860,6 +873,7 @@ def test_a_question_about_a_guess_keeps_the_release_check_in_focus(
     previous = PREVIOUS
     for words, phrases in [
         ("Why a Jira ticket?", ("suggest", "new releases", "Jira ticket")),
+        ("Are you creating a ticket?", ("suggest", "No ticket has been created")),
         ("Does this mean someone already got notified?", ("No.", "Teams")),
         ("What are we checking?", ("new releases of LangGraph",)),
         ("What else do you need?", ("9 am", "9 pm")),
@@ -1064,6 +1078,38 @@ SUMMARY = CurrentPlan(
 SUMMARY_NEXT = PreviousTurn(
     request="What else do you need?", kind="reply", answer="Where should the result go?"
 )
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        ("Are you creating a ticket?", ["only reads", "ticket"]),
+        ("Have you created a Jira issue?", ["only reads", "ticket"]),
+        ("Did you just create a Jira ticket?", ["only reads", "ticket"]),
+        ("Does this create a ticket?", ["only reads", "ticket"]),
+        ("Would the workflow open a new issue?", ["only reads", "ticket"]),
+        ("Are we going to make any changes?", ["only reads", "ticket"]),
+        ("Which project is it for?", ["open bug tickets in KAN", "destination"]),
+        ("Have we picked a project yet?", ["open bug tickets in KAN", "destination"]),
+        ("What did I ask for again?", ["open bug tickets in KAN", "9 am"]),
+        ("Remind me what I wanted.", ["open bug tickets in KAN", "9 am"]),
+        ("What did we decide so far?", ["open bug tickets in KAN", "9 am"]),
+        ("What have we agreed on so far?", ["open bug tickets in KAN", "9 am"]),
+    ],
+)
+def test_a_report_question_can_never_start_a_draft_or_assume_a_destination(
+    mode: PlannerMode, words: str, expected: list[str]
+):
+    result, _ = ask(
+        mode, words, [], previous=SUMMARY_NEXT, facts=PlannerFacts(current_plan=SUMMARY)
+    )
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert result.answer.context == "plan" and not result.answer.offer
+    assert all(phrase in result.answer.text for phrase in expected)
+    if "project" in words:
+        assert "No. It’s still a plan." not in result.answer.text
+    assert not result.request and not result.changed and not result.asks_for_a_task
 
 
 @pytest.mark.parametrize("mode", modes())

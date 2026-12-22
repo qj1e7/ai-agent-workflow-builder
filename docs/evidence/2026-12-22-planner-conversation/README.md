@@ -10,9 +10,15 @@ For an existing saved draft, ask about it first. “Make it 10 am instead” can
 
 ## How to try it
 
-Use a disposable environment with the normal builder migrations through 0076. Run platform-api and agent-runtime with `PLANNER_TASK_STATE=on` and use a matching Portal build. Start with `PLANNER_MODE=rules`. Repeat with `PLANNER_MODE=ai_led` using the same model, data and messages in a new chat. To return to the existing behaviour, set task state to `off` on both services. No rollback of saved workflow revisions is implied.
+Use a disposable environment with the builder migrations through 0076 and matching Portal, platform-api and agent-runtime builds. Leave `PLANNER_TASK_STATE` unset to test the default. Start with `PLANNER_MODE=rules`. Repeat with `PLANNER_MODE=ai_led` using the same model, data and messages in a new chat. See the [local instructions](../../../deploy/README.md#planner-memory) for rollback.
 
-The default is still off. [ADR 0083](../../adr/0083-the-planner-keeps-each-chats-task-on-the-server-and-code-checks-every-change-to-it.md) remains proposed. Changing defaults needs the full ADR 0049 decision 6 comparison and the team lead’s decision.
+## Default check after #654
+
+The desktop comparison below used an opt-in build. [#655](https://github.com/qj1e7/ai-agent-workflow-builder/pull/655) enables memory by default in both modes. [ADR 0083](../../adr/0083-the-planner-keeps-each-chats-task-on-the-server-and-code-checks-every-change-to-it.md) records the decision. The separate ADR 0049 comparison for choosing a Planner mode remains outstanding.
+
+On a new, isolated stack with the mock model, “Are you creating a ticket?” and “Remind me what I wanted” could start drafts. After the fix, a 12-message Chrome conversation kept an open-bug report in MOCK through both questions. The Planner distinguished the source project from the missing destination. It kept the 10 am and 10 pm choices through a recap and applied the first choice to the same Monday schedule. A new chat started empty. The browser showed no errors. Only the Planner answer endpoint received messages.
+
+The end-to-end test in `e2e/tests/test_agent_cards.py` sends no previous turn. Run it with `-k planner_keeps_a_report`. A separate check sent “Hi!” and “What can you do?” in a new chat. With both services set to `off`, the database had no row for that chat. After recreating them without the override, the same two messages in another new chat produced versions 1 and 2.
 
 ## Desktop comparison
 
@@ -185,7 +191,7 @@ The desktop checks include keeping the approval notice conflict visible, prevent
 
 ## What still needs a decision
 
-- The feature is opt-in. A separate run with task state off answered the capability question but hit four model read timeouts. On retry the first task produced a draft, the title correction failed and a later question went to the workflow list. The logs included `read_timeout` and a span export timeout. This sample cannot establish why the model was slow or how often this happens.
+- In the earlier opt-in build, a separate run with task state off answered the capability question but hit four model read timeouts. On retry the first task produced a draft, the title correction failed and a later question went to the workflow list. The logs included `read_timeout` and a span export timeout. This sample cannot establish why the model was slow or how often this happens.
 - The initial workflow reading still depends on model availability. Common follow-ups can be answered from the card. Unusual phrasing may need a model call or a clarification. For example, “Please prepare a weekly report” took 21.44 seconds in a separate rules-mode run. The tested conversations were in English.
 - A chat holds one active task. Switching tasks, changing accounts and editing the card by hand release the previous conversational reference. Reopen a saved draft to refer to it again. The two-hour inactivity limit prevents reuse. It does not delete the database row on a timer.
 - This is a desktop engineering check. It does not establish every C01–C18 outcome on live integrations, operator usability in a field study or a winner between Planner modes. There were no live Teams, Jira or Confluence writes, approvals or deployments in these checks.

@@ -1,8 +1,10 @@
 # Planner development: progress and handover
 
-## 22 December 2026, after #652 and #653
+## 22 December 2026, after #654
 
-The [desktop conversation review](../evidence/2026-12-22-planner-conversation/README.md) covers the follow-up implementation, migration 0076, the two-mode comparison and remaining limits. The setting remains off by default.
+The Planner now remembers the current task by default. Apply the builder migrations through 0076 and update the Portal, platform-api and agent-runtime together. The [local instructions](../../deploy/README.md#planner-memory) cover the switch and rollback. Keep `PLANNER_MODE=rules` unless the team separately chooses a different mode.
+
+The [desktop conversation review](../evidence/2026-12-22-planner-conversation/README.md) records the earlier opt-in tests, comparisons and remaining limits. The notes below describe the earlier rollout.
 
 ## Original handover
 

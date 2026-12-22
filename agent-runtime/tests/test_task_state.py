@@ -167,10 +167,12 @@ def test_a_question_after_a_card_is_answered_as_before() -> None:
 ENV = {"AGENT_API_KEY": "k", "CALLBACK_ALLOWED_ORIGINS": "http://platform-api:8000"}
 
 
-def test_the_task_state_is_off_unless_the_setting_turns_it_on() -> None:
-    assert Settings.from_env(ENV).task_state is False
-    assert Settings.from_env({**ENV, "PLANNER_TASK_STATE": "off"}).task_state is False
-    assert Settings.from_env({**ENV, "PLANNER_TASK_STATE": " On "}).task_state is True
+def test_memory_is_on_by_default_and_can_be_switched_off() -> None:
+    assert Settings.from_env(ENV).task_state is True
+    for value in ("", "   ", " On "):
+        assert Settings.from_env({**ENV, "PLANNER_TASK_STATE": value}).task_state is True
+    for value in ("off", " OFF "):
+        assert Settings.from_env({**ENV, "PLANNER_TASK_STATE": value}).task_state is False
 
 
 @pytest.mark.parametrize("value", ["yes", "true", "1"])

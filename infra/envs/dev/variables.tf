@@ -449,12 +449,11 @@ variable "planner_mode" {
   }
 }
 
-# The Planner's task state (ADR 0083, proposed). Both apps read it: agent-runtime builds a
-# follow-up into the whole request, and platform-api keeps each chat's task state.
+# Use the same default as Compose and the application settings (ADR 0083).
 variable "planner_task_state" {
-  description = "Turn on the Planner's task state (PLANNER_TASK_STATE), for agent-runtime and platform-api: off answers as before, on keeps each chat's task for two hours and builds a follow-up into the whole request (ADR 0083)."
+  description = "Keep the current Planner task per chat for up to two hours of inactivity. Set to off for both agent-runtime and platform-api to use the previous turn from the Portal."
   type        = string
-  default     = "off"
+  default     = "on"
 
   validation {
     condition     = contains(["off", "on"], var.planner_task_state)
