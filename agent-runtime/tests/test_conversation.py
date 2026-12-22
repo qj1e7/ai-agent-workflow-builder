@@ -1620,3 +1620,107 @@ def test_memory_off_never_drops_a_report_frequency():
     request = AnswerRequest(task="Please prepare a weekly report.", model=answer_request().model)
     with task_state(False):
         assert conversation_turn(request, lambda _: pytest.fail()) is None
+
+
+TICKET_LIST = CurrentPlan(
+    request=(
+        "Every weekday at 3pm, find bug tickets in MOCK with no update for 10 days "
+        "and create one ticket that lists them"
+    ),
+    name="Stale bug ticket list",
+    rows=[
+        UnderstoodRow(kind="schedule", text="Every weekday at 3pm", state="understood"),
+        UnderstoodRow(
+            kind="look_for",
+            text="Bug tickets in MOCK, with no update for 10 days",
+            state="understood",
+        ),
+        UnderstoodRow(kind="do", text="Create one ticket that lists them", state="understood"),
+        UnderstoodRow(kind="where", text="", state="missing"),
+    ],
+)
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("words", "key"),
+    [("Same project.", "MOCK"), ("In OPS.", "OPS"), ("MOCK", "MOCK")],
+)
+def test_an_explicit_ticket_list_needs_no_jira_keyword_to_answer_where(
+    mode: PlannerMode, words: str, key: str
+):
+    plan = TICKET_LIST
+    facts = PlannerFacts(current_plan=plan)
+    for question in ("What’s next?", "Which project is it for?"):
+        explanation, _ = ask(mode, question, [], previous=PREVIOUS, facts=facts)
+        assert isinstance(explanation.answer, FreeReplyAnswer)
+        assert "same project" in explanation.answer.text and "MOCK" in explanation.answer.text
+        assert not explanation.asks_for_a_task and not explanation.request
+    result, _ = ask(mode, words, [], previous=PREVIOUS, facts=facts)
+    card = result.answer
+    assert card.kind == "setup_card" and card.name == plan.name
+    assert card.rows[:3] == plan.rows[:3] and card.rows[3].text == f"Jira project {key}"
+    assert result.request == plan.request.replace("ticket that", f"ticket in {key} that")
+    assert result.changed == ["destination"] and not result.asks_for_a_task
+    assert card.ask_before_writes == plan.ask_before_writes
+    revised = plan.model_copy(update={"request": result.request, "rows": card.rows})
+    response = "Use OPS for both." if key == "OPS" else "Same project."
+    again, _ = ask(mode, response, [], facts=PlannerFacts(current_plan=revised))
+    if key == "OPS":
+        assert again.answer.kind == "setup_card"
+        assert again.answer.rows[1].text == "Bug tickets in OPS, with no update for 10 days"
+        assert again.answer.rows[2:] == card.rows[2:]
+    else:
+        assert isinstance(again.answer, FreeReplyAnswer)
+        assert "already" in again.answer.text and not again.request
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize("partial", [True, False])
+def test_same_project_cannot_fill_an_unverified_search(mode: PlannerMode, partial: bool):
+    plan = TICKET_LIST.model_copy(
+        update={
+            "partial": partial,
+            "request": TICKET_LIST.request
+            if partial
+            else TICKET_LIST.request.replace("MOCK", "OPS"),
+        }
+    )
+    facts = PlannerFacts(current_plan=plan)
+    result, _ = ask(mode, "Same project.", [], facts=facts)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "Which Jira project" in result.answer.text
+    assert not result.request and not result.asks_for_a_task
+    named, _ = ask(mode, "In KAN.", [], facts=facts)
+    assert isinstance(named.answer, FreeReplyAnswer)
+    assert not named.request and not named.changed and not named.asks_for_a_task
+
+
+@pytest.mark.parametrize(
+    "search",
+    [
+        "Tickets in MOCK and OPS",
+        "Tickets in MOCK, OPS",
+        "Tickets in MOCK-23",
+        "Tickets in MOCK and tickets in OPS",
+    ],
+)
+def test_a_ticket_list_needs_one_clear_search_project(search: str):
+    plan = TICKET_LIST
+    rows = list(plan.rows)
+    rows[1] = rows[1].model_copy(update={"text": search})
+    for request in (plan.request, plan.request.replace("bug tickets", "Jira bug tickets")):
+        unclear = plan.model_copy(update={"request": request, "rows": rows})
+        assert composed_request(turn("Same project.", unclear)) is None
+
+
+@pytest.mark.parametrize("filter_", ["", " assigned to you", " with no assignee"])
+def test_changing_both_projects_keeps_the_assignee_and_the_capitalised_search(filter_: str):
+    plan = TWO_PROJECTS
+    rows = list(plan.rows)
+    rows[1] = rows[1].model_copy(update={"text": f"Tickets in KAN{filter_}"})
+    request = f"Find tickets in KAN{filter_} and create one Jira ticket in MOCK."
+    card = plan.model_copy(update={"request": request, "rows": rows})
+    result = composed_request(turn("Use MOCK for both.", card))
+    assert result and result.request == request.replace("KAN", "MOCK")
+    assert result.filled[0].text == f"Tickets in MOCK{filter_}"

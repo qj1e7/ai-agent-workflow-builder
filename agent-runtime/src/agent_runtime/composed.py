@@ -309,6 +309,14 @@ def composed_request(request: AnswerRequest) -> Composed | None:
         # Nothing changes, or the request before is itself only a change, with no task in it,
         # as when the Portal sent the follow-up before rather than the request it composed.
         return None
+    if (
+        change.project is not None
+        and plan is not None
+        and any(row.kind == "where" and row.state == "missing" for row in plan.rows)
+        and any(row.kind == "do" and row.text.startswith("Create one ticket") for row in plan.rows)
+    ):
+        # A short project reply that couldn't fill the destination must never replace the search.
+        return None
     whole = _applied(task, change)
     if whole is None or len(whole) > COMPOSED_LIMIT:
         return None
@@ -757,18 +765,36 @@ _ONE_PROJECT = re.compile(
 )
 
 
-def different_projects(plan: CurrentPlan) -> tuple[str, str] | None:
-    """An agent can only read and write in one project. Never guess which key to keep."""
+# Match the project part of render_search, including its optional assignee and date filters.
+_SEARCH_PROJECT = re.compile(
+    rf"\b(?P<prefix>[Tt]ickets in )(?P<key>{KEY})"
+    r"(?=$| assigned to | with no assignee|, (?:with|created|updated|finished) )"
+)
+
+
+def _ticket_search_project(plan: CurrentPlan) -> str | None:
+    """A single confirmed search on a card that explicitly creates a ticket."""
     rows = {r.kind: r for r in plan.rows if r.state == "understood"}
-    if plan.partial or len(plan.rows) != 4 or not {"look_for", "do", "where"} <= rows.keys():
+    if plan.partial or len(plan.rows) != 4 or not {"look_for", "do"} <= rows.keys():
         return None
     if not rows["do"].text.startswith("Create one ticket"):
         return None
-    source = re.search(rf"\btickets in ({KEY})(?![\w-])", rows["look_for"].text)
-    target = re.fullmatch(rf"Jira project ({KEY})", rows["where"].text)
-    if not source or not target or source[1] == target[1]:
+    search = rows["look_for"].text
+    if len(re.findall(r"\btickets in ", search, re.I)) != 1:
         return None
-    return source[1], target[1]
+    match = _SEARCH_PROJECT.search(search)
+    return match["key"] if match else None
+
+
+def different_projects(plan: CurrentPlan) -> tuple[str, str] | None:
+    """An agent can only read and write in one project. Never guess which key to keep."""
+    source = _ticket_search_project(plan)
+    if not source:
+        return None
+    places = [r.text for r in plan.rows if r.kind == "where" and r.state == "understood"]
+    if len(places) != 1 or not (target := re.fullmatch(rf"Jira project ({KEY})", places[0])):
+        return None
+    return (source, target[1]) if source != target[1] else None
 
 
 def _replace_project(task: str, old: str, key: str) -> str | None:
@@ -812,7 +838,7 @@ def _for_both(
     kind = "look_for" if change_source else "where"
     row = next(r for r in plan.rows if r.kind == kind)
     text = (
-        row.text.replace(f"tickets in {old}", f"tickets in {key}", 1)
+        _SEARCH_PROJECT.sub(rf"\g<prefix>{key}", row.text, count=1)
         if change_source
         else f"Jira project {key}"
     )
@@ -910,19 +936,23 @@ def _summary_ticket(plan: CurrentPlan, words: str) -> Composed | None:
 
 def source_project(plan: CurrentPlan) -> str | None:
     """One project named both in the task and in the confirmed Jira search."""
-    if plan.partial or ("jira" not in plan.request.casefold() and not summary_pending(plan)):
+    if plan.partial:
         return None
     sources = [r for r in plan.rows if r.kind == "look_for" and r.state == "understood"]
     named = _projects_named(plan.request)
     if len(named) != 1 or len(sources) != 1:
         return None
     key = next(iter(named))
+    if any(r.kind == "do" and r.text.startswith("Create one ticket") for r in plan.rows):
+        return key if _ticket_search_project(plan) == key else None
+    if "jira" not in plan.request.casefold() and not summary_pending(plan):
+        return None
     return key if re.search(rf"\b{key}\b", sources[0].text) else None
 
 
 def _missing_destination(plan: CurrentPlan, words: str) -> Composed | None:
     """Answer the card's missing destination without rewriting the project it reads."""
-    if plan.partial or "jira" not in plan.request.casefold():
+    if plan.partial or ("jira" not in plan.request.casefold() and not source_project(plan)):
         return None
     destinations = [row for row in plan.rows if row.kind == "where"]
     if len(destinations) != 1 or destinations[0].state != "missing":

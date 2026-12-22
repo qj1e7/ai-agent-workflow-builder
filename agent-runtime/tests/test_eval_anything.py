@@ -667,3 +667,13 @@ def test_an_incomplete_ticket_shows_its_per_run_choice_and_the_open_question():
     assert "without asking an Approver" in shown and "going live" in shown
     assert "[Set up]" not in shown and "[Never mind]" in shown
     assert "without asking an Approver" not in words_of(Answered(answer=ticket))
+
+
+def test_the_ticket_destination_question_matches_the_card_before_a_project_is_chosen():
+    ticket = card("Stale bugs", "Create one ticket that lists them")
+    ticket.rows[3] = UnderstoodRow(kind="where", text="", state="missing")
+    shown = words_of(Answered(answer=ticket), operator=True)
+    assert "Create 1 Jira ticket in which project?" in shown
+    assert "(empty)" not in shown and "[Set up]" not in shown and "[Never mind]" in shown
+    ticket.rows[2] = UnderstoodRow(kind="do", text="Sum them up", state="understood")
+    assert "Create 1 Jira ticket" not in words_of(Answered(answer=ticket))

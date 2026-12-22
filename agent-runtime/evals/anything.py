@@ -610,12 +610,22 @@ def _draft_offer(shown: PlannerAnswer) -> list[str]:
     return [f"[{ANY_BLOCK}]"] if isinstance(shown, SetupCardAnswer) else []
 
 
+def _asks_ticket_project(card: SetupCardAnswer | PartAnswer) -> bool:
+    """A ticket action can ask for its destination separately from its search project."""
+    return any(row.kind == "where" and row.state == "missing" for row in card.rows) and any(
+        row.kind == "do" and row.state == "understood" and row.text.startswith("Create one ticket")
+        for row in card.rows
+    )
+
+
 def _buttons(shown: PlannerAnswer) -> list[str]:
     """The card's own buttons, as the Portal draws them (SetupCard.tsx). A software card draws
     its own (`_software_card`)."""
     match shown:
         case SetupCardAnswer():
-            if any(row.kind == "look_for" and row.state == "missing" for row in shown.rows):
+            if _asks_ticket_project(shown) or any(
+                row.kind == "look_for" and row.state == "missing" for row in shown.rows
+            ):
                 return ["[Never mind]"]
             return ["[Never mind] [Set up]"]
         case PartAnswer():
@@ -739,7 +749,13 @@ def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> 
     match shown:
         case SetupCardAnswer() | PartAnswer():
             lines = [f"Here’s what I understood. A workflow named “{shown.name}”:"]
-            lines += [_row(row) for row in shown.rows]
+            needs_project = _asks_ticket_project(shown)
+            lines += [
+                "- where: Create 1 Jira ticket in which project?"
+                if needs_project and row.kind == "where" and row.state == "missing"
+                else _row(row)
+                for row in shown.rows
+            ]
             if not shown.ask_before_writes and any(
                 row.kind == "do"
                 and row.state == "understood"

@@ -81,6 +81,15 @@ def _project_question(plan: CurrentPlan) -> str | None:
     )
 
 
+def _ticket_destination(plan: CurrentPlan) -> str | None:
+    if (_row(plan, "do") or "").startswith("Create ") and (key := source_project(plan)):
+        return (
+            "Which Jira project should the new ticket go in? "
+            f"You can say “same project” to use {key}."
+        )
+    return None
+
+
 def next_step(plan: CurrentPlan) -> str:
     if question := _project_question(plan):
         return question
@@ -98,15 +107,8 @@ def next_step(plan: CurrentPlan) -> str:
     }
     for row in plan.rows:
         if row.state == "missing":
-            if (
-                row.kind == "where"
-                and (_row(plan, "do") or "").startswith("Create ")
-                and (key := source_project(plan))
-            ):
-                return (
-                    "Which Jira project should the new ticket go in? "
-                    f"You can say “same project” to use {key}."
-                )
+            if row.kind == "where" and (question := _ticket_destination(plan)):
+                return question
             if row.kind == "where" and summary_pending(plan):
                 return (
                     "Where should the summary go? If you want a new Jira ticket, "
@@ -205,7 +207,7 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
                         "We haven’t confirmed a Jira project here. "
                         "Check the project on the card, which may show your team’s default."
                     )
-                return "Where should the result go?"
+                return _ticket_destination(plan) or "Where should the result go?"
             if place.startswith("Jira project "):
                 return f"The new ticket would go {_to(place)}."
             return f"It would go {_to(place)}."
