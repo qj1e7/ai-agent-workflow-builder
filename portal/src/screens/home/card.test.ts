@@ -17,6 +17,7 @@ import {
   answerWhen,
   cardFrom,
   chooseProject,
+  chooseReadProject,
   clearProject,
   fillProjectDefault,
   isDefaultProject,
@@ -743,6 +744,27 @@ describe('the Planner’s set-up card', () => {
       ...extra,
     })
 
+    it('keeps a search input separate from any write destination and checks a changed search', () => {
+      const project = 'Jira project'
+      const agent: PlanAgent = {
+        index: 0, name: 'Find issues', card: { kind: 'saved', id: 'crd_read' },
+        inputs: [{ name: project, kind: 'jira_project', what: 'Where to search.' }],
+        blocks: [{ say: 'Find issues', tool: 'jira.search' }], found: {},
+      }
+      const form = cardFrom('Bug summary', [missing('schedule'), missing('look_for', 'Open bug tickets in KAN'), missing('do', 'Sum them up'), missing('where')], '')
+      const chosen = chooseReadProject(form, agent, project, 'MOCK')
+      expect(chosen.rows[1]).toMatchObject({ state: 'checking', text: 'Open bug tickets in MOCK' })
+      expect(chosen.rows[3]).toEqual(form.rows[3])
+      expect(chosen.typed[JIRA_CHOICE]).toBeUndefined()
+      expect(valueOf(chosen, agent, project)).toBe('MOCK')
+      const writer: PlanAgent = { ...agent, blocks: [{ say: 'Create ticket', tool: 'jira.create_ticket' }] }
+      expect(valueOf(chosen, writer, project)).toBe('')
+      const both = chooseProject(chosen, 'OPS')
+      expect(valueOf(both, writer, project)).toBe('OPS')
+      expect(valueOf(both, agent, project)).toBe('MOCK')
+      expect(valueOf(changeRow(both, 1, 'Read recent bugs in KAN'), agent, project)).toBe('')
+    })
+
     it('asks which Jira project the ticket goes in, with the projects the platform may use as choices, in place of where the result goes', () => {
       expect(nextQuestion(ticket(), TICKET_PLAN, ['MOCK'])).toEqual({ kind: 'project', index: 3, words: 'Create 1 Jira ticket in which project?', choices: ['MOCK'] })
     })
@@ -789,6 +811,16 @@ describe('the Planner’s set-up card', () => {
         expect(fillProjectDefault(form, writePlan(), ['MOCK'], null)).toBe(form)
         expect(fillProjectDefault(form, null, ['MOCK'], 'MOCK')).toBe(form)
         expect(fillProjectDefault(form, writePlan(), ['OPS'], 'MOCK')).toBe(form)
+      })
+
+      it('never replaces a named or confirmed project with a team default', () => {
+        const named = ticket({ rows: [...ticket().rows.slice(0, 3), { ...missing('where', 'Jira project OPS'), planner: null }] })
+        const confirmed = planView({ ...(NEW_AGENT as object), project: 'OPS' } as PlanOut, named.rows)
+        expect(fillProjectDefault(named, confirmed, ['MOCK', 'OPS'], 'MOCK')).toBe(named)
+        expect(fillProjectDefault(named, confirmed, ['MOCK', 'OPS'], 'OPS')).toBe(named)
+        expect(fillProjectDefault(named, writePlan(), ['MOCK'], 'MOCK')).toBe(named)
+        const form = ticket()
+        expect(fillProjectDefault(form, confirmed, ['MOCK', 'OPS'], 'MOCK')).toBe(form)
       })
 
       it('stays changeable: Change asks again, and the default is never put back over a hand’s choice', () => {

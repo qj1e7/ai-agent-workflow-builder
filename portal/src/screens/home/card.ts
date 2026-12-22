@@ -94,13 +94,17 @@ export function changeRow(form: Form, index: number, typed: string): Form {
   })
   // Her new words for the tickets replace the ones the Planner asked how many days about.
   const marked = form.rows[index]?.kind === 'look_for' ? form.marked.filter((part) => part.reason !== 'how_many_days') : form.marked
-  // New words for what it watches mean new software: the repository chosen for the old words must never go to the agent.
-  const kept: Record<string, string> = { ...form.typed }
-  if (form.rows[index]?.kind === 'look_for') {
-    delete kept[REPO_CHOICE]
-    delete kept[REPO_FOUND]
-  }
-  return { ...form, rows, marked, typed: kept }
+  return { ...form, rows, marked, typed: withoutOldSource(form, index) }
+}
+
+// A choice made for an earlier search must never go to the agent for a new search.
+function withoutOldSource(form: Form, index: number): Form['typed'] {
+  if (form.rows[index]?.kind !== 'look_for') return form.typed
+  const kept = { ...form.typed }
+  delete kept[REPO_CHOICE]
+  delete kept[REPO_FOUND]
+  for (const key of Object.keys(kept)) if (key.startsWith(READ_PROJECT)) delete kept[key]
+  return kept
 }
 
 type Part = Pick<Row, 'kind' | 'text'>
@@ -111,7 +115,7 @@ export function canDrop(rows: readonly Row[], index: number): boolean {
 }
 
 export function dropRow(form: Form, index: number): Form {
-  return canDrop(form.rows, index) ? { ...form, rows: form.rows.filter((_, at) => at !== index) } : form
+  return canDrop(form.rows, index) ? { ...form, rows: form.rows.filter((_, at) => at !== index), typed: withoutOldSource(form, index) } : form
 }
 
 export interface Blocker {
@@ -237,13 +241,23 @@ export function planView(answer: PlanOut, rows: readonly Row[]): PlanView {
 
 export const valueKey = (agent: number, input: string) => `${agent}:${input}`
 
-/** The Jira project picked on the card for the whole request, kept in `typed` beside each agent's own values. */
+// A read choice belongs to this input. Replanning may put a writer at the very same index.
+const READ_PROJECT = 'jira_read:'
+const readKey = (agent: PlanAgent, input: string) => READ_PROJECT + valueKey(agent.index, input)
+
+export function readsJiraOnly(agent: PlanAgent): boolean {
+  return agent.blocks.some(({ tool }) => tool === 'jira.search' || tool === 'jira.read_ticket')
+    && !agent.blocks.some(({ tool }) => tool === 'jira.create_ticket')
+}
+
+/** The Jira project picked for creating a ticket. */
 export const JIRA_CHOICE = 'jira_project'
 /** Where the picked project came from: the team's default, or a hand. Absent until something fills it. */
 export const JIRA_SOURCE = 'jira_project_source'
 
 export function valueOf(form: Form, agent: PlanAgent, input: string): string {
   const kind = agent.inputs.find((one) => one.name === input)?.kind
+  if (kind === 'jira_project' && readsJiraOnly(agent)) return form.typed[readKey(agent, input)] ?? agent.found[input] ?? ''
   const own = form.typed[valueKey(agent.index, input)]
   if (own !== undefined) return own
   if (kind === 'github_repo') {
@@ -585,8 +599,9 @@ function inputQuestions(form: Form, plan: PlanView | null, projects: readonly st
   return plan.agents.flatMap((agent) =>
     agent.inputs.flatMap((input): Question[] => {
       if (valueProblem(input.kind, valueOf(form, agent, input.name)) === null) return []
-      if ((input.kind === 'jira_project' && skip.jira) || (input.kind === 'github_repo' && skip.repo)) return []
-      const words = ASK_INPUT[input.kind] ?? `What should the ${lowerFirst(input.name)} be?`
+      const search = input.kind === 'jira_project' && readsJiraOnly(agent)
+      if ((input.kind === 'jira_project' && skip.jira && !search) || (input.kind === 'github_repo' && skip.repo)) return []
+      const words = search ? 'Which Jira project should I read from?' : ASK_INPUT[input.kind] ?? `What should the ${lowerFirst(input.name)} be?`
       return [{ kind: 'input', agent: agent.index, input: input.name, words, ...(input.kind === 'jira_project' ? { choices: projects } : {}) }]
     }),
   )
@@ -618,7 +633,20 @@ export function clearProject(form: Form): Form {
   return { ...form, rows, typed }
 }
 
-/** A project picked from the buttons or typed: it fills the part about where the result goes, and the agent's Jira project. */
+/** A search project never fills the destination of a ticket. */
+export function chooseReadProject(form: Form, agent: PlanAgent, input: string, key: string): Form {
+  // Correct the Planner's own unambiguous search phrase, leaving other wording and the destination alone.
+  const searches = form.rows.filter((row) => row.kind === 'look_for')
+  const row = searches[0]
+  const project = /\btickets in [A-Z][A-Z0-9_]{1,9}(?![\w-])/g
+  if (row && searches.length === 1 && key !== '' && row.text.match(project)?.length === 1) {
+    const text = row.text.replace(project, `tickets in ${key}`)
+    if (row.text !== text) form = changeRow(form, form.rows.indexOf(row), text)
+  }
+  return { ...form, typed: { ...form.typed, [readKey(agent, input)]: key } }
+}
+
+/** A project picked for a ticket fills its destination and the agent's Jira input. */
 export function chooseProject(form: Form, key: string): Form {
   const rows = form.rows.map((row): Row => {
     if (row.kind !== 'where' || row.state !== 'missing') return row
@@ -636,6 +664,10 @@ export const isDefaultProject = (form: Form): boolean => form.typed[JIRA_SOURCE]
  */
 export function fillProjectDefault(form: Form, plan: PlanView | null, projects: readonly string[], team: string | null): Form {
   if (team === null || !projects.includes(team) || form.typed[JIRA_SOURCE] !== undefined || !hasTicketWrite(plan)) return form
+  // A default cannot override an explicit request, even if the builder rejected the project.
+  if (form.rows.some((row) => row.kind === 'where' && (PROJECT_IN.test(row.text) || /\b[A-Z][A-Z0-9_]{1,9} project\b/.test(row.text)))) return form
+  if (plan?.kind === 'agents' && plan.agents.some((agent) => !readsJiraOnly(agent)
+    && agent.inputs.some((input) => input.kind === 'jira_project' && valueOf(form, agent, input.name) !== ''))) return form
   const chosen = chooseProject(form, team)
   return { ...chosen, typed: { ...chosen.typed, [JIRA_SOURCE]: 'default' } }
 }

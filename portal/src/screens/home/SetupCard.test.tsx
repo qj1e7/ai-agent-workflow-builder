@@ -92,6 +92,7 @@ function render(node: ReactNode, { useCase = DRAFT, setUp = HELD, kept, unread =
   if (simulation) queryClient.setQueryData(keys.useCaseSimulation(scope, simulation.use_case_id), simulation)
   const memory = newCardMemory()
   if (kept) memory.keep(kept)
+  if (kept?.draft) memory.save.set({ kind: 'saved' })
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
       <ApiProvider session={session} platformFetch={fetch} origin="http://portal.test">
@@ -255,9 +256,10 @@ describe('the Jira step of the set-up card', () => {
     expect(partText(html, 'Then')).not.toContain('where it goes')
     expect(partText(html, 'Then')).not.toContain('Where should the result go?')
     expect(partText(html, 'Then')).not.toContain('in which project?')
+    expect(text(html)).not.toContain('Each ticket needs')
   })
 
-  it('says each ticket needs an Approver’s approval in Teams under the project question, in place of the old line', () => {
+  it('explains the Portal approval and Teams notice once a ticket write is known', () => {
     const html = render(planned(reply, TICKET), { projects: ['MOCK'] })
     expect(text(html)).not.toContain('After a yes')
     expect(partText(html, 'Then')).toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
@@ -287,10 +289,10 @@ describe('the Jira step of the set-up card', () => {
       expect(partText(html, 'Then')).not.toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
     })
 
-    it('says nothing waits on an Approver in the first card too, before the plan has loaded', () => {
+    it('keeps the removed approval step out of the first card while waiting for the plan', () => {
       const form = removeStep(cardFrom(reply.name, ROWS, TICKET, []), true)
       const html = render(<SetupCard start={{ form, plan: null, draftId: null, similar: null }} />, { projects: ['MOCK'] })
-      expect(partText(html, 'Then')).not.toContain('Each ticket needs an Approver’s approval in Teams.')
+      expect(partText(html, 'Then')).not.toContain('Each ticket needs')
     })
 
     it('says the risk note with a mark of its own, never colour alone', () => {
@@ -506,6 +508,23 @@ describe('a choice shows in its row whatever state the row was in', () => {
       questions: [],
     }) as unknown as PlanOut
   const partText = (html: string, key: string) => text((html.split(`data-part="${key}"`)[1] ?? '').split('data-part=')[0]?.replace(/^[^>]*>/, '').replace(/<[^>]*$/, '') ?? '')
+
+  it('asks where to read in Watch without promising a Jira write', () => {
+    const rows: SetupCardReply['rows'] = [
+      { kind: 'schedule', text: 'Every Monday at 9am', state: 'understood', note: null },
+      { kind: 'look_for', text: 'Open bug tickets in KAN', state: 'understood', note: null },
+      { kind: 'do', text: 'Sum them up', state: 'understood', note: null },
+      { kind: 'where', text: '', state: 'missing', note: null },
+    ]
+    const form = cardFrom('Bug summary', rows, 'Summarise open bugs in KAN', [])
+    const plan = answer([{ name: 'Jira project', kind: 'jira_project', what: 'Where to read.' }], ['jira.search', 'jira.read_ticket'])
+    const start: CardStart = { form, plan: { task: taskWithoutSchedule(form.rows), answer: plan }, draftId: null, similar: null }
+    const html = render(<SetupCard start={start} />, { projects: ['MOCK'] })
+    expect(partText(html, 'Watch')).toContain('Which Jira project should I read from?')
+    expect(partText(html, 'Then')).toContain('Where should the result go?')
+    expect(text(html)).not.toContain('Create 1 Jira ticket')
+    expect(text(html)).not.toContain('Each ticket needs')
+  })
 
   it('shows a project picked while the Where part already said “In Jira”, with Change', () => {
     const rows: SetupCardReply['rows'] = [

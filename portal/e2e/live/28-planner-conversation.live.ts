@@ -194,7 +194,6 @@ for (const button of ['Change when it runs', 'Never mind']) {
   })
 }
 
-
 test('a time choice survives a side question and disappears after it was used', async ({ page }) => {
   await open(page)
   const original = { ...PLAN, similar: null }
@@ -405,6 +404,39 @@ test('a folded card only claims to be saved after the server confirms it and kee
   expect(writes[0]).toBe(writes[1])
 })
 
+test('choosing a report source checks that search and still asks where the result should go', async ({ page }) => {
+  await open(page)
+  const rows = [
+    { kind: 'schedule', text: 'Every Friday at 9 am Singapore time', state: 'understood', note: null },
+    { kind: 'look_for', text: 'Open bug tickets in KAN', state: 'understood', note: null },
+    { kind: 'do', text: 'Sum them up', state: 'understood', note: null },
+    { kind: 'where', text: '', state: 'missing', note: null },
+  ]
+  const plan = { decision: 'use_one', reason: '', questions: [], agents: [{ card: {
+    card_id: 'test', name: 'TEST - please ignore',
+    inputs: [{ kind: 'jira_project', name: 'Jira project', what: 'Where to search.' }],
+    blocks: [{ tool: 'jira.search', say: 'Search Jira' }],
+  }, values: {} }] }
+  const checks: unknown[] = []
+  await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: ['MOCK'] } }))
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: { ...PLAN, name: 'Open bug report', rows, similar: null } }))
+  await page.route('**/api/v1/builder/plan', route => route.fulfill({ json: plan }))
+  await page.route('**/api/v1/planner/check-part', async route => {
+    checks.push(route.request().postDataJSON())
+    await route.fulfill({ json: { state: 'fits', note: null } })
+  })
+  await page.goto('/')
+  await ask(page, 'TEST - please ignore. Summarise open bugs in KAN every Friday at 9 am.')
+  const chat = thread(page)
+  await expect(chat).toContainText('Which Jira project should I read from?')
+  await expect(chat).not.toContainText('Create 1 Jira ticket')
+  await chat.getByRole('button', { name: 'MOCK', exact: true }).click()
+  await expect.poll(() => checks).toEqual([{ kind: 'look_for', text: 'Open bug tickets in MOCK' }])
+  await expect(chat).toContainText('Open bug tickets in MOCK')
+  await expect(chat).toContainText('Where should the result go?')
+  await expect(chat).not.toContainText('Which Jira project should I read from?')
+  await expect(chat).not.toContainText('Create 1 Jira ticket')
+})
 
 test('a slow plan finishing above a short follow-up keeps the newest answer in view', async ({ page }) => {
   await open(page)

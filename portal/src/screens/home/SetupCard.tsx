@@ -37,6 +37,9 @@ import {
   reusedAgents,
   cardBlockers,
   chooseProject,
+  chooseReadProject,
+  readsJiraOnly,
+  hasTicketWrite,
   fillProjectDefault,
   FROM_TEAM_DEFAULT,
   isDefaultProject,
@@ -145,7 +148,7 @@ const NOT_SAID: Record<Row['kind'], string> = { schedule: 'when it runs', look_f
 export type PartKey = 'Watch' | 'When' | 'Then'
 const PART_OF: Readonly<Record<Row['kind'], PartKey>> = { schedule: 'When', look_for: 'Watch', do: 'Then', where: 'Then' }
 /** A value an agent needs belongs to the part it serves: the Jira project to Then, anything it reads to Watch. */
-const inputPart = (kind: InputKind): PartKey => (kind === 'jira_project' ? 'Then' : 'Watch')
+const inputPart = (kind: InputKind, agent: PlanAgent): PartKey => (kind === 'jira_project' && !readsJiraOnly(agent) ? 'Then' : 'Watch')
 
 type ToolKinds = ReadonlyMap<ToolId, ToolView['kind']>
 
@@ -415,7 +418,7 @@ function keyed(key: PartKey, pieces: readonly { readonly mark: Mark; readonly bo
  * words isn't said again. Approves is the card's fourth row, from the platform's deploy facts, so it is added by the card.
  */
 export function frozenParts(form: Form, plan: PlanView | null, youRun: string | null): Part[] {
-  const project = plan?.kind === 'agents' && plan.agents.some((agent) => agent.inputs.some((input) => input.kind === 'jira_project'))
+  const project = plan?.kind === 'agents' && plan.agents.some((agent) => !readsJiraOnly(agent) && agent.inputs.some((input) => input.kind === 'jira_project'))
   // Where it goes is said once: by the Jira project it was set up with, when an agent has one.
   const shown = (row: Row) => row.kind !== 'schedule' && row.text !== '' && !(row.kind === 'where' && project)
   const texts = (part: PartKey) => form.rows.filter((row) => shown(row) && PART_OF[row.kind] === part).map((row) => upperFirst(row.text))
@@ -423,7 +426,7 @@ export function frozenParts(form: Form, plan: PlanView | null, youRun: string | 
   const values = (part: PartKey) =>
     plan?.kind === 'agents'
       ? plan.agents.flatMap((agent) =>
-          agent.inputs.filter((input) => inputPart(input.kind) === part && !said(part, valueOf(form, agent, input.name))).map((input) => `${input.name}: ${valueOf(form, agent, input.name)}`),
+          agent.inputs.filter((input) => inputPart(input.kind, agent) === part && !said(part, valueOf(form, agent, input.name))).map((input) => `${input.name}: ${valueOf(form, agent, input.name)}`),
         )
       : []
   const line = (part: PartKey, extra: readonly string[] = []) => [...texts(part), ...values(part), ...extra].map((text) => ({ mark: 'ok' as const, body: text }))
@@ -1082,6 +1085,33 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
 
   const inputPiece = (agent: PlanAgent, input: PlanAgent['inputs'][number]): { readonly mark: Mark; readonly body: ReactNode } | null => {
     const now = questions.find((q): q is Extract<Question, { kind: 'input' }> => q.kind === 'input' && q.agent === agent.index && q.input === input.name) ?? null
+    if (input.kind === 'jira_project' && readsJiraOnly(agent)) {
+      const chooseSearch = (key: string) => {
+        const next = chooseReadProject(form, agent, input.name, key)
+        focusNext.current = true
+        edit(() => next)
+        const changed = next.rows.find((row, index) => row !== form.rows[index] && row.state === 'checking')
+        if (changed) checkPart(changed)
+      }
+      const qid = `q-read-${String(agent.index)}`
+      if (now) return {
+        mark: 'ask',
+        body: asked(now.words, <KeyAsk labelId={`${id}-${qid}`} kind="jira_project" picks={projectPicks(now.choices ?? [])} other="Another project" boxLabel={PROJECT_BOX} onChoose={chooseSearch} />, qid),
+      }
+      const key = valueOf(form, agent, input.name)
+      if (form.rows.some((row) => row.kind === 'look_for' && row.text.split(/\W+/).includes(key))) return null
+      return {
+        mark: 'ok',
+        body: (
+          <>
+            <span>{`Read from Jira project ${key}`}</span>
+            <button type="button" className={styles['link']} onClick={() => chooseSearch('')}>
+              Change<span className="visually-hidden"> the Jira project to read from</span>
+            </button>
+          </>
+        ),
+      }
+    }
     // A project or a repository has no box of its own: the Then and Watch rows hold the choice, and it feeds the agent.
     if (input.kind === 'jira_project' || input.kind === 'github_repo') {
       if (now === null) return null
@@ -1142,7 +1172,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     plan?.kind === 'agents'
       ? plan.agents.flatMap((agent) =>
           agent.inputs
-            .filter((input) => inputPart(input.kind) === part)
+            .filter((input) => inputPart(input.kind, agent) === part)
             .flatMap((input) => {
               const piece = inputPiece(agent, input)
               return piece === null ? [] : [piece]
@@ -1201,7 +1231,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   // A project picked while the Where part already said something has no chosen row to show it, so it shows here, with Change.
   const pickedProject = form.typed[JIRA_CHOICE] ?? ''
   const projectPiece: { readonly mark: Mark; readonly body: ReactNode }[] =
-    pickedProject !== '' && !form.rows.some((row) => isChosenProject(row, form))
+    pickedProject !== '' && !(plan?.kind === 'agents' && plan.agents.every(readsJiraOnly)) && !form.rows.some((row) => isChosenProject(row, form))
       ? [
           {
             mark: 'ok',
@@ -1235,7 +1265,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const parts: Part[] = [
     ...keyed('Watch', [...rowPieces('Watch'), ...repoPiece, ...dayPieces, ...inputPieces('Watch'), ...(youRun ? [{ mark: 'ok' as const, body: <span className={styles['pnote']}>You run {youRun}</span> }] : [])]),
     ...keyed('When', [whenPiece]),
-    ...keyed('Then', [...rowPieces('Then'), ...projectPiece, ...inputPieces('Then'), ...(writes === false || stepRemoved(form) ? [] : [{ mark: 'ok' as const, body: <span className={styles['after']}>{EACH_TICKET_WAITS}</span> }])]),
+    ...keyed('Then', [...rowPieces('Then'), ...projectPiece, ...inputPieces('Then'), ...(!hasTicketWrite(plan) || writes === false || stepRemoved(form) ? [] : [{ mark: 'ok' as const, body: <span className={styles['after']}>{EACH_TICKET_WAITS}</span> }])]),
     ...stepRows,
     ...(notice ? [{
       key: 'teams-notice',
