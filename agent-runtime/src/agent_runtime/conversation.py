@@ -41,7 +41,7 @@ from agent_runtime.fixed_replies import (
     clarified_before,
     starter_reply,
 )
-from agent_runtime.parts import all_answered, all_asked, can_it_do
+from agent_runtime.parts import all_answered, all_asked, within_abilities
 from agent_runtime.plan_answers import (
     Topic,
     bare_hour,
@@ -518,10 +518,12 @@ def _timing_choice(
 
 
 _JIRA_QUESTION = re.compile(
-    r"(?:so )?(?:can|could|would|will|does|is) "
-    r"(?:this|it|the (?:app|platform|planner|tool|workflow)) "
-    r"(?:be able to |able to )?(?:make|create|raise|open|file) (?:a |one )?(?:new )?jira "
-    r"(?:issue|ticket)s?(?: (?:only )?(?:when(?:ever)?|if) (?:i|we) "
+    r"(?:so )?(?:(?:can|could) (?:i|we)|is it possible(?: for (?:me|us))? to|"
+    r"(?:can|could|would|will|does|is) (?:this|it|the (?:app|platform|planner|tool|workflow))"
+    r"(?: be able to| able to)?) "
+    r"(?:manually )?(?P<action>(?:make|create|raise|open|file) (?:a |one )?(?:new )?"
+    r"(?:jira (?:issue|ticket)s?|(?:issue|ticket)s? in jira))"
+    r"(?: manually| on demand| (?:only )?(?:when(?:ever)?|if) (?:i|we) "
     r"(?:ask|ask for it|run it|want|want it|need it|say so))?",
     re.I,
 )
@@ -529,7 +531,8 @@ _JIRA_QUESTION = re.compile(
 
 def _jira_capability(request: AnswerRequest, words: str) -> Answered | None:
     """An exploratory question asks for no task, even if the reader might see a write."""
-    if not _JIRA_QUESTION.fullmatch(words) or not can_it_do(words):
+    match = _JIRA_QUESTION.fullmatch(words)
+    if not match or not within_abilities(match.group("action")):
         return None
     ready = any(
         item.id == "jira.create" and item.state == "ready"

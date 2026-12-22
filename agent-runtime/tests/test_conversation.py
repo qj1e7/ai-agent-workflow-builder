@@ -228,12 +228,56 @@ def test_disabled_memory_cannot_consume_a_plan():
 
 @pytest.mark.parametrize("mode", modes())
 @pytest.mark.parametrize("on", [False, True])
-def test_manual_jira_capability_gets_a_direct_read_only_answer(mode: PlannerMode, on: bool):
-    result, _ = ask(mode, "Could this make a Jira ticket when I ask?", [], task_state=on)
+@pytest.mark.parametrize(
+    "question",
+    [
+        "Could this make a Jira ticket when I ask?",
+        "Can I create a Jira ticket manually?",
+        "Could we manually create a Jira ticket?",
+        "Can I create a ticket in Jira?",
+        "Is it possible to create a Jira issue on demand?",
+        "Can the app create a Jira ticket manually?",
+    ],
+)
+def test_manual_jira_capability_gets_a_direct_read_only_answer(
+    mode: PlannerMode, on: bool, question: str
+):
+    result, _ = ask(mode, question, [], task_state=on)
     assert isinstance(result.answer, FreeReplyAnswer)
     assert result.answer.text.startswith("Yes")
     assert "Jira" in result.answer.text and "manual" in result.answer.text
     assert not result.asks_for_a_task and result.request is None
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Could you create a Jira ticket for me?",
+        "Create a Jira ticket in MOCK.",
+        "Can I create a Jira ticket manually and approve it myself?",
+        "Can I create a Jira ticket with a secret field?",
+    ],
+)
+def test_capability_answer_never_swallows_a_request_or_an_extra_clause(message: str):
+    request = AnswerRequest(task=message, model=answer_request().model)
+    with task_state(False):
+        assert conversation_turn(request, lambda timeout: pytest.fail()) is None
+
+
+def test_personal_question_still_checks_availability_and_role():
+    question = AnswerRequest(
+        task="Can I create a Jira ticket manually?", model=answer_request().model
+    )
+    for change, words in [
+        ({"not_ready_here": ["jira.create"]}, "isn’t available"),
+        ({"changes_workflows": False}, "An Operator can"),
+    ]:
+        result = conversation_turn(
+            question.model_copy(update=change), lambda timeout: pytest.fail()
+        )
+        assert isinstance(result, Answered) and isinstance(result.answer, FreeReplyAnswer)
+        assert words in result.answer.text
+        assert result.request is None and not result.asks_for_a_task
 
 
 @pytest.mark.parametrize("mode", modes())
