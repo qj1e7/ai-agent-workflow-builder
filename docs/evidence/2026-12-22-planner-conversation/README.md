@@ -73,6 +73,30 @@ A further 19-turn run started with “Hi, can you help me build a workflow?” T
 
 We used “Draft a summary of open bugs in KAN in one new Jira ticket in OPS every Tuesday at 8 am Singapore time.” The first version answered an ambiguous project question with OPS alone. On the corrected 13-turn run, “Which project will it read from?” answered KAN. “Can you remind me which project we’re using?” and “Does it write to KAN?” distinguished the KAN search from the new ticket in OPS. A hypothetical 7 am left Tuesday at 8 am intact. “Actually, 9 am” then changed the time and kept Tuesday. All 13 responses arrived without a browser exception.
 
+### Approver help and a release check
+
+Signed in as an Approver without the Operator role, we asked “How do I use this?” and “Hi, how can I get started?” in separate chats. Before the change, the first question returned the same list as “What can you do for me?” After the change, the reply explained how to review a request in **Approvals**. We clicked **What needs me?** in one chat and **What can you do?** in the other. In both modes the buttons opened the empty queue and the role’s capabilities, respectively. Each of the eight responses took less than one second. The browser sent POST requests only to the Planner API.
+
+As an Operator, try these messages in order.
+
+1. Check LangGraph for new releases every weekday at 9.
+2. Who would approve that?
+3. Would this bother anyone?
+4. What happens if nothing changes?
+5. What would it do?
+6. Why a Jira ticket?
+7. Does this mean someone already got notified?
+8. Make it 9 am instead.
+9. What are we checking?
+10. What else do you need?
+11. Never mind.
+12. Start over.
+13. What were we doing?
+
+Before the correction, turn 6 lost the card and turn 7 opened Workflows. Both corrected runs returned the same answer kinds, text and schedule rows without browser errors. The first read took 1.56 s and 1.62 s. All follow-ups took less than one second. Turn 4 gave the practice expectation from **Nothing new to report**, without claiming a run. The recap asked about AM or PM. Turn 6 explained the ticket suggestion. Turn 8 kept the original release check, changed its schedule to 9 am and left the ticket marked **I guessed**. The last question found no active plan.
+
+[ADR 0053](../../adr/0053-one-path-to-a-workflow-three-steps-four-states-and-one-approval-rule.md) gives an explicit release check its own workflow. Asking to watch software already covered by the watchlist can return the existing watch. The earlier [report-only evaluation](https://github.com/qj1e7/ai-agent-workflow-builder/pull/654#issuecomment-7935180755) at `b185e337` accepted 24 of 26 reply kinds. Its release-check case allows a watchlist answer or a refusal. Its Approver case treated the previous help card as Operator instructions even though the Portal showed the Approver’s list. We kept the acceptance criteria and the release check. The role now has a direct first step. The evaluation uses a different model and does not measure these multi-turn desktop scripts.
+
 ### Saved draft and recovery
 
 The isolated workflow read open issues in the practice Jira project MOCK and proposed a summary ticket in MOCK. Its initial filled schedule was Monday at 09:00. Questions about approval, status and timing left its revision alone. A change to 10 am and a later change to 11 am each advanced the same draft by one revision.
@@ -81,7 +105,7 @@ An immediate question after following the draft link once reached the workspace 
 
 The browser tests intercept API calls to check the cases that should never reach a live system. They drop the first response to a time change, check that the exact words are restored and verify the retry carries the original idempotency key, draft revision and chat. The API tests replay that operation and check there is only one additional revision. They also try a stale revision, a different person, an impersonated identity, expired state, a pending approval and a mixed request. The server refuses those changes.
 
-The desktop checks include keeping the approval notice conflict visible, preventing “yes” from resolving it, clearing the checkbox after a correction, releasing an edited card, retaining a typed message after HTTP 429 retiring a resolved time choice and saving only the latest unfinished card. Rapid scripted runs did hit the rate limit. We repeated the affected conversation separately. No rate limit, policy, credential or configured integration was changed.
+The desktop checks include keeping the approval notice conflict visible, preventing “yes” from resolving it, clearing the checkbox after a correction, releasing an edited card, retaining a typed message after HTTP 429, retiring a resolved time choice and saving only the latest unfinished card. Rapid scripted runs did hit the rate limit. We repeated the affected conversation separately. No rate limit, policy, credential or configured integration was changed.
 
 ## What still needs a decision
 
@@ -92,8 +116,9 @@ The desktop checks include keeping the approval notice conflict visible, prevent
 
 ## Reproduction and checks
 
-- Runtime conversations, corrections and wording — from `agent-runtime`, run `uv run pytest tests/test_conversation.py tests/test_planner_scenarios.py tests/test_composed.py tests/test_task_state.py tests/test_no_yes_noun.py tests/test_questions.py tests/test_answers.py`.
+- Runtime conversations, corrections and wording — from `agent-runtime`, run `uv run pytest tests/test_conversation.py tests/test_planner_scenarios.py tests/test_composed.py tests/test_task_state.py tests/test_no_yes_noun.py tests/test_questions.py tests/test_answers.py tests/test_eval_reply.py tests/test_fixed_replies.py tests/test_planner_led.py tests/test_free_reply.py`.
 - Chat ownership, saved changes and database invariants — from `platform-api`, run `uv run pytest -m "not cosmos" tests/test_planner_task_state.py tests/test_planner_scenarios.py tests/test_open_draft.py tests/invariants/`. The local invariants suite passed all 1,019 checks. The migration tests covered a pre-existing chat, upgrade to 0076 and downgrade.
 - Home and retry state — from `portal`, run `npx vitest run src/screens/home src/api/draftedQueries.test.ts`. The browser cases are in `portal/e2e/live/23-draft-workspace.live.ts`, `26-planner-retry.live.ts`, `27-chat-drafted-card.live.ts` and `28-planner-conversation.live.ts`.
 - The [isolated CI run](https://github.com/qj1e7/ai-agent-workflow-builder/actions/runs/50955386318) at `9a0bedd1` used `api_k=test_invariants or planner or drafted` and `live_grep=design-rules|[Pp]lanner|[Cc]hat|[Dd]raft|[Ss]etup|[Ss]et it up|n8n`. The API run passed 12 checks and skipped three simulation cases. The linked sandbox job passed all three. The runtime suite passed 10,190 tests with six skips, including the text masking timing check that exceeded 100 ms locally under load. The local timing check passed in isolation. The Portal suite passed 3,923 tests. The four API partitions passed 15,754 tests with 76 skips and one expected failure.
-- After the final routing and choice-button corrections, local checks passed 1,338 runtime tests, 20 focused saved-draft API cases, 950 Portal tests and 18 desktop Playwright tests. The Playwright cases used intercepted responses against the rebuilt Portal. The real-model conversations above used the complete local stack.
+- After the routing, wording and choice-button corrections, local checks passed 1,841 runtime tests, 20 focused saved-draft API cases, 951 Portal tests and 18 desktop Playwright tests. The Playwright cases used intercepted responses against the rebuilt Portal. The real-model conversations above used the complete local stack.
+- That browser run passed 131 cases, failed 10 and stopped before the last 21. Its combined filter enabled sandbox practice for all cases. Three tests that usually run without the sandbox were still trying practice cases at their deadline. Seven widths in `fit.live.ts` looked for the newest request among three cards that show the soonest expiries. The revised test checks that the request reached the Approver, then checks the first link against the expiry order before opening the panel. Run the four n8n editor cases separately with their sandbox. For the other cases the filter is `live_grep=design-rules|[Pp]lanner|[Cc]hat|[Dd]raft|[Ss]etup|[Ss]et it up|a prefixed tag`. The PR links to the rerun.
