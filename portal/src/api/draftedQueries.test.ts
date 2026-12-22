@@ -89,6 +89,9 @@ describe('the key a change goes with', () => {
     expect(keyForChange(first, { ...change, words: 'Make it 11 am instead.' }, fresh('k3')).key).toBe('k3')
     expect(keyForChange(first, { ...change, revision: 3 }, fresh('k4')).key).toBe('k4')
     expect(keyForChange(first, { ...change, draftedId: 'dw_2' }, fresh('k5')).key).toBe('k5')
+    const viaChat = keyForChange(first, { ...change, fromChat: 'A' }, fresh('k6'))
+    expect(viaChat.key).toBe('k6')
+    expect(keyForChange(viaChat, { ...change, fromChat: 'B' }, fresh('k7')).key).toBe('k7')
   })
 })
 

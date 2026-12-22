@@ -520,10 +520,9 @@ ANY_BLOCK: Final = "Build it with any n8n block"
 DRAFTING: Final = "Drafting it as an n8n workflow"
 """The drafted workflow's card while the drafter works (DRAFTING_TITLE in drafted.ts)."""
 START_LEAD: Final = (
-    "This app runs repetitive work for you. Tell me the task and I’ll draft it. A draft goes "
-    "live only through Deploy to live."
+    "I can help you turn a task you repeat into a workflow. You’ll see a draft before it goes live."
 )
-"""How to start's first sentence (answers.ts)."""
+"""How to start's lead (answers.ts)."""
 
 
 def words_of(
@@ -722,13 +721,13 @@ def _how_to_start() -> list[str]:
     teams = any(c.id == "teams.ask" and c.state == "ready" for c in CAPABILITY_LIST.capabilities)
     first = f", like “{examples[0]}”" if examples else ""
     steps = [
-        f"Tell me what should run by itself, in your own words{first}.",
-        "Check the card I make, and change anything I guessed.",
-        "Press Set up. I do a test run, which writes nothing.",
-        "If the test passes, press Turn it on.",
-        "Where an Ask an Approver step comes before a write, the write waits for an Approver on "
-        "each run. Without one, it is made with no approval."
+        f"Describe the task in your own words{first}.",
+        "Check the plan and tell me what to change. Choose Set it up to save a draft.",
+        "Look for Ask an Approver. This step can pause every run or only runs above a record "
+        "limit. Without it, runs don’t wait for approval."
         f"{' Approvers get a notice in Teams and decide in the Portal.' if teams else ''}",
+        "When you’re ready, choose Send for approval. If approval isn’t required, the button "
+        "says Deploy to live.",
     ]
     numbered = [f"{n}. {step}" for n, step in enumerate(steps, 1)]
     return ["How to start:", START_LEAD, *numbered, " ".join(f"[{text}]" for text in examples)]

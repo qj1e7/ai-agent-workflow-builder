@@ -596,6 +596,31 @@ def typed_time(typed: str) -> str | None:
     return f"{hour:02d}:{at:02d}"
 
 
+_MOVE_TIME: Final = re.compile(
+    r"(?:(?:actually|sorry),?\s+)?"
+    r"(?:(?:please|could you|can you|would you|let['’]s)\s+)?"
+    r"(?:move|set|make|change|shift)\s+(?:it|that|this|the (?:time|schedule))\s+"
+    r"(?:(?:to|for|at)\s+)?(?P<time>\d{1,2}(?::\d{2})?\s*(?:am|pm)?)"
+    r"(?:\s+instead)?(?:,?\s+please)?[.?!]?",
+    re.IGNORECASE,
+)
+
+
+def time_follow_up(plan: WorkflowPlan, words: str) -> tuple[str, str] | None:
+    """An explicit clock-only change on a single, filled run time. No guesses or model."""
+    match = _MOVE_TIME.fullmatch(words.strip())
+    if match is None or (at := typed_time(match["time"])) is None:
+        return None
+    times = [s for s in plan.settings if s.kind == "run_time"]
+    if len(times) != 1 or times[0].mark != "filled":
+        return None
+    setting = times[0]
+    before = run_time_of(setting.value)
+    if before is None or before[1] == at:
+        return None
+    return setting.id, f"{before[0]} {at}"
+
+
 def with_answer(plan: WorkflowPlan, setting_id: str, value: str, mark: Mark) -> WorkflowPlan:
     """The plan with one of its settings given this value and mark. The Approvers and keys are
     not the plan's, so the plan stays as it is for them."""

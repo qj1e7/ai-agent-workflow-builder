@@ -6,6 +6,7 @@
  * about Fridays?" and "Make it 10 am instead." are changes, and so is a question beside a change.
  */
 export function asksAboutTheDraft(text: string): boolean {
+  if (isConversation(text)) return true
   const sentences = text
     .split(/(?<=[.?!])\s+|\n+/)
     .map((sentence) => sentence.trim())
@@ -22,7 +23,19 @@ const CHANGE_WORDS = /\b(?:instead|rather)\b/i
 const ASKS = /^(?:who|whom|whose|what|when|where|why|which|how|is|are|was|were|does|do|did|has|have|had|will|would|can|could|should|shall|may|might|must|isn['’]?t|aren['’]?t|doesn['’]?t|don['’]?t|won['’]?t|wouldn['’]?t|can['’]?t)\b/i
 const TELL_ME = /^(?:please\s+)?(?:tell\s+me|show\s+me|explain|remind\s+me|i\s+(?:want|need|would\s+like)\s+to\s+know|i\s+wonder)\b/i
 
+// Acknowledgements and approval questions have no edit to apply. Keep the draft selected.
+const SMALL_TALK = /^(?:(?:ok(?:ay)?|great|nice|perfect|cool|thanks|thank you)[ ,!]+)*(?:hi(?: there)?|hey|hello|thanks|thank you|cheers|that helps|looks good(?: to me)?|sounds good|great|perfect|yes|yeah|yep|sure|do it|go ahead|ok(?:ay)?|no(?:,? not yet)?|nope|wait|not yet|never mind|got it|approve (?:it|this|that)|agreed|cancel)[.!? ]*$/i
+const APPROVAL = /^(?:(?:can|could|may|would|will|should) (?:i|we|you) |(?:please )?)(?:approve\b|(?:skip|bypass|avoid|turn off|disable)\b.*\bapproval)/i
+const PREVIEW = /^(?:preview (?:it|this|that|the draft)|(?:please )?(?:don['’]t|do not|never) (?:run|start|deploy|send|post|create)\b|(?:just )?(?:a )?preview\b|what (?:if|would happen)|walk me through\b)/i
+
+export function isConversation(text: string): boolean {
+  return SMALL_TALK.test(text.trim()) || APPROVAL.test(text.replace(OPENING, '').trim())
+}
+
+export const startsOver = (text: string): boolean => /^(?:(?:please|let['’]s) )?(?:start (?:over|again|from scratch|a new (?:task|plan))|new (?:task|plan|chat)|forget (?:that|this|it|the (?:plan|task))|scratch that)[.!? ]*$/i.test(text)
+
 function isAQuestion(sentence: string): boolean {
+  if (isConversation(sentence) || PREVIEW.test(sentence.replace(OPENING, ''))) return true
   const said = sentence.replace(OPENING, '').trim()
   if (ASKS_TO_DO.test(said) || SUGGESTS.test(said) || CHANGE_WORDS.test(said)) return false
   return ASKS.test(said) || TELL_ME.test(said)

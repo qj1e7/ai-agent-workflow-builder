@@ -347,7 +347,11 @@ def can_it_do(clause: str) -> bool:
     found = CAN_IT.match(clause.strip())
     if found is None:
         return False
-    rest = WHEN_THEY_ASK.sub("", found.group("rest"))
+    return within_abilities(WHEN_THEY_ASK.sub("", found.group("rest")))
+
+
+def within_abilities(rest: str) -> bool:
+    """Check the action in a capability question, after identifying who is asking to do it."""
     return (
         orders_only_what_it_can([rest])
         and not other_systems(rest)

@@ -1634,7 +1634,7 @@ def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
             assert "fix_rel_c1" in said and "fix_rel_d1" in said
             assert "fix_rel_c2" not in said and "fix_rel_d2" not in said
             assert conn.execute("SELECT version_num FROM builder.alembic_version").fetchone() == (
-                "0075",
+                "0076",
             )
             assert conn.execute(
                 "SELECT count(*) FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'"
@@ -2343,3 +2343,37 @@ def test_builder_migration_0075_keeps_one_task_state_for_each_person_acted_as_an
         pytest.raises(psycopg.errors.InsufficientPrivilege),
     ):
         other.execute("SELECT count(*) FROM builder.planner_task_states")
+
+
+def test_builder_migration_0076_preserves_existing_turns_and_only_accepts_plan_objects(
+    postgres: PostgresUrls,
+):
+    chat = "1c11b777-ca25-4565-91c2-503413740f31"
+    table = "builder.planner_task_states"
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("builder", postgres.owner, "0075")
+            conn.execute(
+                "INSERT INTO builder.planner_task_states"
+                " (person, acting_as, chat, request, kind, offered, version, last_message_at)"
+                " VALUES ('carol', 'carol', %s, 'TEST - please ignore', 'setup_card', %s, 2, %s)",
+                (chat, [], NOW),
+            )
+            upgrade("builder", postgres.owner)
+            read = f"SELECT version, current_plan FROM {table} WHERE chat = %s"
+            write = f"UPDATE {table} SET current_plan = %s WHERE chat = %s"
+            assert conn.execute(read, (chat,)).fetchone() == (2, None)
+            with pytest.raises(psycopg.errors.CheckViolation):
+                conn.execute(write, (Jsonb(["raw messages"]), chat))
+            target = {"drafted_id": "dw_test", "revision": 3}
+            conn.execute(write, (Jsonb(target), chat))
+            assert conn.execute(read, (chat,)).fetchone() == (2, target)
+            downgrade("builder", postgres.owner, "0075")
+            columns = conn.execute(f"SELECT * FROM {table} WHERE chat = %s", (chat,))
+            assert "current_plan" not in [column.name for column in columns.description or ()]
+            assert conn.execute(
+                f"SELECT request, version FROM {table} WHERE chat = %s", (chat,)
+            ).fetchone() == ("TEST - please ignore", 2)
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE FROM builder.planner_task_states WHERE chat = %s", (chat,))

@@ -5,7 +5,7 @@ import { InChat } from '../../ui/fromChat'
 import { NARROW, useMediaQuery } from '../../ui/media'
 import { focusAfterClose, isWide, OpensInPanel, panelKey, type PanelItem, type PanelOpener } from '../../ui/sidePanel'
 import type { Page } from './AnswerCards'
-import { useChat, type OpenPanel } from './ChatProvider'
+import { DRAFT_NOT_SAVED, DRAFTS_FULL, useChat, type OpenPanel } from './ChatProvider'
 import { PinnedLine } from './PinnedLine'
 import { PANEL_HEADING, PANEL_ID, SidePanel } from './SidePanel'
 import { Thread } from './Thread'
@@ -81,20 +81,36 @@ export function ChatView({ home, now, page, box, toast, onNewChat }: ChatViewPro
       else if (box.bottom > view.bottom) region.scrollTop += (box.bottom - view.bottom) / zoom
     }
     show()
-    // A card can grow once its own data arrives, so the answer is followed for a moment, until the person scrolls.
+    // A slow setup card above a short reply can move that reply without resizing it.
+    // Follow both until the reader takes control or the next message replaces this one.
     const observer = new ResizeObserver(show)
     observer.observe(item)
+    if (item.parentElement) observer.observe(item.parentElement)
     const stop = () => observer.disconnect()
-    const timer = window.setTimeout(stop, 2000)
+    region.addEventListener('pointerdown', stop, { once: true })
+    region.addEventListener('focusin', stop, { once: true })
     region.addEventListener('wheel', stop, { once: true, passive: true })
     region.addEventListener('touchstart', stop, { once: true, passive: true })
     return () => {
       stop()
-      window.clearTimeout(timer)
+      region.removeEventListener('pointerdown', stop)
+      region.removeEventListener('focusin', stop)
       region.removeEventListener('wheel', stop)
       region.removeEventListener('touchstart', stop)
     }
   }, [answered])
+
+  // New chat can fail on an earlier card well above or below the box. Bring its recovery
+  // action to the keyboard. A background save never takes focus while someone is typing.
+  useEffect(() => {
+    const reason = chat.note?.text
+    if (reason !== DRAFTS_FULL && reason !== DRAFT_NOT_SAVED) return
+    const selector = reason === DRAFTS_FULL ? '[data-save-recovery="full"] button' : '[data-save-recovery] button'
+    const button = scroller.current?.querySelector<HTMLButtonElement>(selector)
+    if (!button) return
+    button.scrollIntoView({ block: 'center' })
+    button.focus({ preventScroll: true })
+  }, [chat.note])
 
   // The region is measured when the window or the conversation changes size, which a new message or a card opening does.
   useLayoutEffect(() => {

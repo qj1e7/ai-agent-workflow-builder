@@ -24,9 +24,9 @@ const ALICE: Me = { id: 'alice', display: 'Alice', roles: ['operator', 'approver
 const BOB: Me = { id: 'bob', display: 'Bob', roles: ['approver'] }
 const CAROL: Me = { id: 'carol', display: 'Carol', roles: ['operator'] }
 
-function draw(reply: PlannerReply, pending = false, me?: Me, home?: HomeOut): string {
-  let thread = threadReducer(EMPTY, { type: 'sent', text: 'what about Redis?', chat: 'c1' })
-  if (!pending) thread = threadReducer(thread, { type: 'answered', reply, typed: 'what about Redis?' })
+function draw(reply: PlannerReply, pending = false, me?: Me, home?: HomeOut, typed = 'what about Redis?'): string {
+  let thread = threadReducer(EMPTY, { type: 'sent', text: typed, chat: 'c1' })
+  if (!pending) thread = threadReducer(thread, { type: 'answered', reply, typed })
   const session = createDevSession(null)
   const client = new QueryClient()
   if (me) client.setQueryData(['me', session.cacheScope()], me)
@@ -78,6 +78,32 @@ describe('the thread', () => {
     expect(answer).not.toMatch(/>Planner</)
     expect(answer).toMatch(/<p>LangGraph is behind\.[^<]*<\/p><section[^>]*>/)
     expect(answer).toMatch(/<h3 id="[^"]*">LangGraph<\/h3>/)
+  })
+
+  const ownWork = (words: string, phrase: string): PlannerReply => ({
+    answer: 'refused', trace_id: null, reason: 'own_work', said: phrase, rest: '',
+    parts: [{ text: words, mark: 'cant', reason: 'own_work', note: 'You can’t approve your own work.', choices: [] }],
+  })
+
+  it.each([
+    ['Would I be allowed to sign it off myself?', 'sign it off myself'],
+    ['Can I approve it myself?', 'approve it myself'],
+    ['Can we sign off on our own workflow?', 'sign off on our own workflow'],
+  ])('answers a standalone policy question directly: %s', (words, phrase) => {
+    const answer = said(draw(ownWork(words, phrase), false, ALICE, undefined, words))
+    expect(text(answer)).toContain('No. You can’t approve your own work.')
+    expect(text(answer)).toContain('another Approver')
+    expect(text(answer)).not.toMatch(/I can’t do that part|You wrote|Say it another way|Set up the rest/)
+    expect(answer).toContain('>Planner<')
+  })
+
+  it('keeps the full refusal card for a command, a mixed request or a proposed remainder', () => {
+    const phrase = 'approve it myself'
+    for (const words of ['Let me approve it myself.', 'Can I create a ticket and approve it myself?']) {
+      expect(text(said(draw(ownWork(words, phrase), false, ALICE, undefined, words)))).toContain('Say it another way')
+    }
+    const question = 'Can I approve it myself?'
+    expect(text(said(draw({ ...ownWork(question, phrase), rest: 'Create a ticket' } as PlannerReply, false, ALICE, undefined, question)))).toContain('Set up the rest')
   })
 
   it('leads a card with its sentence and no name on screen, which only a screen reader hears', () => {

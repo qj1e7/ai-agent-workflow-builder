@@ -292,15 +292,17 @@ def test_a_software_card_shows_only_the_actions_the_person_sees() -> None:
 def test_how_to_start_shows_the_portals_steps_and_chips() -> None:
     shown = words_of(Answered(answer=AbilitiesAnswer(how_to_start=True), parts=[]))
     assert shown.startswith(
-        "How to start:\nThis app runs repetitive work for you. Tell me the task and I’ll draft "
-        "it. A draft goes live only through Deploy to live.\n1. "
+        "How to start:\nI can help you turn a task you repeat into a workflow. "
+        "You’ll see a draft before it goes live.\n"
+        "1. Describe the task in your own words, like “Keep track of the LangGraph version”.\n"
+        "2. Check the plan and tell me what to change. Choose Set it up to save a draft.\n"
+        "3. Look for Ask an Approver. This step can pause every run or only runs above a record "
+        "limit. Without it, runs don’t wait for approval. Approvers get a notice in Teams and "
+        "decide in the Portal.\n"
+        "4. When you’re ready, choose Send for approval. If approval isn’t required, the "
+        "button says Deploy to live.\n"
     )
-    assert "1. Tell me what should run by itself, in your own words, like “Keep track of" in shown
-    assert (
-        "Where an Ask an Approver step comes before a write, the write waits for an Approver on "
-        "each run. Without one, it is made with no approval. Approvers get a notice in Teams and "
-        "decide in the Portal."
-    ) in shown
+    assert "Turn it on" not in shown
     assert "[Keep track of the LangGraph version]" in shown
     assert "What can you do?" not in shown
 

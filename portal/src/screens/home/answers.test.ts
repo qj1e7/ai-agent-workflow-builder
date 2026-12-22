@@ -232,18 +232,20 @@ describe('How to start, from the registry', () => {
     capabilities: CAPS.capabilities.map((entry) => (entry.id === 'teams.ask' ? { ...entry, state } : entry)),
   })
 
-  it('walks from their words to the yes, with the registry’s own example', () => {
+  it('distinguishes drafting, approval on a run and going live', () => {
     expect(startSteps(CAPS)).toEqual([
-      'Tell me what should run by itself, in your own words, like “Keep track of the LangGraph version”.',
-      'Check the card I make, and change anything I guessed.',
-      'Press Send for approval. I check it first, which writes nothing, and ask an Approver to say yes.',
-      'Where an Ask an Approver step comes before a write, the write waits for an Approver, on each run or only above a number of records. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal.',
+      'Describe the task in your own words, like “Keep track of the LangGraph version”.',
+      'Check the plan and tell me what to change. Choose Set it up to save a draft.',
+      'Look for Ask an Approver. This step can pause every run or only runs above a record limit. Without it, runs don’t wait for approval. Approvers get a notice in Teams and decide in the Portal.',
+      'When you’re ready, choose Send for approval. If approval isn’t required, the button says Deploy to live.',
     ])
   })
 
-  it('names Teams only while the platform can ask there, and no example it doesn’t have', () => {
-    expect(startSteps(withTeams('needs_setup')).at(-1)).toBe('Where an Ask an Approver step comes before a write, the write waits for an Approver, on each run or only above a number of records. Without one, it is made with no approval.')
-    expect(startSteps({ ...CAPS, examples: [] })[0]).toBe('Tell me what should run by itself, in your own words.')
+  it('only offers a real example and describes Teams notices when they are ready', () => {
+    const steps = startSteps(withTeams('needs_setup'))
+    expect(steps[2]).toBe('Look for Ask an Approver. This step can pause every run or only runs above a record limit. Without it, runs don’t wait for approval.')
+    expect(steps.join(' ')).not.toContain('Teams')
+    expect(startSteps({ ...CAPS, examples: [] })[0]).toBe('Describe the task in your own words.')
   })
 })
 

@@ -108,7 +108,7 @@ describe('the Planner’s short answers, as the chat-first sketch draws them', (
     const reply: PlannerReply = { trace_id: null, answer: 'abilities', how_to_start: true, parts: [asked('list me the steps to use this app', 'will_do')] }
     const html = draw(reply, { registry: REGISTRY })
     expect(text(html)).toBe(
-      'How to start This app runs repetitive work for you. Tell me the task and I’ll draft it. A draft goes live only through Send for approval. Tell me what should run by itself, in your own words, like “Keep track of the LangGraph version”. Check the card I make, and change anything I guessed. Press Send for approval. I check it first, which writes nothing, and ask an Approver to say yes. Where an Ask an Approver step comes before a write, the write waits for an Approver, on each run or only above a number of records. Without one, it is made with no approval. Approvers get a notice in Teams and decide in the Portal. Keep track of the LangGraph version Watch Kubernetes for new versions If LangGraph has a new release, raise an upgrade ticket after an Approver says yes Every Friday, sum up the tickets we closed this week',
+      'How to start I can help you turn a task you repeat into a workflow. You’ll see a draft before it goes live. Describe the task in your own words, like “Keep track of the LangGraph version”. Check the plan and tell me what to change. Choose Set it up to save a draft. Look for Ask an Approver. This step can pause every run or only runs above a record limit. Without it, runs don’t wait for approval. Approvers get a notice in Teams and decide in the Portal. When you’re ready, choose Send for approval. If approval isn’t required, the button says Deploy to live. Keep track of the LangGraph version Watch Kubernetes for new versions If LangGraph has a new release, raise an upgrade ticket after an Approver says yes Every Friday, sum up the tickets we closed this week',
     )
     expect(buttons(html)).toEqual(['Keep track of the LangGraph version', 'Watch Kubernetes for new versions', 'If LangGraph has a new release, raise an upgrade ticket after an Approver says yes', 'Every Friday, sum up the tickets we closed this week'])
     expect(html).toContain('aria-label="Try one"')
@@ -203,7 +203,7 @@ describe('a set-up card', () => {
     expect(html).toContain('You said “the tickets we closed”. I read that as MOCK, the project on your list.')
     expect(html).toContain('Will do: Then Sum them up in one new ticket')
     expect(html).toContain('In the MOCK project')
-    expect(html).toContain('Each ticket needs an Approver’s approval in the Portal, after a notice in Teams.')
+    expect(html, 'a pending plan has not confirmed a write step yet').not.toContain('Each ticket needs')
     expect(html).not.toContain('After a yes')
     for (const gone of ['Filled in by me', 'Rename', 'How this workflow works', 'What needs a yes']) expect(html).not.toContain(gone)
   })
@@ -410,12 +410,13 @@ describe('a card offered instead, once a newer answer came', () => {
     )
   }
 
-  it('is not saved as a draft when they never picked it, while the card they asked for is', () => {
+  it('waits for confirmation before calling a replaced card saved and skips unpicked offers', () => {
     const offered = replaced(cant as CantReply)
     expect(offered).toContain('What I can do instead')
     expect(offered, 'nothing they chose was saved, so Workflows has no draft of it').not.toContain('Saved as a draft')
     expect(offered).toContain('You didn’t pick this, so it wasn’t saved.')
-    expect(replaced(SETUP)).toContain('Saved as a draft. Open it from Saved drafts on Home to carry on.')
+    expect(replaced(SETUP)).toContain('Saving draft')
+    expect(replaced(SETUP)).not.toContain('Saved as a draft')
   })
 })
 
@@ -1296,15 +1297,15 @@ describe('what they asked it never to do, or to do first (ADR 0083, decision 6)'
   const NOTE = 'The Ask an Approver step sends the Approver a notice in Teams before the ticket is made. Keep the step and let that notice go, or remove the step.'
   const kept = { ...(setupCard as SetupCardReply), constraints: [{ text: 'Ask before creating it', note: null }, { text: 'Never post to Teams', note: NOTE }] }
 
-  it('keeps each in their own words under the card, with what on the card needs what it rules out', () => {
+  it('keeps each in their own words above the card, with what on the card needs what it rules out', () => {
     const html = draw(kept)
-    expect(html).toContain('Kept as you said:')
+    expect(html).toContain('Your instructions')
     expect(html).toContain('Ask before creating it')
     expect(html).toContain('Never post to Teams')
     expect(html).toContain(NOTE)
   })
 
   it('says nothing when they stated none, as with the task state off', () => {
-    expect(draw(setupCard as SetupCardReply)).not.toContain('Kept as you said')
+    expect(draw(setupCard as SetupCardReply)).not.toContain('Your instructions')
   })
 })

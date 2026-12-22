@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useContext, useEffect, useId, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { ApiError } from '../../api/client'
 import { useErrorWords, useSession } from '../../api/context'
@@ -37,6 +37,9 @@ import {
   reusedAgents,
   cardBlockers,
   chooseProject,
+  chooseReadProject,
+  readsJiraOnly,
+  hasTicketWrite,
   fillProjectDefault,
   FROM_TEAM_DEFAULT,
   isDefaultProject,
@@ -48,6 +51,7 @@ import {
   removeStep,
   stepRemoved,
   isChosenProject,
+  needsSummaryDestination,
   JIRA_CHOICE,
   PROJECT_BOX,
   REPO_CHOICE,
@@ -89,8 +93,8 @@ import { useHandOver } from './handOver'
 import { ASKED_NEXT, partMark, type Mark } from './parts'
 import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP, stepWords } from './approvalStep'
 import { crossParts, PartsList, type Part } from './PartsList'
-import { CardLive, useMainButton } from './primary'
-import { SAVED_DRAFTS } from './SavedDrafts'
+import { CardLive, CardUpdated, useMainButton } from './primary'
+import { DraftSaveProblem, SAVED_DRAFTS } from './SavedDrafts'
 import styles from './SetupCard.module.css'
 import { teamPlace, teamTime } from '../workflows/times'
 
@@ -115,6 +119,7 @@ const picked = (before: Keeping): Keeping => (before === 'handed_over' ? before 
 export const SETTLED_KEEPS = `Saved as a draft. Open it from ${SAVED_DRAFTS} on Home to carry on.`
 const SETTLED: Readonly<Record<Keeping, string>> = {
   keeps: SETTLED_KEEPS,
+  updated: 'The updated plan is below.',
   unpicked: 'You didn’t pick this, so it wasn’t saved.',
   handed_over: 'Building it with any n8n block instead, so this card isn’t saved.',
 }
@@ -144,7 +149,7 @@ const NOT_SAID: Record<Row['kind'], string> = { schedule: 'when it runs', look_f
 export type PartKey = 'Watch' | 'When' | 'Then'
 const PART_OF: Readonly<Record<Row['kind'], PartKey>> = { schedule: 'When', look_for: 'Watch', do: 'Then', where: 'Then' }
 /** A value an agent needs belongs to the part it serves: the Jira project to Then, anything it reads to Watch. */
-const inputPart = (kind: InputKind): PartKey => (kind === 'jira_project' ? 'Then' : 'Watch')
+const inputPart = (kind: InputKind, agent: PlanAgent): PartKey => (kind === 'jira_project' && !readsJiraOnly(agent) ? 'Then' : 'Watch')
 
 type ToolKinds = ReadonlyMap<ToolId, ToolView['kind']>
 
@@ -414,7 +419,7 @@ function keyed(key: PartKey, pieces: readonly { readonly mark: Mark; readonly bo
  * words isn't said again. Approves is the card's fourth row, from the platform's deploy facts, so it is added by the card.
  */
 export function frozenParts(form: Form, plan: PlanView | null, youRun: string | null): Part[] {
-  const project = plan?.kind === 'agents' && plan.agents.some((agent) => agent.inputs.some((input) => input.kind === 'jira_project'))
+  const project = plan?.kind === 'agents' && plan.agents.some((agent) => !readsJiraOnly(agent) && agent.inputs.some((input) => input.kind === 'jira_project'))
   // Where it goes is said once: by the Jira project it was set up with, when an agent has one.
   const shown = (row: Row) => row.kind !== 'schedule' && row.text !== '' && !(row.kind === 'where' && project)
   const texts = (part: PartKey) => form.rows.filter((row) => shown(row) && PART_OF[row.kind] === part).map((row) => upperFirst(row.text))
@@ -422,7 +427,7 @@ export function frozenParts(form: Form, plan: PlanView | null, youRun: string | 
   const values = (part: PartKey) =>
     plan?.kind === 'agents'
       ? plan.agents.flatMap((agent) =>
-          agent.inputs.filter((input) => inputPart(input.kind) === part && !said(part, valueOf(form, agent, input.name))).map((input) => `${input.name}: ${valueOf(form, agent, input.name)}`),
+          agent.inputs.filter((input) => inputPart(input.kind, agent) === part && !said(part, valueOf(form, agent, input.name))).map((input) => `${input.name}: ${valueOf(form, agent, input.name)}`),
         )
       : []
   const line = (part: PartKey, extra: readonly string[] = []) => [...texts(part), ...values(part), ...extra].map((text) => ({ mark: 'ok' as const, body: text }))
@@ -442,10 +447,33 @@ export type Phase = CardPhase
  */
 /** `anyBlock` sits under the card while it is open, and goes with it once it is set up, dropped or no longer the live card. */
 const NO_PROJECTS: readonly string[] = []
+/** Put restrictions ahead of the card, including on a reopened draft. */
+function KeptAsSaid({ constraints }: Pick<Form, 'constraints'>) {
+  if (!constraints?.length) return null
+  return (
+    <div className={styles['instructions']}>
+      <p>Your instructions</p>
+      <ul>
+        {constraints.map((constraint, index) => (
+          <li key={`${String(index)}-${constraint.text}`}>
+            {constraint.text}
+            {constraint.note ? <p className="muted">{constraint.note}</p> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 export function SetupCard({ start, anyBlock = null }: { start: CardStart; anyBlock?: ReactNode }) {
-  if (start.similar) return <AlreadyHave similar={start.similar} card={<SettingUp start={start} anyBlock={anyBlock} />} />
-  return <SettingUp start={start} anyBlock={anyBlock} />
+  const live = useContext(CardLive)
+  const card = <SettingUp start={start} anyBlock={anyBlock} />
+  return (
+    <>
+      {live ? <KeptAsSaid constraints={start.form.constraints} /> : null}
+      {start.similar ? <AlreadyHave similar={start.similar} card={card} /> : card}
+    </>
+  )
 }
 
 const LOOK_LIMIT_MS = 15_000
@@ -477,7 +505,12 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const [owner] = useState(session.cacheScope)
   const [kept] = useState(memory.kept)
   const [form, setForm] = useState(kept?.form ?? start.form)
-  const [keeping, setKeeping] = useState<Keeping>(kept?.keeping ?? (start.offered === true ? 'unpicked' : 'keeps'))
+  const updated = useContext(CardUpdated)
+  const [dirty, setDirty] = useState(false)
+  const edited = dirty || kept?.edited === true
+  const [saving, setKeeping] = useState<Keeping>(kept?.keeping ?? (start.offered === true ? 'unpicked' : 'keeps'))
+  // A correction needs one draft, but a manual edit or a previously saved draft belongs to the person.
+  const keeping = updated && !edited && !kept?.draft && !start.draftId && saving === 'keeps' ? 'updated' : saving
   const handOver = useHandOver()
   // A save names the draft before React draws the card again, so Set up and Never mind read the id here, not from the last drawing (#190).
   const draft = useRef(kept ? kept.draft : start.draftId)
@@ -489,7 +522,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const [editing, setEditing] = useState<number | 'when' | null>(null)
   const [shown, setShown] = useState(false)
   const [refused, setRefused] = useState<readonly string[]>([])
-  const [saveProblem, setSaveProblem] = useState<string | null>(null)
+  const savedState = useSyncExternalStore(memory.save.subscribe, memory.save.get, memory.save.get)
   const [asking, setAsking] = useState(false)
   const [discardProblem, setDiscardProblem] = useState<string | null>(null)
   const [undoProblem, setUndoProblem] = useState<string | null>(null)
@@ -504,7 +537,8 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const library = useAgentCards()
   const me = useMe()
   const tools = useTools()
-  const projects = useJiraProjects().data ?? NO_PROJECTS
+  const { data: availableProjects } = useJiraProjects()
+  const projects = availableProjects ?? NO_PROJECTS
   const teamProject = useTeamDefaults().data?.rows.find((row) => row.key === 'jira_project')?.value ?? null
   const latch = useLatch()
   const words = useErrorWords()
@@ -514,11 +548,16 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
 
   // A project picked on the card is not part of the request the plan answers, so picking it never asks the Planner again.
   const planRows = form.rows.filter((row) => !isChosenProject(row, form))
-  const task = taskWithoutSchedule(planRows)
-  const rowsReady = form.rows.length > 0 && cardBlockers(planRows.filter((row) => !(row.kind === 'where' && row.state === 'missing'))).length === 0
+  // An empty task also keeps a cached failure for an unfinished summary out of this card.
+  const task = needsSummaryDestination(planRows, availableProjects) ? '' : taskWithoutSchedule(planRows)
+  const rowsReady = task !== '' && cardBlockers(planRows.filter((row) => !(row.kind === 'where' && row.state === 'missing'))).length === 0
   const planned = start.plan?.task === task ? start.plan.answer : undefined
   const planQuery = usePlanFor(task, rowsReady && phase.kind === 'open', planned)
-  const plan = useMemo(() => (planQuery.data ? planView(planQuery.data, form.rows) : null), [planQuery.data, form.rows])
+  const planError = planQuery.isError ? words(planQuery.error) : null
+  const plan = useMemo<PlanView | null>(() => {
+    if (planError !== null) return { kind: 'trouble', message: planError }
+    return planQuery.data ? planView(planQuery.data, form.rows) : null
+  }, [planError, planQuery.data, form.rows])
   const kinds: ToolKinds = useMemo(() => new Map((tools.data ?? []).map((tool) => [tool.id, tool.kind])), [tools.data])
   const reused = reusedAgents(plan, library.data, me.data?.id)
   const left = setupLeft(form, plan)
@@ -535,24 +574,32 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     return () => clearTimeout(timer)
   }, [looking, software])
   const lookedTooLong = looking && waited === software
-  const planning = rowsReady && phase.kind === 'open' && planQuery.isPending
+  // On a failed HTTP request there is no data. A model problem comes back as data.
+  // Keep the same button while either retries, so a second press never replaces the first.
+  const retryPlan = plan?.kind === 'trouble' || (planQuery.isPending && planQuery.isFetched)
+  const retryingPlan = retryPlan && planQuery.isFetching
+  const planning = rowsReady && phase.kind === 'open' && (planQuery.isPending || retryingPlan)
   const questions = questionsOf(form, plan, projects, repos, planning)
   // One count for the lead above the card and the footer: the form, the plan and what the finder said.
-  const openCount = openPartsFor(form, plan, matches)
+  const writes = writesOf(plan, kinds)
+  const hasStep = plan?.kind === 'agents' && writes !== false
+  const removed = hasStep && stepRemoved(form)
+  const conflictingNotice = form.constraints?.some(item => item.note) === true
+  const notice = hasStep && !removed && conflictingNotice
+  // Only the person's explicit choice here can make an exception. It never approves a run,
+  // removes the step, or travels to another card or a reopened draft.
+  const [allowsNotice, allowNotice] = useState(false)
+  const needsNotice = notice && !allowsNotice
+  const openCount = openPartsFor(form, plan, matches) + (needsNotice ? 1 : 0)
   useEffect(() => {
     memory.open.set(openCount)
   }, [memory, openCount])
   const problems = whenProblems(form.when)
   const timeText = whenSaid(form.when)
-  const writes = writesOf(plan, kinds)
-  // The Approval step row stands wherever the Then row says each write waits, and only once there is a plan to lay it out.
-  const hasStep = plan?.kind === 'agents' && writes !== false
-  const removed = hasStep && stepRemoved(form)
   const repo = plan?.kind === 'agents' ? plan.agents.flatMap((agent) => agent.inputs.filter((input) => input.kind === 'github_repo').map((input) => valueOf(form, agent, input.name)))[0] : undefined
   const watched = useWatchlist({ enabled: repo !== undefined })
   const youRun = (repo && watched.data?.software.find((row) => row.source.ref.toLowerCase() === repo.toLowerCase())?.our_version) ?? null
 
-  const dirty = useRef(false)
   const settingUp = useRef(false)
   const alive = useRef(true)
   // The finder's one clear match fills the repository, so the agent reads it and nobody looks it up. Change clears it, and it stays cleared.
@@ -578,19 +625,24 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   // What the last save that landed held, so leaving the page right after New chat saved it doesn't save it a second time.
   const landed = useRef<{ form: Form; plan: Planned | null } | null>(null)
   /** Saves the card as a draft, or null when it keeps nothing. It rejects when the save fails, after the card says why. */
-  const save = (): Promise<string> | null => {
+  const save = (retry = false): Promise<string> | null => {
     const now = latest.current
     if (now.phase.kind !== 'open' || settingUp.current || now.keeping !== 'keeps' || session.cacheScope() !== owner) return null
     const saved = draft.current ?? newIdempotencyKey()
     draft.current = saved
-    memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps' })
+    memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps', edited })
+    const pending = { kind: 'saving' } as const
+    memory.save.set(pending)
     return draftOrder.saved(saveDraft.mutateAsync({ draftId: saved, draft: { content: draftContent(now.form, now.plan) } })).then(
       () => {
-        landed.current = { form: now.form, plan: now.plan }
+        if (memory.save.get() === pending) {
+          landed.current = { form: now.form, plan: now.plan }
+          memory.save.set({ kind: 'saved', retry })
+        }
         return saved
       },
       (error: unknown) => {
-        setSaveProblem(words(error))
+        if (memory.save.get() === pending) memory.save.set({ kind: 'failed', full: error instanceof ApiError && error.status === 409, reason: words(error) })
         throw error
       },
     )
@@ -599,12 +651,14 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   // New chat waits for this save before it clears the chat, so it never says a draft is saved when the save failed.
   useEffect(() => {
     memory.flush.keep(async () => {
-      if (await save()) setSaveProblem(null)
+      // A folded card cannot change. Never recreate one the person discarded to make room.
+      if (!latest.current.live && memory.save.get()?.kind === 'saved') return
+      await save()
     })
   })
 
   useEffect(() => {
-    memory.keep({ form, draft: draft.current, phase, keeping })
+    memory.keep({ form, draft: draft.current, phase, keeping, edited })
   })
 
   const made = held.kind === 'creating' ? press.made : undefined
@@ -615,11 +669,10 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   }, [made])
 
   useEffect(() => {
-    if (phase.kind !== 'open' || !dirty.current) return
+    if (phase.kind !== 'open' || !dirty) return
     const timer = setTimeout(
       () =>
         persist((saved) => {
-          setSaveProblem(null)
           // Read when the save lands, not when it started: a newer answer may have replaced this card since, and its address is the chat's.
           if (latest.current.live && params.get('draft') !== saved) setParams({ draft: saved }, { replace: true })
         }),
@@ -628,7 +681,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     return () => clearTimeout(timer)
     // The pause restarts on every change to the card or its plan.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, planQuery.data])
+  }, [form, planQuery.data, dirty])
 
   useEffect(() => {
     alive.current = true
@@ -675,7 +728,8 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   }, [editing])
 
   const edit = (next: (before: Form) => Form) => {
-    dirty.current = true
+    allowNotice(false)
+    setDirty(true)
     setKeeping(picked)
     setForm(next)
   }
@@ -722,7 +776,8 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
 
   const changePart = (index: number, text: string) => {
     const next = changeRow(form, index, text)
-    dirty.current = true
+    allowNotice(false)
+    setDirty(true)
     setKeeping(picked)
     setForm(next)
     back.current = `${id}-chip-${index}`
@@ -734,7 +789,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const open = (target: number | 'when') => setEditing((now) => (now === target ? null : target))
 
   const pressSetUp = () => {
-    if (plan?.kind !== 'agents') return
+    if (plan?.kind !== 'agents' || needsNotice) return
     const problem = nameProblem(nameOf(form, plan))
     if (problem) {
       setRefused([problem])
@@ -860,7 +915,13 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
         <Building useCaseId={phase.useCaseId} title={title} parts={[...frozenParts(form, plan, youRun), ...crosses]} newAgents={phase.newAgents} draftKept={phase.draftKept} />
       </div>
     )
-  if (!live) return <p className="muted">{SETTLED[keeping]}</p>
+  const failure = savedState?.kind === 'failed' ? <DraftSaveProblem full={savedState.full} reason={savedState.reason} retry={() => void save(true)?.catch(() => undefined)} /> : null
+  if (!live) {
+    if (keeping !== 'keeps') return <p className="muted">{SETTLED[keeping]}</p>
+    if (failure) return <div><p>{title}</p>{failure}</div>
+    if (savedState?.kind === 'saved') return <p className="muted">{SETTLED_KEEPS}</p>
+    return <p className="muted" role="status">Saving draft…</p>
+  }
 
   const creating = phase.kind === 'creating'
   const asked = (words: string, body: ReactNode, qid = 'q') => (
@@ -1035,6 +1096,33 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
 
   const inputPiece = (agent: PlanAgent, input: PlanAgent['inputs'][number]): { readonly mark: Mark; readonly body: ReactNode } | null => {
     const now = questions.find((q): q is Extract<Question, { kind: 'input' }> => q.kind === 'input' && q.agent === agent.index && q.input === input.name) ?? null
+    if (input.kind === 'jira_project' && readsJiraOnly(agent)) {
+      const chooseSearch = (key: string) => {
+        const next = chooseReadProject(form, agent, input.name, key)
+        focusNext.current = true
+        edit(() => next)
+        const changed = next.rows.find((row, index) => row !== form.rows[index] && row.state === 'checking')
+        if (changed) checkPart(changed)
+      }
+      const qid = `q-read-${String(agent.index)}`
+      if (now) return {
+        mark: 'ask',
+        body: asked(now.words, <KeyAsk labelId={`${id}-${qid}`} kind="jira_project" picks={projectPicks(now.choices ?? [])} other="Another project" boxLabel={PROJECT_BOX} onChoose={chooseSearch} />, qid),
+      }
+      const key = valueOf(form, agent, input.name)
+      if (form.rows.some((row) => row.kind === 'look_for' && row.text.split(/\W+/).includes(key))) return null
+      return {
+        mark: 'ok',
+        body: (
+          <>
+            <span>{`Read from Jira project ${key}`}</span>
+            <button type="button" className={styles['link']} onClick={() => chooseSearch('')}>
+              Change<span className="visually-hidden"> the Jira project to read from</span>
+            </button>
+          </>
+        ),
+      }
+    }
     // A project or a repository has no box of its own: the Then and Watch rows hold the choice, and it feeds the agent.
     if (input.kind === 'jira_project' || input.kind === 'github_repo') {
       if (now === null) return null
@@ -1095,7 +1183,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     plan?.kind === 'agents'
       ? plan.agents.flatMap((agent) =>
           agent.inputs
-            .filter((input) => inputPart(input.kind) === part)
+            .filter((input) => inputPart(input.kind, agent) === part)
             .flatMap((input) => {
               const piece = inputPiece(agent, input)
               return piece === null ? [] : [piece]
@@ -1154,7 +1242,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   // A project picked while the Where part already said something has no chosen row to show it, so it shows here, with Change.
   const pickedProject = form.typed[JIRA_CHOICE] ?? ''
   const projectPiece: { readonly mark: Mark; readonly body: ReactNode }[] =
-    pickedProject !== '' && !form.rows.some((row) => isChosenProject(row, form))
+    pickedProject !== '' && !(plan?.kind === 'agents' && plan.agents.every(readsJiraOnly)) && !form.rows.some((row) => isChosenProject(row, form))
       ? [
           {
             mark: 'ok',
@@ -1188,8 +1276,17 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const parts: Part[] = [
     ...keyed('Watch', [...rowPieces('Watch'), ...repoPiece, ...dayPieces, ...inputPieces('Watch'), ...(youRun ? [{ mark: 'ok' as const, body: <span className={styles['pnote']}>You run {youRun}</span> }] : [])]),
     ...keyed('When', [whenPiece]),
-    ...keyed('Then', [...rowPieces('Then'), ...projectPiece, ...inputPieces('Then'), ...(writes === false || stepRemoved(form) ? [] : [{ mark: 'ok' as const, body: <span className={styles['after']}>{EACH_TICKET_WAITS}</span> }])]),
+    ...keyed('Then', [...rowPieces('Then'), ...projectPiece, ...inputPieces('Then'), ...(!hasTicketWrite(plan) || writes === false || stepRemoved(form) ? [] : [{ mark: 'ok' as const, body: <span className={styles['after']}>{EACH_TICKET_WAITS}</span> }])]),
     ...stepRows,
+    ...(notice ? [{
+      key: 'teams-notice',
+      label: 'Teams',
+      mark: needsNotice ? 'ask' as const : 'ok' as const,
+      body: <label className={styles['notice']}>
+        <input type="checkbox" checked={allowsNotice} onChange={event => allowNotice(event.target.checked)} />
+        Allow only the approval notice in Teams for this step
+      </label>,
+    }] : []),
     ...crosses,
   ]
   const asks = left.choices.length > 0
@@ -1201,15 +1298,17 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
         pill={<DraftPill label={creating ? 'Building' : 'Draft'} tone={creating ? 'new' : 'quiet'} />}
         status={
           <span id={`${id}-left`} role="status">
-            {creating ? 'Starting…' : (pickWords(openCount) ?? leftWords(left))}
+            {creating ? 'Starting…' : retryingPlan ? 'Checking the plan again…' : (pickWords(openCount) ?? leftWords(left))}
           </span>
         }
         actions={
           creating ? undefined : (
             <>
               <Button onClick={neverMind}>Never mind</Button>
-              {pickWords(openCount) === null ? (
-                <button type="button" id={`${id}-set-up`} className={buttonClassName(main)} aria-describedby={`${id}-left`} onClick={asks ? pointAtWhatIsLeft : pressSetUp}>
+              {retryPlan ? (
+                <Button variant={main} loading={retryingPlan} onClick={() => void planQuery.refetch({ cancelRefetch: false })}>Try again</Button>
+              ) : pickWords(openCount) === null ? (
+                <button type="button" id={`${id}-set-up`} disabled={planning} className={buttonClassName(main)} aria-describedby={`${id}-left`} onClick={asks ? pointAtWhatIsLeft : pressSetUp}>
                   {setUpWords()}
                 </button>
               ) : null}
@@ -1218,17 +1317,13 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
         }
       >
         <PartsList parts={parts} short />
-        {plan?.kind === 'cannot' || plan?.kind === 'trouble' || planQuery.isError ? (
+        {plan?.kind === 'cannot' || (plan?.kind === 'trouble' && !retryingPlan) ? (
           <div className={styles['trouble']}>
-            {plan?.kind === 'cannot' ? <p className={styles['problem']}>I can’t set this up. {plan.reason}</p> : null}
-            {plan?.kind === 'trouble' || planQuery.isError ? (
-              <>
-                <p className={styles['problem']} role="alert">
-                  {plan?.kind === 'trouble' ? plan.message : planQuery.isError ? words(planQuery.error) : ''}
-                </p>
-                <Button onClick={() => void planQuery.refetch()}>Try again</Button>
-              </>
-            ) : null}
+            {plan.kind === 'cannot' ? (
+              <p className={styles['problem']}>I can’t set this up. {plan.reason}</p>
+            ) : (
+              <p className={styles['problem']} role="alert">{plan.message}</p>
+            )}
           </div>
         ) : null}
         {plan?.kind === 'agents' && (plan.problems.length > 0 || plan.notIncluded.length > 0) ? (
@@ -1246,13 +1341,11 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
             ))}
           </ul>
         ) : null}
-        {saveProblem ? (
-          <p className={styles['problem']} role="alert">
-            {saveProblem}
-          </p>
-        ) : null}
+        {failure}
+        {savedState?.kind === 'saved' && savedState.retry ? <p role="status">Your draft is saved.</p> : null}
       </Card>
-      {creating ? null : anyBlock}
+      {/* The alternate drafter sees the original words only. It cannot see this card's decision. */}
+      {creating || conflictingNotice ? null : anyBlock}
       {asking ? <DiscardDialog name={title} busy={deleteDraft.isPending} problem={discardProblem} onClose={() => setAsking(false)} onConfirm={confirmDiscard} /> : null}
     </div>
   )

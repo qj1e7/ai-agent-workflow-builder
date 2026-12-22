@@ -1012,6 +1012,15 @@ def test_the_answer_says_whether_the_rules_reading_found_a_task_whichever_tool_l
 # The briefing states rules, and the turn before is a fixed line (decisions 3 and 5).
 
 
+def test_the_briefing_uses_the_same_draft_and_approval_buttons_as_the_guide() -> None:
+    for state in (False, True):
+        with task_state(state):
+            guide = briefing()
+            assert "Set it up" in guide and "Saved drafts on Home" in guide
+            assert "Send for approval" in guide and "Deploy to live" in guide
+            assert "goes live only through" not in guide
+
+
 def test_the_briefing_quotes_only_what_a_person_types_never_a_reply() -> None:
     quoted = re.findall(r'"([^"]+)"', BRIEFING)
     examples = re.findall(r'^- "([^"]+)"', BRIEFING, re.MULTILINE)

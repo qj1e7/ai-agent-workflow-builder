@@ -1,29 +1,37 @@
 import { createContext, useCallback, useContext, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
+import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../api/client'
 import { useCacheScope, useErrorWords } from '../../api/context'
-import { newestRevisionOf, useChangeDrafted, useReadDrafted } from '../../api/draftedQueries'
+import { draftedKey, keyForChange, newestRevisionOf, useChangeDrafted, useReadDrafted } from '../../api/draftedQueries'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { usePlannerAnswer } from '../../api/plannerQueries'
-import type { EditReply, PlannerAnswerIn } from '../../api/types'
+import type { DraftedWorkflowView, EditReply, PlannerAnswerIn } from '../../api/types'
 import type { PanelItem } from '../../ui/sidePanel'
 import { revisionWords } from '../drafted/drafted'
 import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Desks, type Note } from './chatState'
 import { newCardMemory, type CardMemory } from './cardMemory'
-import { asksAboutTheDraft } from './draftQuestion'
+import { asksAboutTheDraft, startsOver } from './draftQuestion'
+import { asksAboutRecentDraft, changeHint, clockQuestion, movesTime, recentDraft, replacementOfDraft, timingReply } from './recentDraft'
+import { releasePlan } from './planThread'
 import { withOffered } from './offered'
 import type { CardStart } from './SetupCard'
 import { askOf, chatOf, isThinking, keyForTurn, type Thread } from './threadState'
 import { SAVED_DRAFTS } from './SavedDrafts'
 import { overLimit } from './PlannerBox'
 
+export const RATE_LIMITED = 'You’ve reached the Planner’s message limit. Wait a minute, then try again.'
 export const SEND_FAILED = 'That didn’t send. Try again.'
 /** No answer came back, so the turn may have gone through. Sending it again finds what it made, under the same key (C11). */
 export const OUTCOME_UNKNOWN = 'No answer came back, so this may have gone through. Send it again to check. It won’t make a second draft.'
 
 /** What to say when a turn fails: the platform refused it, so nothing happened, or no answer came back, so it may have. */
-export const sendProblem = (error: unknown): string => (error instanceof ApiError && error.status < 500 ? SEND_FAILED : OUTCOME_UNKNOWN)
+export function sendProblem(error: unknown): string {
+  if (!(error instanceof ApiError) || error.status >= 500) return OUTCOME_UNKNOWN
+  return error.status === 429 ? RATE_LIMITED : SEND_FAILED
+}
 export const DRAFT_SAVED = `Your draft is saved. Find it under ${SAVED_DRAFTS}.`
 export const DRAFT_NOT_SAVED = 'Your draft didn’t save, so this chat is still here. Try New chat again in a moment.'
+export const DRAFTS_FULL = 'Choose Manage saved drafts to make room, then choose New chat.'
 const CHANGED_SINCE = 'The draft changed since you opened it, so nothing was changed.'
 
 /** The line under the box once a change met a newer revision, whose card the chat now shows. Send again changes that revision. */
@@ -94,9 +102,12 @@ const ChatContext = createContext<Chat | null>(null)
  */
 export async function clearAfterSaves(unfinished: readonly CardMemory[], clear: () => void, say: (text: string) => void): Promise<void> {
   if (unfinished.length === 0) return clear()
-  try {
-    await Promise.all(unfinished.map((memory) => memory.flush.kept()?.() ?? Promise.resolve()))
-  } catch {
+  const saves = await Promise.allSettled(unfinished.map(async memory => memory.flush.kept()?.()))
+  if (saves.some(save => save.status === 'rejected' && save.reason instanceof ApiError && save.reason.status === 409)) {
+    say(DRAFTS_FULL)
+    return
+  }
+  if (saves.some(save => save.status === 'rejected')) {
     say(DRAFT_NOT_SAVED)
     return
   }
@@ -111,6 +122,7 @@ export async function clearAfterSaves(unfinished: readonly CardMemory[], clear: 
  */
 export function ChatProvider({ children, initial = {} }: { children: ReactNode; initial?: Desks }) {
   const user = useCacheScope()
+  const queryClient = useQueryClient()
   const { mutateAsync: askPlanner } = usePlannerAnswer()
   const { mutateAsync: changeDrafted } = useChangeDrafted()
   const readDrafted = useReadDrafted()
@@ -140,8 +152,10 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       // Words from a chip or an example leave what they typed in the box, so a failed send never loses it.
       to({ type: 'sent', text: shown, chat, at: Date.now(), keepsBox: restore === null })
       // The reply and a failure both name the chat, so one that comes back after New chat never lands in the next chat.
-      const turn = keyForTurn(desk.lost ?? null, chat, shown)
-      askPlanner({ body: { ...ask, chat }, key: turn.key, scope: user }).then(
+      const turn = keyForTurn(desk.lost && 'chat' in desk.lost ? desk.lost : null, chat, shown)
+      const release = !ask.drafted_id && releasePlan(thread.messages, id => cards.current.get(`${user}:${String(id)}`)?.kept())
+      const body = ask.text && release ? { text: ask.text, chat, release_plan: true } : { ...ask, chat }
+      askPlanner({ body, key: turn.key, scope: user }).then(
         (reply) => to({ type: 'answered', reply, typed: shown, chat }),
         (error: unknown) => to({ type: 'failed', chat, restore, problem: sendProblem(error), lost: turn }),
       )
@@ -169,27 +183,37 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
    * the newest revision is read and its card shown, and only then does the target move to it.
    */
   const sendChange = useCallback(
-    (changing: Changing, typed: string) => {
+    (changing: Pick<Changing, 'draftedId' | 'revision'>, typed: string, timeOnly = false) => {
       const to = act(user)
       const chat = chatOf(thread)
       const { draftedId } = changing
-      to({ type: 'change_sent', chat })
+      const change = { draftedId, words: typed, revision: changing.revision }
+      const last = desk.lost && 'draftedId' in desk.lost ? desk.lost : null
+      const timed = timeOnly ? keyForChange(last, { ...change, fromChat: chat }) : null
+      if (timed) to({ type: 'sent', text: typed, chat, at: Date.now() })
+      else to({ type: 'change_sent', chat })
       const refused = async (error: unknown): Promise<void> => {
+        if (timed) to({ type: 'failed', chat, restore: typed, lost: timed })
         if (newestRevisionOf(error) === null) {
-          to({ type: 'problem', chat, problem: words(error) })
+          const uncertain = timeOnly && (!(error instanceof ApiError) || error.status >= 500)
+          const problem = uncertain ? 'I couldn’t confirm the new time. Send the same words again to check the draft.' : words(error)
+          to({ type: 'problem', chat, problem })
           return
         }
         try {
           // Read now rather than taken from the refusal, so the card and the target are the revision as it stands.
           const view = await readDrafted(draftedId)
-          to({ type: 'change_conflict', chat, draftedId, revision: view.card_revision, newest: view.revision, name: view.name, problem: changedSince(view.revision) })
+          to({ type: 'change_conflict', chat, draftedId, revision: view.card_revision, newest: view.revision, name: view.name, problem: timeOnly ? 'The draft has a newer revision. Review it and choose Ask for a change.' : changedSince(view.revision) })
         } catch {
           to({ type: 'problem', chat, problem: NEWEST_NOT_SHOWN })
         }
       }
-      return changeDrafted({ draftedId, words: typed, revision: changing.revision }).then((view) => to({ type: 'changed', chat, text: typed, draftedId, revision: view.card_revision }), refused)
+      return changeDrafted(timed ?? change).then((view) => {
+        if (timeOnly) to({ type: 'answered', reply: timingReply(view), chat, typed })
+        else to({ type: 'changed', chat, text: typed, draftedId, revision: view.card_revision })
+      }, refused)
     },
-    [act, changeDrafted, readDrafted, thread, user, words],
+    [act, changeDrafted, desk.lost, readDrafted, thread, user, words],
   )
 
   const value = useMemo<Chat>(() => {
@@ -211,17 +235,36 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       sendText: () => {
         const typed = desk.text.trim()
         if (typed === '' || busy || overLimit(typed) > 0) return
-        const changing = desk.changing
-        // A question about the draft goes to the Planner, which only reads, and the draft stays open for a change (C04).
-        if (changing !== null && asksAboutTheDraft(typed)) {
-          send({ ...withOffered(askOf(typed, thread), thread), drafted_id: changing.draftedId }, typed, desk.text)
+        if (startsOver(typed)) {
+          here({ type: 'change_cancel' })
+          send(askOf(typed, thread), typed, desk.text)
           return
         }
-        if (changing !== null) {
+        const changing = desk.changing
+        const recent = recentDraft(thread, panel?.item)
+        // Questions and acknowledgements leave the revision and any waiting approval alone.
+        const about = changing ? (asksAboutTheDraft(typed) ? changing.draftedId : null) : recent && asksAboutRecentDraft(typed) ? recent.id : null
+        if (about) {
+          send({ ...withOffered(askOf(typed, thread), thread), drafted_id: about }, typed, desk.text)
+          return
+        }
+        const timeOnly = !changing && recent && movesTime(typed)
+        if (!changing && recent && (replacementOfDraft(typed) || (timeOnly && !recent.focus))) {
+          const view = queryClient.getQueryData<DraftedWorkflowView>(draftedKey(user, recent.id))
+          here({ type: 'problem', problem: changeHint(view) })
+          return
+        }
+        const target = changing ?? (timeOnly && recent.focus ? { draftedId: recent.id, revision: recent.focus.revision } : null)
+        if (target) {
+          const problem = clockQuestion(typed)
+          if (problem) {
+            here({ type: 'problem', problem })
+            return
+          }
           if (changeBusy.current) return
           changeBusy.current = true
           // Busy until the newest revision is read after a conflict too, so a second press never sends to the older one.
-          void sendChange(changing, typed).finally(() => {
+          void sendChange(target, typed, !!timeOnly).finally(() => {
             changeBusy.current = false
           })
           return
@@ -267,7 +310,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       backPanel,
       closePanel,
     }
-  }, [act, backPanel, busy, cardMemory, closePanel, desk.changing, desk.note, desk.problem, desk.text, openPanel, panel, pushPanel, savingDrafts, scroll, send, sendChange, thread, user])
+  }, [act, backPanel, busy, cardMemory, closePanel, desk.changing, desk.note, desk.problem, desk.text, openPanel, panel, pushPanel, queryClient, savingDrafts, scroll, send, sendChange, thread, user])
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
 }

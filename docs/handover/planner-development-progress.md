@@ -1,5 +1,11 @@
 # Planner development: progress and handover
 
+## 22 December 2026, after #652 and #653
+
+The [desktop conversation review](../evidence/2026-12-22-planner-conversation/README.md) covers the follow-up implementation, migration 0076, the two-mode comparison and remaining limits. The setting remains off by default.
+
+## Original handover
+
 21 Dec 2026. Branch `feat/planner-conversation`, from main at `9e8999db` (after #649). It carries the work of #646, #647, #648 and #650, so those pull requests can close when this one merges. Nothing here is merged or deployed.
 
 The final handover, with each scenario's status, the settings, the migrations and the live testing steps, is `docs/handover/planner-final-handover.md`.

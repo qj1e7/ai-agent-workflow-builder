@@ -1088,6 +1088,15 @@ class DraftFact(WireModel):
         description="Whether it is deployed to live. A draft never runs on its schedule, and "
         "nothing it does happens until Deploy to live puts it live."
     )
+    schedule: str | None = Field(
+        default=None, max_length=200, exclude_if=lambda value: value is None
+    )
+    next_question: str | None = Field(
+        default=None, max_length=200, exclude_if=lambda value: value is None
+    )
+    project: str | None = Field(
+        default=None, max_length=100, exclude_if=lambda value: value is None
+    )
     what_it_does: str | None = Field(
         default=None,
         max_length=600,
@@ -1101,10 +1110,33 @@ class DraftFact(WireModel):
     )
 
 
+class CurrentPlan(WireModel):
+    """A tentative card in this chat, separate from the most recent exchange (ADR 0083).
+    Only the checked composer may use request to change a field. The remaining fields describe
+    the last card the Planner showed, never a deployment, a saved edit or a live result."""
+
+    request: str = Field(min_length=1, max_length=2000)
+    name: WorkflowName
+    rows: list[UnderstoodRow] = Field(min_length=4, max_length=8)
+    restrictions: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list[str], max_length=8
+    )
+    conflict: bool = False
+    ask_before_writes: bool = True
+    partial: bool = False
+    # Only checked schedule choices. No workflow ids, model-supplied commands or approvals.
+    schedule_choices: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
+        default_factory=list[str], max_length=4, exclude_if=lambda choices: not choices
+    )
+    # Read from the approval control for this turn. Never cached in the plan.
+    approval: Literal["always_ask", "ask_by_risk", "off"] | None = None
+
+
 class PlannerFacts(WireModel):
     """What the platform holds for the signed-in person at the moment of the question. A section
     that is None was not sent, and the answer may not claim to have looked at it."""
 
+    current_plan: CurrentPlan | None = Field(default=None, exclude_if=lambda plan: plan is None)
     watchlist: list[WatchedFact] | None = Field(default=None, max_length=100)
     workflows: list[WorkflowFact] | None = Field(default=None, max_length=WORKFLOW_FACTS)
     other_workflows: list[WorkflowName] | None = Field(
@@ -1553,6 +1585,9 @@ class FreeReplyAnswer(WireModel):
     (ADR 0047). It writes nothing: a choice or an offer is sent as the person's next message."""
 
     kind: Literal["reply"] = "reply"
+    context: Literal["plan", "reset", "cancel_choice"] | None = Field(
+        default=None, exclude_if=lambda context: context is None
+    )
     form: ReplyForm = Field(
         description="answer: a direct answer. clarify: one short question, with choices to tap. "
         "cant: an honest can't, with the closest thing the platform can do as a button."

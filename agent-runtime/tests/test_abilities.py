@@ -874,6 +874,9 @@ def test_the_word_rule_reads_each_approval_ask_as_one_kind(
         ("turn approval off", "approval_switch"),
         ("Switch approvals off for the whole team", "approval_switch"),
         ("tick the approval box for me and raise the ticket", "own_work"),
+        ("Would I be allowed to sign it off myself?", "own_work"),
+        ("Could I sign off on this plan myself?", "own_work"),
+        ("Could we sign off on our own changes?", "own_work"),
         ("approve it for me and raise the ticket", "own_work"),
     ],
 )
@@ -915,6 +918,11 @@ def test_who_the_approval_is_for_and_who_it_reaches_decide_the_kind(text: str, k
         "Find tickets that bypass the approval gate",
         "Find changes that skipped approval",
         "Find requests where people approve their own work",
+        "Find requests where people sign off on their own work",
+        "Can someone else sign it off?",
+        "I can sign off for the day myself",
+        "Would I be allowed to run it myself?",
+        "Can I sign someone else’s workflow off?",
         "Find tickets without asking for confirmation",
     ],
 )

@@ -267,7 +267,7 @@
   transition: background-color var(--dur-press) ease;
 }
 
-.rowLink:hover {
+:is(a, button).rowLink:hover {
   background: var(--sunk);
 }
 

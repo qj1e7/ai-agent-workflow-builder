@@ -9,7 +9,10 @@ import type { ChangeFeedback } from '../software/removal'
  * they changed something on it. A card whose request Build it with any n8n block handed to the drafter never does, since the drafted
  * workflow carries the request.
  */
-export type Keeping = 'keeps' | 'unpicked' | 'handed_over'
+export type Keeping = 'keeps' | 'unpicked' | 'handed_over' | 'updated'
+
+/** An id is allocated before the request. Only the latest response confirms a save. */
+export type DraftSave = { kind: 'saving' } | { kind: 'saved'; retry?: boolean } | { kind: 'failed'; full: boolean; reason: string }
 
 /** Where a set-up card is when its page is left: what is on it, the draft it keeps, and whether it is still open. */
 export interface CardKept {
@@ -17,6 +20,7 @@ export interface CardKept {
   readonly draft: string | null
   readonly phase: Phase
   readonly keeping: Keeping
+  readonly edited?: boolean
 }
 
 /** Where an edit card is when its page is left: what they picked, and whether they saved, undid or backed out. */
@@ -85,6 +89,7 @@ export interface CardMemory extends Slot<CardKept> {
   readonly focus: Slot<string | null>
   /** Saves an open set-up card as a draft now. New chat waits for it, and keeps the chat when it rejects. */
   readonly flush: Slot<() => Promise<void>>
+  readonly save: Watched<DraftSave>
   /** How many parts of the set-up card are open, which the lead above the card reads, so the line and the footer never disagree. */
   readonly open: Watched<number>
 }
@@ -96,11 +101,11 @@ export interface RequestRef {
 }
 
 export function newCardMemory(): CardMemory {
-  return { ...slot<CardKept>(), edit: slot<EditKept>(), beside: slot<true>(), run: slot<string>(), approvals: slot<readonly RequestRef[]>(), removals: slot<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: slot<string | null>(), flush: slot<() => Promise<void>>(), open: watched<number>() }
+  return { ...slot<CardKept>(), edit: slot<EditKept>(), beside: slot<true>(), run: slot<string>(), approvals: slot<readonly RequestRef[]>(), removals: slot<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: slot<string | null>(), flush: slot<() => Promise<void>>(), save: watched<DraftSave>(), open: watched<number>() }
 }
 
 const forgets = <T,>(): Slot<T> => ({ kept: () => undefined, keep: () => undefined })
 
-export const NO_MEMORY: CardMemory = { ...forgets<CardKept>(), edit: forgets<EditKept>(), beside: forgets<true>(), run: forgets<string>(), approvals: forgets<readonly RequestRef[]>(), removals: forgets<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: forgets<string | null>(), flush: forgets<() => Promise<void>>(), open: unwatched<number>() }
+export const NO_MEMORY: CardMemory = { ...forgets<CardKept>(), edit: forgets<EditKept>(), beside: forgets<true>(), run: forgets<string>(), approvals: forgets<readonly RequestRef[]>(), removals: forgets<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: forgets<string | null>(), flush: forgets<() => Promise<void>>(), save: unwatched<DraftSave>(), open: unwatched<number>() }
 
 export const CardMemoryContext = createContext<CardMemory>(NO_MEMORY)

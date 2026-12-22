@@ -94,6 +94,7 @@ export function useStartDrafting() {
 }
 
 export interface ChangeDrafted {
+  readonly fromChat?: string
   readonly draftedId: string
   readonly words: string
   readonly revision: number
@@ -109,7 +110,7 @@ export interface KeyedChange extends ChangeDrafted {
  * as a retry is, so the platform answers the revision it made and never makes a second. New words or a new revision get a new key.
  */
 export const keyForChange = (last: KeyedChange | null, change: ChangeDrafted, fresh: () => string = newIdempotencyKey): KeyedChange =>
-  last !== null && last.draftedId === change.draftedId && last.revision === change.revision && last.words === change.words ? last : { ...change, key: fresh() }
+  last !== null && last.draftedId === change.draftedId && last.revision === change.revision && last.words === change.words && last.fromChat === change.fromChat ? last : { ...change, key: fresh() }
 
 /**
  * Asks for a change to the newest revision. The next revision comes back drafting. A 409 carries words to show, and names the newest
@@ -121,9 +122,9 @@ export function useChangeDrafted() {
   const keep = useKeepDrafted()
   const last = useRef<KeyedChange | null>(null)
   return useMutation({
-    mutationFn: async (change: ChangeDrafted) => {
-      const { draftedId, words, revision, key } = (last.current = keyForChange(last.current, change))
-      return unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/changes', { params: { path: { drafted_id: draftedId }, header: { 'Idempotency-Key': key } }, body: { words, revision } }))
+    mutationFn: async (change: ChangeDrafted | KeyedChange) => {
+      const { draftedId, words, revision, key, fromChat } = 'key' in change ? change : (last.current = keyForChange(last.current, change))
+      return unwrap(await client.POST('/api/v1/drafted-workflows/{drafted_id}/changes', { params: { path: { drafted_id: draftedId }, header: { 'Idempotency-Key': key } }, body: { words, revision, ...(fromChat ? { from_chat: fromChat } : {}) } }))
     },
     ...keep,
     onSettled: reread,

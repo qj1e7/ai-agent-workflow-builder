@@ -1379,6 +1379,7 @@ async def build(settings: Settings) -> Services:
         db, places, jira_projects(settings), settings.team_time_zone.key, people=people
     )
     await team_defaults.seed(settings.watchlist_jira_project)
+    planner_tasks = TaskStates(db) if settings.planner_task_state else None
     drafted = DraftedWorkflows(
         db,
         WorkflowDrafting(db, model_settings, agents),
@@ -1391,6 +1392,7 @@ async def build(settings: Settings) -> Services:
         # People edit a draft's copy in the sandbox n8n, never the platform's (ADR 0058, decision
         # 3), and only where its editor is linked.
         sandbox_staff,
+        task_states=planner_tasks,
         simulations=simulations,
         sandbox=simulation_client,
         tell=TellReachOf(teams_setup),
@@ -1546,7 +1548,8 @@ async def build(settings: Settings) -> Services:
             pseudonym_key=settings.trace_pseudonym_key,
             drafted=drafted,
             ready_here=ready_here,
-            task_states=TaskStates(db) if settings.planner_task_state else None,
+            task_states=planner_tasks,
+            approval_control=approval_control,
         ),
         cause_finder=RunCauses(db, model_settings, agents, RunsInN8n(db, n8n.landing)),
         simulation_model=simulation_model,

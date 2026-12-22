@@ -42,6 +42,7 @@ from agent_runtime.answers import (
     about_the_open_draft,
     answer_of,
     asks_for_a_task,
+    direct_correction,
     explained_first,
     followed_up_first,
     one_software_check,
@@ -82,6 +83,7 @@ from agent_runtime.contract import (
     WhichSoftwareAnswer,
     WhyStoppedAnswer,
 )
+from agent_runtime.conversation import conversation_turn, without_plan
 from agent_runtime.drafting import UNUSABLE, structured
 from agent_runtime.edits import PAUSES, RESUMES, TURNED, without_workflows
 from agent_runtime.fixed_replies import fixed_reply
@@ -95,6 +97,7 @@ from agent_runtime.free_reply import (
 from agent_runtime.how_to import HOW_TO
 from agent_runtime.model_access import problem_for
 from agent_runtime.parts import locate, parts_of, with_which_software
+from agent_runtime.plan_changes import checked_reading
 from agent_runtime.planner import plain, visible_words
 from agent_runtime.reading import SAID_LIMIT, change_unheld, clauses_of, polite, said_schedule
 from agent_runtime.reply_guard import GuardCheck, about_of
@@ -820,13 +823,12 @@ BRIEFING_RULES: Final = (
     "tool. Tools are the only way you act. The platform checks every call, draws the card or the "
     "reply, and shows the person only what it will really do. When it can't use a call, you hear "
     "why once and can call again.\n\n"
-    "The platform is for workflows, tasks that run again and again on a schedule, and for the "
-    "Watchlist, which checks the team's software for new releases on GitHub, Maven Central and "
-    "npm. A workflow goes live only through Deploy to live, and an Approver who didn't make it "
-    "approves it first, unless the choice in Settings, Approval asks for none. A set-up card puts "
-    "an Ask an Approver step before each "
-    "change to data, such as a new Jira ticket, unless the person asks for no approval on each "
-    "run. No one approves their own work, and only an Admin changes approval, in "
+    "A workflow can run on a schedule or when the person starts it. The Watchlist checks the "
+    "team's software for new releases on GitHub, Maven Central and npm. For setup questions "
+    "use the button names in the guide. Saving a draft leaves it off. Approval to go live and "
+    "approval during a run are separate. A set-up card puts an Ask an Approver step before "
+    "each change to data, such as a new Jira ticket, unless the person asks for no approval "
+    "on each run. No one approves their own work, and only an Admin changes approval, in "
     "Settings, Approval.\n\n"
     "Pick the tool:\n"
     "- set_up_workflow: a task to run again and again. The platform reads the message into a "
@@ -898,8 +900,9 @@ BRIEFING_RULES: Final = (
     "ticket or a request. Put its name in about, and the line under the reply shows those. To "
     "say a list holds something, make the Watchlist or their workflows the subject of the verb "
     "holds, never Needs you.\n"
-    "- For a greeting, thanks or small talk, reply in kind in one or two short sentences, then "
-    "say where to start.\n"
+    "- Answer the question directly in everyday language. Keep the person's terms and skip the "
+    "feature list. On a follow-up, address what changed. Ask for just the next detail.\n"
+    "- Greet them briefly and invite a task. For thanks, a brief acknowledgement is enough.\n"
     "- A cant says plainly what you can't do yet, then the nearest Ready thing to what they "
     "asked, only if one is close, then that they can tap Ask the team.\n"
     "- Every sentence that names something the platform can't do says can't in it. When you say "
@@ -1147,6 +1150,17 @@ def led(request: AnswerRequest, chat_for: ChatFor, verify_with: ChatFor | None =
     drafted = about_the_open_draft(request, chat_for)
     if drafted is not None:
         return Led(drafted, (OPEN_DRAFT,) if isinstance(drafted, Answered) else ())
+    focus = conversation_turn(request, chat_for)
+    if isinstance(focus, Answered):
+        return Led(focus, ("conversation",))
+    original = request
+    request = without_plan(request)
+    if isinstance(focus, Composed):
+        if (direct := direct_correction(original, focus)) is not None:
+            return Led(direct, ("conversation",))
+        whole = request.model_copy(update={"task": focus.request, "previous": None})
+        checked = led(whole, chat_for, verify_with)
+        return replace(checked, result=checked_reading(original, focus, checked.result))
     asked: list[BaseMessage] = [HumanMessage(person_part(request))]
     with ThreadPoolExecutor(max_workers=1) as pool:
         reading = pool.submit(copy_context().run, read_front, request.task, request, chat_for)

@@ -138,7 +138,6 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   const { thread, text, problem } = chat
   const [folding, setFolding] = useState(false)
   const [sendOne] = useState(() => foldSender(setFolding))
-  const busy = chat.busy || folding
   const [keys, setKeys] = useState(0)
   const boxRef = useRef<HTMLTextAreaElement>(null)
   const focusOn = useRef<number | null>(null)
@@ -152,7 +151,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   const changing = useUseCase(changeId ?? '', changeId !== null)
   const changed = useRef<string | null>(null)
   // A drafted workflow's row on Workflows, and its Sticky Note in n8n, land here with its id, and its newest card joins the chat.
-  const draftedId = operator ? params.get('drafted') : null
+  const draftedId = operator ? params.get('drafted') || null : null
   const reopening = useDrafted(draftedId ?? '')
   const reopenedDrafted = useRef<string | null>(null)
   /** The draft id the newest card wrote in the address, as opposed to one Resume brought here. */
@@ -245,10 +244,19 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   const unread =
     (draftedId !== null && newestDrafted !== draftedId && reopening.data === undefined && reopening.isError && !draftIsGone(reopening.error)) ||
     (wanted !== null && drafts.data === undefined && drafts.isError)
-  const unreadNote = unread ? (
+  // The query can finish one render before the linked card joins the thread. Keep the
+  // first question with that card, including on a cache hit and while reopening a saved form.
+  const openingDraft =
+    (draftedId !== null && newestDrafted !== draftedId && (reopening.isPending || reopening.data !== undefined)) ||
+    (wanted !== null && newestDraft !== wanted && (drafts.isPending || drafts.data !== undefined))
+  const busy = chat.busy || folding || openingDraft || unread
+  const draftNote = openingDraft ? (
+    <p role="status">Opening your draft…</p>
+  ) : unread ? (
     <div role="alert" className={styles['unread']}>
       <p>{DRAFT_UNREAD}</p>
       <Button onClick={() => void (draftedId !== null ? reopening.refetch() : drafts.refetch())}>Try again</Button>
+      <Button onClick={() => setParams({}, { replace: true })}>Continue without this draft</Button>
     </div>
   ) : null
 
@@ -397,7 +405,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
           page={page}
           box={
             <>
-              {unreadNote}
+              {draftNote}
               {box()}
               {examplesList}
             </>
@@ -421,7 +429,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
         <h1 tabIndex={-1}>{operator ? OPERATOR_HEADING : approverHeading(home)}</h1>
         <div className={styles['dock']}>
           {toast}
-          {unreadNote}
+          {draftNote}
           {box()}
           {examplesList}
         </div>

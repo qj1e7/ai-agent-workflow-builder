@@ -1,12 +1,13 @@
 import { useContext, useEffect, useMemo, useState } from 'react'
-import { useDeployAgain } from '../../api/draftedQueries'
+import { useDeployAgain, useDraftedList } from '../../api/draftedQueries'
 import { useDecisions, useHome, useWaitingPages } from '../../api/homeQueries'
 import { useDisplayName } from '../../api/people'
 import { useMe, useRun, useUseCases, useWatchlist } from '../../api/queries'
 import { usePeopleList } from '../../api/settingsQueries'
-import type { DecidedReply, HomeOut, WaitingItem } from '../../api/types'
+import type { DecidedReply, DraftedItemView, HomeOut, WaitingItem } from '../../api/types'
 import { operatorsSay } from '../../shell/OperatorsNote'
 import { ButtonLink } from '../../ui/Button'
+import { draftedPill, draftedRowPath } from '../drafted/drafted'
 import { Card } from '../../ui/Card'
 import { OpenButton } from '../../ui/OpenItem'
 import { movedStep, REFRESH_MS, rowsOf, viewerOf } from '../workflows/workflow'
@@ -40,10 +41,42 @@ export function useSaidOnce(text: string | null, say: Say) {
 /** The Workflows card shows this many rows, then a way to the whole list. */
 export const WORKFLOWS_SHOWN = 5
 
-/** Check my workflows: the sketch's Workflows card, a few rows from the same list as the Workflows page, for one workflow or all of them. */
-export function CheckWorkflowsAnswer({ useCaseId, now, say }: { useCaseId: string | null; now: Date; say: Say }) {
+/** A name can offer a link. Only following it opens a specific draft for questions or changes. */
+function draftInQuestion(typed: string, drafts: readonly DraftedItemView[], workflows: readonly string[]) {
+  const normalise = (words: string) => words.normalize('NFC').toLowerCase().trim().replace(/\s+/g, ' ')
+  const question = normalise(typed)
+  const named = (name: string) => {
+    const title = normalise(name)
+    if (!title) return false
+    const start = question.indexOf(title)
+    if (start < 0) return false
+    const end = start + title.length
+    return (start === 0 || /[\s(“‘"']/.test(question.charAt(start - 1)))
+      && (end === question.length || /[\s)”’"'?!.,]/.test(question.charAt(end)))
+  }
+  if (!typed || workflows.some(named)) return null
+  const matches = drafts.filter(item => item.name && named(item.name))
+  const [only] = matches
+  if (!only || matches.length !== 1) return null
+  const title = '“' + only.name + '”'
+  let text = title + ' is marked “' + draftedPill(only.state).label + '”.'
+  if (only.state === 'draft') {
+    text = title + ' is a saved draft.'
+    if (/\b(?:approv\w*|signs? off)\b/i.test(typed)) text += ' Open it to check the approval requirements.'
+    else if (/\b(?:when|run|schedule|time|live|active|running)\b/i.test(typed)) text += ' It has no next run until it goes live.'
+  } else if (only.state === 'waiting') {
+    text = title + ' is waiting for approval.'
+  }
+  return { text, label: only.approval_to_decide ? 'Review request' : 'Open draft', to: draftedRowPath(only) }
+}
+
+/** Consult the same two lists as Workflows. Never turn a missing result into an edit target. */
+export function CheckWorkflowsAnswer({ useCaseId, typed = '', now, say }: { useCaseId: string | null; typed?: string; now: Date; say: Say }) {
   const me = useMe()
   const useCases = useUseCases({ poll: REFRESH_MS })
+  const viewer = me.data && viewerOf(me.data)
+  const checkDrafts = useCaseId === null && !!(viewer?.operator || viewer?.approver)
+  const drafts = useDraftedList({ enabled: checkDrafts })
   const rows = useMemo(() => {
     if (!me.data || !useCases.data) return null
     const all = rowsOf(useCases.data, viewerOf(me.data), 'all', '', NOTHING)
@@ -54,20 +87,34 @@ export function CheckWorkflowsAnswer({ useCaseId, now, say }: { useCaseId: strin
   const [only] = rows?.length === 1 ? rows : []
   const moved = only?.useCase.state === 'changed_outside' && only.useCase.turned_off === 'system_moved'
   const again = useDeployAgain(only?.useCase.use_case_id ?? '', moved)
-  const sentence = only ? oneWorkflowSay(only.useCase, now, nameOf, asker, movedStep(again.data)) : rows ? workflowsSay(rows, asker) : null
-  useSaidOnce(sentence, say)
-  if (!rows) {
+  const saved = checkDrafts && !drafts.isError ? drafts.data : undefined
+  const match = rows && saved ? draftInQuestion(typed, saved, rows.map(row => row.useCase.name)) : null
+  // Existing workflows can render immediately. Wait for both lists before announcing a result.
+  const checkingDrafts = checkDrafts && drafts.isPending
+  const loading = !rows || (rows.length === 0 && checkingDrafts)
+  let sentence: string | null = null
+  if (!loading) {
+    if (match) sentence = match.text
+    else if (only) sentence = oneWorkflowSay(only.useCase, now, nameOf, asker, movedStep(again.data))
+    else if (rows.length) sentence = workflowsSay(rows, asker)
+    else if (useCaseId) sentence = 'I couldn’t find that workflow. Check the current list in Workflows.'
+    else if (checkDrafts && drafts.isError) sentence = 'I couldn’t check your saved drafts just now.'
+    else if (saved?.length) sentence = 'I found ' + (saved.length === 1 ? 'one saved draft' : String(saved.length) + ' saved drafts') + ' in Workflows.'
+    else sentence = workflowsSay(rows, asker)
+  }
+  useSaidOnce(checkingDrafts ? null : sentence, say)
+  if (loading) {
     return (
       <p className="muted" role="status">
-        {useCases.isError ? 'I couldn’t read your workflows just now.' : 'Checking your workflows'}
+        {me.isError || useCases.isError ? 'I couldn’t read your workflows just now.' : 'Checking your workflows'}
       </p>
     )
   }
-  if (rows.length === 0) {
+  if (match || rows.length === 0) {
     return (
       <>
         <p>{sentence}</p>
-        <ButtonLink to="/workflows">Open Workflows</ButtonLink>
+        <ButtonLink to={match?.to ?? '/workflows'}>{match?.label ?? 'Open Workflows'}</ButtonLink>
       </>
     )
   }
@@ -189,7 +236,7 @@ const requestItems = (needs: Needs): RequestRef[] => needs.shown.flatMap((need) 
 const theirsWaiting = (items: readonly WaitingItem[]): RequestRef[] => items.map((item) => ({ approvalId: null, runId: item.run_id }))
 
 /**
- * The requests waiting for this person’s yes, as the sketch's approval cards, the newest few and how many more. It is what an
+ * The requests waiting for this person’s yes, as the sketch's approval cards, the most urgent few and how many more. It is what an
  * approve, a decline or a refused way around the gate offers instead: the request, where they decide.
  */
 export function RequestsToOpen() {

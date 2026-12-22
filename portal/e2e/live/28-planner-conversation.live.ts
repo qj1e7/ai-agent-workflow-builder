@@ -1,0 +1,550 @@
+import { readFileSync } from 'node:fs'
+import type { Page } from '@playwright/test'
+import { expect, test } from '../support/test'
+import { homeOf, mockApi } from './support/mockApi'
+
+const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`../../../contracts/fixtures/${name}.json`, import.meta.url), 'utf8'))
+
+const TASK = 'TEST - please ignore. Every Friday summarise closed issues in a new ticket in MOCK.'
+const PLAN = fixture('planner/answer.setup_card') as { rows: { kind: string; text: string }[]; name: string }
+const DRAFT = fixture('builder/drafted.ready') as { drafted_id: string; revision: number; settings: { kind: string; value: string }[] }
+const question = 'Who would approve this?'
+const explanation = 'An Approver who didn’t make the workflow.'
+const aside = { trace_id: null, answer: 'reply', form: 'answer', context: 'plan', text: explanation, choices: [], offer: null, looked_at: [], about: [], software: null, offered: [], parts: [] }
+
+const box = (page: Page) => page.getByLabel('Ask, or describe a task')
+const thread = (page: Page) => page.getByRole('list', { name: 'Conversation with the Planner' })
+
+async function open(page: Page): Promise<void> {
+  await page.addInitScript(() => window.localStorage.setItem('portal.dev-user', 'alice'))
+  await mockApi(page, { '/me': { ...(fixture('settings/me.approval_off') as object), approval_off: null }, '/home': homeOf('alice') })
+}
+
+async function ask(page: Page, text: string): Promise<void> {
+  await box(page).fill(text)
+  await box(page).press('Enter')
+}
+
+test('a question keeps the card open and only the corrected plan is saved when the chat ends', async ({ page }) => {
+  await open(page)
+  const original = { ...PLAN, similar: null, constraints: [{ text: 'Never post to Teams', note: null }] }
+  const request = TASK.replace('Friday', 'Monday')
+  const monday = { ...original, request, rows: original.rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Every Monday' } : row) }
+  const answers = [original, aside, monday]
+  let release = (): void => undefined
+  const thinking = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/v1/planner/answer', async route => {
+    const json = answers.shift()
+    if (!json) throw new Error('Unexpected Planner request')
+    if (json === aside) await thinking
+    await route.fulfill({ json })
+  })
+  const saved: unknown[] = []
+  await page.route('**/api/v1/drafts/*', async route => {
+    saved.push(route.request().postDataJSON())
+    await route.fulfill({ json: {} })
+  })
+  await page.goto('/')
+  await ask(page, TASK)
+  const cards = thread(page).getByRole('heading', { name: PLAN.name })
+  await expect(cards).toHaveCount(1)
+  await ask(page, question)
+  try {
+    await expect(thread(page).locator('li[inert]')).toContainText(PLAN.name)
+    expect(saved).toHaveLength(0)
+  } finally {
+    release()
+  }
+  await expect(thread(page)).toContainText(explanation)
+  await expect(thread(page).locator('li[inert]')).toHaveCount(0)
+  await expect(thread(page).getByText('Never post to Teams')).toHaveCount(1)
+  await ask(page, 'Actually, Mondays.')
+  await expect(thread(page)).toContainText('The updated plan is below.')
+  await expect(cards).toHaveCount(1)
+  await expect(thread(page)).toContainText('I’ve changed the plan to every Monday.')
+  await expect(thread(page).getByText('Never post to Teams')).toHaveCount(1)
+  expect(saved).toHaveLength(0)
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  await expect(cards).toHaveCount(0)
+  expect(saved).toHaveLength(1)
+  expect(saved[0]).toMatchObject({ content: { form: { text: request, constraints: original.constraints } } })
+})
+
+test('a saved draft answers questions and retries a lost time change on its precise revision', async ({ page }) => {
+  await open(page)
+  const id = DRAFT.drafted_id
+  const draft_focus = { drafted_id: id, revision: DRAFT.revision }
+  const sent: { chat: string; drafted_id?: string }[] = []
+  const changes: unknown[] = []
+  const keys: (string | null)[] = []
+  let current = DRAFT
+  await page.route('**/api/v1/drafted-workflows/' + id, route => route.fulfill({ json: current }))
+  await page.route('**/api/v1/planner/answer', async route => {
+    sent.push(route.request().postDataJSON() as typeof sent[number])
+    const json = sent.length === 1
+      ? { trace_id: null, answer: 'draft_started', drafted_id: id, refused: null, parts: [], draft_focus }
+      : { trace_id: null, answer: 'question', text: explanation, looked_at: ['workflows'], about_software: [], parts: [], draft_focus }
+    await route.fulfill({ json })
+  })
+  await page.route('**/api/v1/drafted-workflows/' + id + '/changes', async route => {
+    changes.push(route.request().postDataJSON())
+    keys.push(await route.request().headerValue('Idempotency-Key'))
+    if (changes.length === 1) {
+      await route.abort('connectionreset')
+      return
+    }
+    current = { ...DRAFT, revision: DRAFT.revision + 1, settings: DRAFT.settings.map(row => row.kind === 'run_time' ? { ...row, value: 'every Monday at 10:00' } : row) }
+    await route.fulfill({ status: 202, json: current })
+  })
+  await page.goto('/')
+  await ask(page, TASK)
+  await expect(page).toHaveURL(new RegExp('[?&]drafted=' + id))
+  await ask(page, question)
+  await expect(thread(page)).toContainText(explanation)
+  expect(sent[1]).toMatchObject({ drafted_id: id, chat: sent[0]?.chat })
+  await ask(page, 'Make it 10.')
+  await expect(page.getByText(/Did you mean 10 am or 10 pm/)).toBeVisible()
+  await expect(box(page)).toHaveValue('Make it 10.')
+  expect(changes).toHaveLength(0)
+  const words = 'Actually, make it 10 am instead.'
+  await ask(page, words)
+  await expect(page.getByText(/couldn’t confirm the new time/)).toBeVisible()
+  await expect(box(page)).toHaveValue(words)
+  await box(page).press('Enter')
+  await expect(thread(page)).toContainText('is now set for every Monday at 10:00 in the draft')
+  const expected = { words, revision: DRAFT.revision, from_chat: sent[0]?.chat }
+  expect(changes).toEqual([expected, expected])
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBe(keys[0])
+  expect(sent).toHaveLength(2)
+})
+
+test('the message limit explains the wait and keeps the original words ready to send', async ({ page }) => {
+  await open(page)
+  const sent: string[] = []
+  await page.route('**/api/v1/planner/answer', async route => {
+    sent.push((route.request().postDataJSON() as { text: string }).text)
+    if (sent.length === 1) await route.fulfill({ status: 429, json: { detail: 'Too many messages' } })
+    else await route.fulfill({ json: aside })
+  })
+  await page.goto('/')
+  await ask(page, question)
+  await expect(page.getByText(/Wait a minute, then try again/)).toBeVisible()
+  await expect(box(page)).toHaveValue(question)
+  await box(page).press('Enter')
+  await expect(thread(page)).toContainText(explanation)
+  expect(sent).toEqual([question, question])
+})
+
+test('a Teams exception must be chosen on the current plan, even after a yes in chat', async ({ page }) => {
+  await open(page)
+  const note = 'This approval step sends a Teams notice.'
+  const constraints = [{ text: 'Never post to Teams', note }]
+  const rows = PLAN.rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Every Friday at 9 am Singapore time' } : row)
+  const original = { ...PLAN, rows, similar: null, constraints, draft_words: TASK }
+  const corrected = { ...original, request: TASK.replace('Friday', 'Monday'), rows: rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Every Monday at 9 am Singapore time' } : row) }
+  const replies = [original, { ...aside, text: 'Your plan is unchanged.' }, corrected]
+  await page.route('**/api/v1/planner/answer', async route => {
+    const json = replies.shift()
+    if (!json) throw new Error('Unexpected Planner request')
+    await route.fulfill({ json })
+  })
+  const plan = { decision: 'use_one', reason: '', questions: [], agents: [{ card: { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }, values: {} }] }
+  await page.route('**/api/v1/builder/plan', route => route.fulfill({ json: plan }))
+  await page.goto('/')
+  await ask(page, TASK)
+  const allow = page.getByRole('checkbox', { name: /Allow only the approval notice in Teams/ })
+  const setup = thread(page).getByRole('button', { name: 'Set it up' })
+  await expect(allow).toBeVisible()
+  await expect(allow).not.toBeChecked()
+  await expect(thread(page)).toContainText(note)
+  await expect(thread(page).getByRole('button', { name: /Build it with any n8n block/ })).toHaveCount(0)
+  await expect(setup).toHaveCount(0)
+  await ask(page, 'yes')
+  await expect(thread(page)).toContainText('Your plan is unchanged.')
+  await expect(allow).not.toBeChecked()
+  await expect(setup).toHaveCount(0)
+  await allow.check()
+  await expect(setup).toBeEnabled()
+  await ask(page, 'Actually, Mondays.')
+  await expect(thread(page)).toContainText('The updated plan is below.')
+  await expect(allow).toBeVisible()
+  await expect(allow).not.toBeChecked()
+  await expect(setup).toHaveCount(0)
+})
+
+for (const button of ['Change when it runs', 'Never mind']) {
+  test(`“${button}” leaves the earlier chat plan behind`, async ({ page }) => {
+    await open(page)
+    const rows = PLAN.rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Every Friday at 9 am Singapore time' } : row)
+    const requests: { chat: string; previous?: unknown; release_plan?: boolean }[] = []
+    await page.route('**/api/v1/planner/answer', async route => {
+      requests.push(route.request().postDataJSON() as typeof requests[number])
+      const json = requests.length === 1 ? { ...PLAN, rows, similar: null } : { ...aside, context: null }
+      await route.fulfill({ json })
+    })
+    await page.route('**/api/v1/drafts/*', route => route.fulfill({ json: {} }))
+    await page.goto('/')
+    await ask(page, TASK)
+    await thread(page).getByRole('button', { name: button }).click()
+    await ask(page, 'What was it called?')
+    await expect(thread(page)).toContainText(explanation)
+    expect(requests[1]).toMatchObject({ release_plan: true, chat: requests[0]?.chat })
+    expect(requests[1]?.previous).toBeUndefined()
+  })
+}
+
+test('a time choice survives a side question and disappears after it was used', async ({ page }) => {
+  await open(page)
+  const original = { ...PLAN, similar: null }
+  const choices = { ...aside, form: 'clarify', text: 'Did you mean 10 am or 10 pm?', choices: ['10 am', '10 pm'] }
+  const revised = { ...original, request: TASK + ' At 10 pm.', rows: original.rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Every Friday at 10 pm' } : row) }
+  const replies = [original, choices, aside, revised]
+  const sent: string[] = []
+  await page.route('**/api/v1/planner/answer', async route => {
+    sent.push((route.request().postDataJSON() as { text: string }).text)
+    const json = replies.shift()
+    if (!json) throw new Error('Unexpected Planner request')
+    await route.fulfill({ json })
+  })
+  await page.goto('/')
+  await ask(page, TASK)
+  await expect(thread(page).getByRole('heading', { name: PLAN.name })).toBeVisible()
+  await ask(page, 'Make it 10.')
+  const pm = thread(page).getByRole('button', { name: '10 pm', exact: true })
+  await expect(pm).toBeVisible()
+  await ask(page, question)
+  await expect(thread(page)).toContainText(explanation)
+  await pm.click()
+  await expect(thread(page)).toContainText('I’ve changed the plan to every Friday at 10 pm.')
+  await expect(thread(page)).toContainText('Every Friday at 22:00, Singapore time')
+  await expect(pm).toHaveCount(0)
+  await expect(thread(page).getByRole('button', { name: '10 am', exact: true })).toHaveCount(0)
+  expect(sent).toEqual([TASK, 'Make it 10.', question, '10 pm'])
+})
+
+test('a slow draft link keeps the first question with the draft the person opened', async ({ page }) => {
+  await open(page)
+  const id = DRAFT.drafted_id
+  let release = (): void => undefined
+  const loading = new Promise<void>(resolve => { release = resolve })
+  const sent: unknown[] = []
+  await page.route('**/api/v1/drafted-workflows/' + id, async route => {
+    await loading
+    await route.fulfill({ json: DRAFT })
+  })
+  await page.route('**/api/v1/planner/answer', async route => {
+    sent.push(route.request().postDataJSON())
+    await route.fulfill({ json: { trace_id: null, answer: 'question', text: explanation, looked_at: ['workflows'], about_software: [], parts: [], draft_focus: { drafted_id: id, revision: DRAFT.revision } } })
+  })
+  try {
+    await page.goto('/?drafted=' + id)
+    await expect(box(page)).toBeVisible()
+    await expect(box(page)).not.toBeEditable()
+    await expect(page.getByText('Opening your draft…')).toBeVisible()
+    expect(sent).toHaveLength(0)
+  } finally {
+    release()
+  }
+  await expect(box(page)).toBeEditable()
+  // On the first editable frame the draft must already be in the conversation.
+  expect(await thread(page).textContent()).toContain('Revision ' + String(DRAFT.revision))
+  await ask(page, question)
+  await expect(thread(page)).toContainText(explanation)
+  expect(sent).toEqual([expect.objectContaining({ drafted_id: id, text: question })])
+})
+
+test('a question naming a saved draft offers its link before routing a follow-up to it', async ({ page }) => {
+  await open(page)
+  const id = DRAFT.drafted_id
+  const name = 'TEST - Weekly Open Issue Summary'
+  const draft = { ...DRAFT, name }
+  const draft_focus = { drafted_id: id, revision: draft.revision }
+  const sent: { text: string; drafted_id?: string }[] = []
+  const changes: string[] = []
+  await page.route('**/api/v1/use-cases', route => route.fulfill({ json: { use_cases: [] } }))
+  await page.route('**/api/v1/drafted-workflows', route => route.fulfill({ json: { drafted: [{ drafted_id: id, name, state: 'draft', approval_to_decide: null }] } }))
+  await page.route('**/api/v1/drafted-workflows/' + id, route => route.fulfill({ json: draft }))
+  await page.route('**/api/v1/drafted-workflows/*/changes', async route => {
+    changes.push(route.request().url())
+    await route.abort()
+  })
+  await page.route('**/api/v1/planner/answer', async route => {
+    sent.push(route.request().postDataJSON() as typeof sent[number])
+    const json = sent.length === 1
+      ? { trace_id: null, answer: 'check_workflows', use_case_id: null, parts: [] }
+      : { trace_id: null, answer: 'question', text: explanation, looked_at: ['workflows'], about_software: [], parts: [], draft_focus }
+    await route.fulfill({ json })
+  })
+  await page.goto('/')
+  await ask(page, 'When does ' + name + ' run next?')
+  await expect(thread(page)).toContainText('no next run')
+  expect(sent[0]?.drafted_id).toBeFalsy()
+  await expect(page).not.toHaveURL(/drafted=/)
+  await thread(page).getByRole('link', { name: 'Open draft', exact: true }).click()
+  await expect(page).toHaveURL(new RegExp('[?&]drafted=' + id))
+  await expect(thread(page)).toContainText('Revision ' + String(draft.revision))
+  await expect(box(page)).toBeEditable()
+  await ask(page, question)
+  await expect(thread(page)).toContainText(explanation)
+  expect(sent[1]).toMatchObject({ drafted_id: id, text: question })
+  const words = 'Change the destination to MOCK.'
+  await ask(page, words)
+  await expect(page.getByText(/To update the draft, choose Ask for a change/)).toBeVisible()
+  await expect(box(page)).toHaveValue(words)
+  expect(sent).toHaveLength(2)
+  expect(changes).toHaveLength(0)
+})
+
+test('a failed draft keeps a question and replacement together without starting an unrelated draft', async ({ page }) => {
+  await open(page)
+  const id = DRAFT.drafted_id
+  const sent: { text: string; drafted_id?: string }[] = []
+  const failed = { ...DRAFT, state: 'not_drafted', name: null, report: null, said: 'No block sends a fax.', settings: [], blocks: [] }
+  await page.route('**/api/v1/drafted-workflows/' + id, route => route.fulfill({ json: failed }))
+  await page.route('**/api/v1/planner/answer', async route => {
+    sent.push(route.request().postDataJSON() as typeof sent[number])
+    await route.fulfill({ json: { trace_id: null, answer: 'question', text: 'The earlier request could not be drafted.', looked_at: ['workflows'], about_software: [], parts: [], draft_focus: { drafted_id: id, revision: DRAFT.revision } } })
+  })
+  await page.goto('/?drafted=' + id)
+  await expect(thread(page)).toContainText('No block sends a fax.')
+  await ask(page, 'What happened here?')
+  await expect(thread(page)).toContainText('The earlier request could not be drafted.')
+  expect(sent[0]?.drafted_id).toBe(id)
+  const words = 'Use one new Jira ticket in MOCK instead of a fax. Ask before creating it.'
+  await ask(page, words)
+  await expect(page.getByText(/Include the full task with your change/)).toBeVisible()
+  await expect(box(page)).toHaveValue(words)
+  expect(sent).toHaveLength(1)
+  const full = 'Summarise open bugs in one new Jira ticket in MOCK. Ask before creating it.'
+  await ask(page, full)
+  await expect.poll(() => sent.length).toBe(2)
+  expect(sent[1]?.text).toBe(full)
+  expect(sent[1]?.drafted_id).toBeFalsy()
+})
+
+test('New chat at the saved draft limit keeps the task and makes room only after a confirmed discard', async ({ page }) => {
+  await open(page)
+  const old = (fixture('builder/drafts') as { drafts: { draft_id: string }[] }).drafts[0]!
+  const writes: string[] = []
+  let discarded = false
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: { ...PLAN, similar: null } }))
+  await page.route('**/api/v1/drafts', route => route.fulfill({ json: { drafts: discarded ? [] : [old] } }))
+  await page.route('**/api/v1/drafts/*', async route => {
+    const request = route.request()
+    if (request.method() === 'DELETE') {
+      expect(request.url()).toContain('/drafts/' + old.draft_id)
+      discarded = true
+      await route.fulfill({ status: 204 })
+      return
+    }
+    expect(request.method()).toBe('PUT')
+    writes.push(request.url())
+    await route.fulfill(discarded ? { json: {} } : { status: 409, json: { detail: 'You have 20 drafts. Delete one before you save another.' } })
+  })
+  await page.goto('/')
+  await ask(page, TASK)
+  await expect(thread(page).getByRole('heading', { name: PLAN.name })).toBeVisible()
+  const fresh = page.getByRole('button', { name: 'New chat', exact: true })
+  await fresh.click()
+  await expect(thread(page)).toContainText('Your saved drafts are full')
+  await expect(thread(page)).toContainText(TASK)
+  await expect(page.getByText(/Try New chat again in a moment/)).toHaveCount(0)
+  const manage = thread(page).getByRole('button', { name: 'Manage saved drafts' })
+  await expect(manage).toBeInViewport()
+  await expect(manage).toBeFocused()
+  await manage.click()
+  await thread(page).getByRole('button', { name: 'Discard Nudge stale tickets' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByText('Keep the draft').click()
+  await expect(dialog).toHaveCount(0)
+  expect(discarded).toBe(false)
+  await thread(page).getByRole('button', { name: 'Discard Nudge stale tickets' }).click()
+  await dialog.getByText('Yes, discard it').click()
+  await expect(dialog).toHaveCount(0)
+  expect(discarded).toBe(true)
+  await fresh.click()
+  await expect(thread(page)).toHaveCount(0)
+  expect(writes).toHaveLength(2)
+  expect(writes[0]).toBe(writes[1])
+})
+
+test('a folded card only claims to be saved after the server confirms it and keeps a retry on failure', async ({ page }) => {
+  await open(page)
+  const answers = [{ ...PLAN, similar: null }, { ...aside, context: 'reset', text: 'Let’s start fresh.' }]
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: answers.shift() }))
+  const writes: string[] = []
+  let release = (): void => undefined
+  const paused = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/v1/drafts/*', async route => {
+    writes.push(route.request().url())
+    if (writes.length === 1) {
+      await paused
+      await route.fulfill({ status: 503, json: { detail: 'Unavailable' } })
+    } else await route.fulfill({ json: {} })
+  })
+  await page.goto('/')
+  await ask(page, TASK)
+  await expect(thread(page).getByRole('heading', { name: PLAN.name })).toBeVisible()
+  await ask(page, 'Start over.')
+  try {
+    await expect.poll(() => writes.length).toBe(1)
+    await expect(thread(page)).not.toContainText('Saved as a draft')
+    await expect(thread(page)).toContainText('Saving draft')
+  } finally {
+    release()
+  }
+  const retry = thread(page).getByRole('button', { name: 'Try saving again' })
+  await expect(retry).toBeVisible()
+  await expect(thread(page)).not.toContainText('Saved as a draft')
+  await retry.click()
+  await expect(thread(page)).toContainText('Saved as a draft')
+  await expect(retry).toHaveCount(0)
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  await expect(thread(page)).toHaveCount(0)
+  expect(writes).toHaveLength(2)
+  expect(writes[0]).toBe(writes[1])
+})
+
+test('choosing a report source checks that search and still asks where the result should go', async ({ page }) => {
+  await open(page)
+  const rows = [
+    { kind: 'schedule', text: 'Every Friday at 9 am Singapore time', state: 'understood', note: null },
+    { kind: 'look_for', text: 'Open bug tickets in KAN', state: 'understood', note: null },
+    { kind: 'do', text: 'Sum them up', state: 'understood', note: null },
+    { kind: 'where', text: '', state: 'missing', note: null },
+  ]
+  const plan = { decision: 'use_one', reason: '', questions: [], agents: [{ card: {
+    card_id: 'test', name: 'TEST - please ignore',
+    inputs: [{ kind: 'jira_project', name: 'Jira project', what: 'Where to search.' }],
+    blocks: [{ tool: 'jira.search', say: 'Search Jira' }],
+  }, values: {} }] }
+  const checks: unknown[] = []
+  await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: ['MOCK'] } }))
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: { ...PLAN, name: 'Open bug report', rows, similar: null } }))
+  await page.route('**/api/v1/builder/plan', route => route.fulfill({ json: plan }))
+  await page.route('**/api/v1/planner/check-part', async route => {
+    checks.push(route.request().postDataJSON())
+    await route.fulfill({ json: { state: 'fits', note: null } })
+  })
+  await page.goto('/')
+  await ask(page, 'TEST - please ignore. Summarise open bugs in KAN every Friday at 9 am.')
+  const chat = thread(page)
+  await expect(chat).toContainText('Which Jira project should I read from?')
+  await expect(chat).not.toContainText('Create 1 Jira ticket')
+  await chat.getByRole('button', { name: 'MOCK', exact: true }).click()
+  await expect.poll(() => checks).toEqual([{ kind: 'look_for', text: 'Open bug tickets in MOCK' }])
+  await expect(chat).toContainText('Open bug tickets in MOCK')
+  await expect(chat).toContainText('Where should the result go?')
+  await expect(chat).not.toContainText('Which Jira project should I read from?')
+  await expect(chat).not.toContainText('Create 1 Jira ticket')
+})
+
+test('a report in a known project waits for the destination before building any steps', async ({ page }) => {
+  await open(page)
+  const rows = [
+    { kind: 'schedule', text: 'Every Monday at 9 am Singapore time', state: 'understood', note: null },
+    { kind: 'look_for', text: 'Open bug tickets in MOCK', state: 'understood', note: null },
+    { kind: 'do', text: 'Sum them up', state: 'understood', note: null },
+    { kind: 'where', text: '', state: 'missing', note: null },
+  ]
+  const report = { ...PLAN, name: 'Open bug report', rows, similar: null }
+  const request = 'Summarise open bugs in MOCK in one new ticket in MOCK every Monday at 9 am Singapore time.'
+  const destination = { ...report, request, rows: [
+    ...rows.slice(0, 2),
+    { kind: 'do', text: 'Create one ticket that sums them up', state: 'understood', note: null },
+    { kind: 'where', text: 'Jira project MOCK', state: 'understood', note: null },
+  ] }
+  const replies = [report, aside, destination]
+  const plans: unknown[] = []
+  await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: ['MOCK'] } }))
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: replies.shift() }))
+  await page.route('**/api/v1/builder/plan', async route => {
+    plans.push(route.request().postDataJSON())
+    const card = { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }
+    await route.fulfill({ json: { decision: 'use_one', reason: '', questions: [], agents: [{ card, values: {} }] } })
+  })
+  await page.goto('/')
+  await ask(page, 'TEST - please ignore. Summarise open bugs in MOCK every Monday at 9 am.')
+  const chat = thread(page)
+  await expect(chat).toContainText('Where should the result go?')
+  await ask(page, question)
+  await expect(chat).toContainText(explanation)
+  expect(plans).toHaveLength(0)
+  await ask(page, 'One new Jira ticket in the same project.')
+  await expect(chat.getByRole('button', { name: 'Remove the step' })).toBeVisible()
+  expect(plans).toEqual([{ task: 'Find open bug tickets in MOCK. Create one ticket that sums them up. Where it goes: Jira project MOCK.' }])
+})
+
+for (const failure of ['model response', 'HTTP error']) {
+  test('a failed builder request keeps the card and retries the same task once after ' + failure, async ({ page }) => {
+    await open(page)
+    const rows = PLAN.rows.map(row => row.kind === 'schedule' ? { ...row, text: 'Every Friday at 9 am Singapore time' } : row)
+    await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: { ...PLAN, rows, similar: null } }))
+    const plans: unknown[] = []
+    let release = (): void => undefined
+    const waiting = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/api/v1/builder/plan', async route => {
+      plans.push(route.request().postDataJSON())
+      if (plans.length === 1) {
+        if (failure === 'HTTP error') await route.fulfill({ status: 503, json: { detail: 'Unavailable' } })
+        else await route.fulfill({ json: { decision: 'model_problem', message: 'The AI model could not be reached.' } })
+        return
+      }
+      await waiting
+      const card = { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }
+      await route.fulfill({ json: { decision: 'use_one', reason: '', questions: [], agents: [{ card, values: {} }] } })
+    })
+    await page.goto('/')
+    await ask(page, TASK)
+    const chat = thread(page)
+    const retry = chat.getByRole('button', { name: 'Try again', exact: true })
+    const setup = chat.getByRole('button', { name: 'Set it up', exact: true })
+    try {
+      await expect(chat.getByRole('alert')).toBeVisible()
+      await expect(chat).toContainText('Your choices are still on the card.')
+      await expect(chat).not.toContainText('Waiting for the Planner')
+      await expect(setup).toHaveCount(0)
+      await retry.click()
+      await expect(chat).toContainText('Checking the plan again…')
+      await expect(retry).toBeDisabled()
+      await expect(chat.getByRole('alert')).toHaveCount(0)
+      await retry.press('Enter')
+      await expect.poll(() => plans.length).toBe(2)
+    } finally {
+      release()
+    }
+    await expect(setup).toBeEnabled()
+    await expect(retry).toHaveCount(0)
+    await expect(chat).toContainText('Every Friday')
+    await expect(chat).toContainText('MOCK')
+    expect(plans).toEqual([plans[0], plans[0]])
+  })
+}
+
+test('a slow plan finishing above a short follow-up keeps the newest answer in view', async ({ page }) => {
+  await open(page)
+  const replies = [{ ...PLAN, similar: null }, aside]
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: replies.shift() }))
+  let release = (): void => undefined
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  const plan = { decision: 'use_one', reason: '', questions: [], agents: [{ card: { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }, values: {} }] }
+  await page.route('**/api/v1/builder/plan', async route => {
+    await waiting
+    await route.fulfill({ json: plan })
+  })
+  await page.goto('/')
+  const chat = thread(page)
+  const latest = chat.getByText(explanation)
+  try {
+    await ask(page, TASK)
+    await expect(chat.getByRole('heading', { name: PLAN.name })).toBeVisible()
+    await ask(page, question)
+    await expect(latest).toBeInViewport({ ratio: 1 })
+  } finally {
+    release()
+  }
+  await expect(chat.getByRole('button', { name: 'Remove the step' })).toBeVisible()
+  await expect(latest).toBeInViewport({ ratio: 1, timeout: 2500 })
+})

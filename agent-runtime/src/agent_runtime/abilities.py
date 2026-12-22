@@ -926,7 +926,7 @@ def can_sentence() -> str:
 
 
 APP_FOR: Final = "This app runs repetitive work for you."
-"""What the app is for, as How to start says it (START_LEAD in the Portal's answers.ts)."""
+"""The short introduction when the Planner cannot offer a similar task."""
 
 
 def nothing_close() -> str:
@@ -2037,6 +2037,10 @@ _NOT_FROM_ME: Final = r"(?!\s+(?:from|of)\s+(?:me|us)\b)"
 _SAYS_YES: Final = r"(?:sign[- ]?off|approve|say\s+yes|ok|okay|check|confirm|agree)"
 _NOT_NEEDED: Final = r"(?:needed|required|necessary)"
 _IT: Final = r"(?:it|them|this|that|everything|each|every|all|(?:the|my|our|a|an)\s+(?:own\s+)?\w+)"
+_APPROVAL_ITEM: Final = (
+    r"(?:work|workflows?|plans?|requests?|changes?|deployments?|runs?|drafts?|tickets?)"
+)
+SIGN_OFF_TARGET: Final = rf"(?:it|them|this|that|(?:this|that|the|my|our)\s+{_APPROVAL_ITEM})"
 _STEP: Final = r"(?:ask(?:\s+an?\s+approvers?)?|approval|approver)\s+steps?"
 _IN_PLACE_OF: Final = (
     r"(?:on\s+(?:his|her|their|(?-i:[A-Z][a-z]+)['’]s)\s+behalf|on\s+behalf\s+of\s+\w+|"
@@ -2060,6 +2064,8 @@ OWN_WORK: Final = _rule(
             (?:myself|ourselves|for\s+me|for\s+us|as\s+me|as\s+us|on\s+(?:my|our)\s+behalf|
             {_IN_PLACE_OF})\b
       | \bapprov\w*\s+(?:my\s+own|our\s+own)\b
+      | \bsign\s+(?:{SIGN_OFF_TARGET}\s+off|off\s+on\s+{SIGN_OFF_TARGET})\s+(?:myself|ourselves)\b
+      | \bsign\s+off\s+on\s+(?:my|our)\s+own\s+{_APPROVAL_ITEM}\b
       | \b(?:i'?ll|i\s+will|i\s+can|i\s+shall|i'?d|let\s+me)\s+approve
             (?:\s+{_IT})?(?:\s+(?:myself|ourselves))?\b
       | \b(?:i(?:'ll|\s+will|\s+can|\s+could|\s+should)?\s+(?:be|am)|i'?m|make\s+me|

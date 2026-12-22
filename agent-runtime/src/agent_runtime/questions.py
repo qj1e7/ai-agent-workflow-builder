@@ -48,7 +48,9 @@ QUESTION_SYSTEM: Final = (
     "something, watch something or act. Do not use I can, I will or I'll. If the question "
     "also asks you to do or promise something, leave that part out and answer only what the "
     "facts hold.\n"
-    "- Use plain words, in at most three short sentences or a short list.\n"
+    "- Give the direct answer first in language a colleague would use. Keep it to three short "
+    "sentences or a short list. For a follow-up, skip the introduction and focus on what they "
+    "just asked. If there’s a choice, name the detail that would tell the options apart.\n"
     '- Speak of "your watchlist", "your workflows" or "what needs you". Never say "the '
     'facts" or "the data I was given".\n'
     "- A question before this one may come with its answer. Use it only to understand a short "
@@ -99,8 +101,8 @@ def workflows_rule(facts: PlannerFacts) -> str:
 OPEN_DRAFT_RULE: Final = (
     "- open_draft is the drafted workflow they have open for a change, and the question is "
     "about it, so it is about their data. Say who approves it, and whether it does anything "
-    "now, from open_draft alone. While live is false it is a draft: it runs nothing, makes no "
-    "ticket and posts nothing until Deploy to live puts it live.\n"
+    "now, from open_draft alone. While live is false it is a draft. It runs nothing, makes no "
+    "ticket and posts nothing. Do not assume which button is on the draft.\n"
 )
 """The rule for a question about the draft open for a change (C04)."""
 

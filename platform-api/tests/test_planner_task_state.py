@@ -338,3 +338,129 @@ async def test_the_runtime_names_the_fields_it_changed_and_no_value_goes_beyond_
         assert [set(sent["trace"]) for sent in h.runtime.seen] == [{"id", "chat", "person"}] * 2
         [kept] = await h.kept()
         assert "schedule" not in json.dumps(kept, default=str)
+
+
+SIDE: dict[str, Any] = {
+    "status": "answered",
+    "answer": {
+        "kind": "reply",
+        "form": "answer",
+        "text": "This is a plan. Nothing has run.",
+        "context": "plan",
+    },
+}
+
+
+async def test_side_questions_keep_the_plan_separate_from_the_latest_answer(db: Database):
+    runtime = Runtime(answers=[CARD, SIDE, SIDE, TOO_SLOW, COMPOSED_CARD, SIDE])
+    async with home(db, runtime=runtime) as h:
+        await h.say(TASK)
+        side = await h.say("Who would approve it?", previous=FORGED)
+        assert side["answer"] == "reply" and side["context"] == "plan"
+        await h.say("Does this create a ticket now?")
+        await h.say(CORRECTION)
+        await h.say(CORRECTION)
+        await h.say("What time did I pick?")
+        sent = [r["facts"].get("current_plan") for r in runtime.seen]
+        assert sent[0] is None
+        assert all(p["request"] == TASK for p in sent[1:5])
+        assert sent[5]["request"] == COMPOSED
+        assert sent[5]["name"] == CARD["answer"]["name"]
+        assert runtime.seen[2]["previous"]["answer"] == SIDE["answer"]["text"]
+        assert FORGED["request"] not in json.dumps(sent)
+
+
+async def test_reset_expiry_and_switches_never_reuse_a_plan(db: Database):
+    reset = {**SIDE, "answer": {**SIDE["answer"], "context": "reset"}}
+    runtime = Runtime(answers=[CARD, SIDE, SIDE, SIDE, reset, CARD, SIDE])
+    async with home(db, runtime=runtime) as h:
+        await h.say(TASK)
+        await h.say("What is it called?", user="alice")
+        await h.say("What is it called?", chat=OTHER_CHAT)
+        await h.say("What is it called?", user="alice", acting_as="carol")
+        await h.say("Start over")
+        await h.say(TASK)
+        await h.age(timedelta(hours=2))
+        await h.say("When will it run?")
+        assert [i for i, r in enumerate(runtime.seen) if r["facts"].get("current_plan")] == [4]
+
+
+async def test_no_plan_is_sent_with_the_feature_off(db: Database):
+    async with home(db, on=False) as h:
+        await h.say(TASK)
+        await h.say("Which project?", previous=FORGED)
+        assert all("current_plan" not in turn["facts"] for turn in h.runtime.seen)
+
+
+async def test_an_independent_clarification_replaces_the_old_task(db: Database):
+    async with home(db, runtime=Runtime(answers=[CARD, CLARIFY, CARD])) as h:
+        await h.say(TASK)
+        await h.say("I want to watch new releases")
+        await h.say("LangGraph")
+        assert h.runtime.seen[-1]["facts"].get("current_plan") is None
+        assert h.runtime.seen[-1]["previous"]["kind"] == "reply_clarify"
+
+
+async def test_schedule_options_survive_side_questions_and_end_with_the_correction(db: Database):
+    ask_time = {
+        **SIDE,
+        "answer": {
+            **SIDE["answer"],
+            "form": "clarify",
+            "choices": ["10 am", "10 pm"],
+            "text": "Did you mean 10 am or 10 pm?",
+        },
+    }
+    runtime = Runtime(answers=[CARD, ask_time, SIDE, COMPOSED_CARD, SIDE])
+    async with home(db, runtime=runtime) as h:
+        await h.say(TASK)
+        await h.say("Make it 10")
+        await h.say("Who approves it?")
+        await h.say("The second one.", previous=FORGED)
+        await h.say("What did we pick?")
+        plans = [r["facts"].get("current_plan") for r in runtime.seen]
+        assert plans[2]["schedule_choices"] == plans[3]["schedule_choices"] == ["10 am", "10 pm"]
+        assert not plans[4].get("schedule_choices")
+
+
+async def test_a_card_left_or_edited_locally_cannot_reuse_its_stale_plan(db: Database):
+    runtime = Runtime(answers=[CARD, TOO_SLOW, SIDE, SIDE])
+    async with home(db, runtime=runtime) as h:
+        await h.say(TASK)
+        for _ in range(2):
+            res = await h.client.post(
+                ANSWER,
+                json={
+                    "text": "What did we call it?",
+                    "chat": CHAT,
+                    "previous": FORGED,
+                    "release_plan": True,
+                },
+                headers={"X-Dev-User": "carol"},
+            )
+            assert res.status_code == 200
+            assert not runtime.seen[-1]["facts"].get("current_plan")
+            assert not runtime.seen[-1].get("previous")
+        await h.say("What about the schedule?")
+        assert not runtime.seen[-1]["facts"].get("current_plan")
+
+
+@pytest.mark.parametrize("context", ["cancel_choice", None])
+async def test_declining_or_answering_an_unrelated_question_retires_only_the_choices(
+    db: Database, context: str | None
+):
+    ask_time = {
+        **SIDE,
+        "answer": {**SIDE["answer"], "form": "clarify", "choices": ["10 am", "10 pm"]},
+    }
+    settled = {**SIDE, "answer": {**SIDE["answer"], "context": context}}
+    runtime = Runtime(answers=[CARD, ask_time, settled, SIDE])
+    async with home(db, runtime=runtime) as h:
+        await h.say(TASK)
+        await h.say("Make it 10")
+        await h.say("Never mind" if context else "Tell me about this app")
+        await h.say("What time did we pick?")
+        plans = [r["facts"].get("current_plan") for r in runtime.seen]
+        assert plans[2]["schedule_choices"] == ["10 am", "10 pm"]
+        assert not plans[3].get("schedule_choices")
+        assert plans[3]["request"] == TASK

@@ -1,0 +1,88 @@
+import type { PartReply, PlannerReply, SetupCardReply } from '../../api/types'
+import type { CardKept } from './cardMemory'
+import type { Message } from './threadState'
+
+type Plan = SetupCardReply | PartReply
+
+/** Mirrors the server's current_plan. A saved draft or workflow choice has its own target. */
+function keepsPlan(reply: PlannerReply): boolean {
+  switch (reply.answer) {
+    case 'offline':
+    case 'refused':
+    case 'abilities':
+    case 'needs_me':
+    case 'didnt_follow':
+      return true
+    case 'question':
+      return !reply.draft_focus
+    case 'reply':
+      return reply.context === 'plan' || reply.context === 'cancel_choice' || (!reply.context && reply.form === 'answer' && !reply.about?.length && !reply.software && !reply.offer && !reply.offered?.length)
+    default:
+      return false
+  }
+}
+
+/** Local card values have not passed through the chat. Decline an old reference without
+ * sending those values to the server as facts or instructions. */
+export function releasePlan(messages: readonly Message[], kept: (id: number) => CardKept | undefined): boolean {
+  const { live } = planThread(messages)
+  if (live === undefined) {
+    const last = messages.findLast(message => message.kind !== 'me' && message.kind !== 'thinking' && !(message.kind === 'reply' && message.reply.answer === 'offline'))
+    return last?.kind === 'card' || last?.kind === 'drafted' || (last?.kind === 'reply' && last.typed === '')
+  }
+  const card = kept(live)
+  return !!card && (card.edited === true || card.phase.kind !== 'open' || card.keeping === 'handed_over')
+}
+
+/** A side question, an unanswered request and a retry leave the current plan in place.
+ * Only a correction the server actually composed can replace it without a separate save. */
+export function planThread(messages: readonly Message[]) {
+  let current: { id: number; plan: Plan } | null = null
+  let choice: number | undefined
+  const replaced = new Set<number>()
+  const before = new Map<number, Plan>()
+  for (const message of messages) {
+    if (message.kind === 'me' || message.kind === 'thinking') continue
+    if (message.kind !== 'reply') {
+      choice = undefined
+      current = null
+      continue
+    }
+    const reply = message.reply
+    // Only a side answer about this plan or a failed read preserves the outstanding choice.
+    if (reply.answer === 'reply' && reply.context === 'plan') {
+      if (reply.form === 'clarify') choice = current && reply.choices.length > 0 ? message.id : undefined
+    } else if (reply.answer !== 'offline') choice = undefined
+    if (keepsPlan(reply)) continue
+    if (reply.answer === 'part' || (reply.answer === 'setup_card' && !reply.also)) {
+      if (reply.request && current) {
+        before.set(message.id, current.plan)
+        replaced.add(current.id)
+      }
+      current = { id: message.id, plan: reply }
+    } else current = null
+  }
+  return { live: current?.id, choice, replaced, before }
+}
+
+/** Describe the difference between cards, never claim that an external change took place. */
+export function changedPlan(before: Plan, after: Plan): string | null {
+  const changes: string[] = []
+  if (before.name !== after.name) changes.push(`I’ve called the plan “${after.name}”.`)
+  for (const row of after.rows) {
+    if (row.state !== 'understood' && row.state !== 'changed') continue
+    if (!row.text || before.rows.some(old => old.kind === row.kind && old.text === row.text)) continue
+    switch (row.kind) {
+      case 'schedule':
+        changes.push(row.text === 'Only run it manually' ? 'The plan now runs only when you start it.' : `I’ve changed the plan to ${row.text.replace(/^(Every|Each|Daily|Weekly|On|At)\b/, start => start.toLowerCase())}.`)
+        break
+      case 'look_for':
+        changes.push(`It would now look for “${row.text}”.`)
+        break
+      case 'where':
+        changes.push(`The new destination is “${row.text}”.`)
+        break
+    }
+  }
+  return changes.length === 1 ? changes[0] ?? null : changes.length > 1 ? 'I’ve updated the plan below.' : null
+}

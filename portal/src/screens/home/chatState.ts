@@ -1,6 +1,6 @@
 import type { PanelItem } from '../../ui/sidePanel'
 import { panelKey } from '../../ui/sidePanel'
-import { EMPTY, sameChat, showsRevision, threadReducer, type KeyedTurn, type Thread, type ThreadAction } from './threadState'
+import { EMPTY, sameChat, showsRevision, threadReducer, type LostRequest, type Thread, type ThreadAction } from './threadState'
 
 /** What Home keeps for one person between visits: the conversation, the words in the box and the line under it, and a message waiting to be read. */
 export interface Desk {
@@ -12,7 +12,7 @@ export interface Desk {
   /** The drafted workflow the next message changes, once they pressed Ask for a change. The next message goes to it, never to the Planner. */
   readonly changing: Changing | null
   /** Their last turn to the Planner whose answer never came back, so sending the same words again reuses its key (C11). */
-  readonly lost?: KeyedTurn | null
+  readonly lost?: LostRequest | null
 }
 
 export interface Changing {
@@ -87,7 +87,7 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
     case 'note':
       return { ...desk, note: { id: (desk.note?.id ?? 0) + 1, text: action.text } }
     case 'change_start':
-      return { ...desk, changing: action.changing }
+      return { ...desk, changing: action.changing, problem: null }
     case 'change_cancel':
       return { ...desk, changing: null }
     case 'change_sent':
@@ -120,6 +120,10 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
       return { ...desk, thread: threadReducer(desk.thread, action), text: action.restore ?? desk.text, problem: action.problem ?? desk.problem, lost: action.lost ?? null }
     case 'answered':
       if (!sameChat(desk.thread, action.chat)) return desk
+      // A draft still in the panel would otherwise capture the first question of the new task.
+      if (action.reply.answer === 'reply' && action.reply.context === 'reset') {
+        return { ...desk, thread: threadReducer(desk.thread, action), panel: null, changing: null, lost: null }
+      }
       return { ...desk, thread: threadReducer(desk.thread, action), lost: null }
     case 'new_chat':
       return { ...desk, thread: threadReducer(desk.thread, action), text: '', problem: null, panel: null, changing: null, lost: null }

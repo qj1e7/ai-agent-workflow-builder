@@ -11,7 +11,7 @@ import capabilities from '../../../../contracts/fixtures/planner/capabilities.js
 import missingRepo from '../../../../contracts/fixtures/troubleshooting/missing-repo.json'
 import { displayName } from '../../api/people'
 import type { CapabilitiesView } from '../../api/types'
-import { actionsOf, approverHeading, approverLine, drawnKeys, draftWords, groupOf, lineOf, needsOf, needsTotal, openPathOf, panelItemOf, pinnedOf, retriedFirstWords, retryProblem, examplesListOf, APPROVER_SUGGESTIONS, waitingWords, wordsOf, type Need } from './home'
+import { actionsOf, approvalsOf, approverHeading, approverLine, drawnKeys, draftWords, groupOf, lineOf, needsOf, needsTotal, openPathOf, panelItemOf, pinnedOf, retriedFirstWords, retryProblem, examplesListOf, APPROVER_SUGGESTIONS, waitingWords, wordsOf, type Need } from './home'
 
 /** Bob's Home without their deploy approval, which the tests of the deploy row bring in themselves. */
 const BOB: HomeOut = { ...(bobHome as HomeOut), deploy_approvals: [] }
@@ -158,7 +158,17 @@ describe('the order of what needs you', () => {
     expect(wordsOf(needsOf({ ...DAY_ONE, replied: [long] }).shown[0] as Need, NOW).note).toHaveLength(160)
   })
 
-  it('shows the newest first within each kind, whatever order they came in', () => {
+  it('the chat shows the approvals that end soonest, even when the latest is fourth', () => {
+    const approvals = [4, 3, 2, 1].map((n) => ({
+      ...ask(`run_${n}`, `2026-11-0${n}T01:00:00Z`),
+      expires_at: `2026-11-0${n + 1}T01:00:00Z`,
+    }))
+    const requests = approvalsOf({ ...DAY_ONE, approvals, approvals_total: 4 })
+    expect(keys(requests.shown)).toEqual(['approval:apr_run_1', 'approval:apr_run_2', 'approval:apr_run_3', 'approval:apr_run_4'])
+    expect(requests.total).toBe(4)
+  })
+
+  it('shows the newest first within each kind for the same expiry, whatever order they came in', () => {
     const home: HomeOut = {
       ...DAY_ONE,
       approvals: [ask('run_old', '2026-11-01T01:00:00Z'), ask('run_new', '2026-11-03T01:00:00Z'), ask('run_mid', '2026-11-02T01:00:00Z')],

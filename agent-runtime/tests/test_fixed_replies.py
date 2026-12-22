@@ -248,3 +248,40 @@ def test_every_fixed_reply_passes_the_free_replys_own_checks(sets_up: bool):
         ReplyEnvelope(form="cant", text=f"I can't book meeting rooms. {nothing_close()}"),
     ]
     assert [failed_check(shown_of(reply), given) for reply in replies] == [None] * len(replies)
+
+
+def test_approvers_get_actionable_first_steps_even_after_a_general_help_read():
+    task = "How do I use this?"
+    answer = decide(reading("abilities"), request(task, changes_workflows=False))
+    assert isinstance(answer, FreeReplyAnswer) and answer.choices == APPROVER_CHOICES
+    assert "Approvals" in answer.text and "review" in answer.text
+    given = Given(message=task, facts="", sets_up=False)
+    assert (
+        failed_check(
+            shown_of(ReplyEnvelope(form=answer.form, text=answer.text, choices=answer.choices)),
+            given,
+        )
+        is None
+    )
+
+
+@pytest.mark.parametrize(
+    ("task", "operator"), [("I want a summary", True), ("How do I start?", False)]
+)
+@pytest.mark.parametrize("again", [False, True])
+def test_starters_fit_the_reply_checks_and_never_offer_choices_twice(
+    task: str, operator: bool, again: bool
+):
+    before = ASKED_BACK if again else None
+    answer = decide(reading(), request(task, changes_workflows=operator, previous=before))
+    assert isinstance(answer, FreeReplyAnswer)
+    assert ("summary" if operator else "Approvals") in answer.text
+    assert answer.form == ("answer" if again else "clarify")
+    given = Given(message=task, facts="", sets_up=operator, clarified_before=again)
+    assert (
+        failed_check(
+            shown_of(ReplyEnvelope(form=answer.form, text=answer.text, choices=answer.choices)),
+            given,
+        )
+        is None
+    )

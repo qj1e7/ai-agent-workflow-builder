@@ -1794,6 +1794,88 @@
       "title": "CoverBlock",
       "type": "object"
     },
+    "CurrentPlan": {
+      "additionalProperties": false,
+      "description": "A tentative card in this chat, separate from the most recent exchange (ADR 0083).\nOnly the checked composer may use request to change a field. The remaining fields describe\nthe last card the Planner showed, never a deployment, a saved edit or a live result.",
+      "properties": {
+        "approval": {
+          "anyOf": [
+            {
+              "enum": [
+                "always_ask",
+                "ask_by_risk",
+                "off"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Approval"
+        },
+        "ask_before_writes": {
+          "default": true,
+          "title": "Ask Before Writes",
+          "type": "boolean"
+        },
+        "conflict": {
+          "default": false,
+          "title": "Conflict",
+          "type": "boolean"
+        },
+        "name": {
+          "$ref": "#/$defs/WorkflowName"
+        },
+        "partial": {
+          "default": false,
+          "title": "Partial",
+          "type": "boolean"
+        },
+        "request": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Request",
+          "type": "string"
+        },
+        "restrictions": {
+          "items": {
+            "maxLength": 200,
+            "type": "string"
+          },
+          "maxItems": 8,
+          "title": "Restrictions",
+          "type": "array"
+        },
+        "rows": {
+          "items": {
+            "$ref": "#/$defs/UnderstoodRow"
+          },
+          "maxItems": 8,
+          "minItems": 4,
+          "title": "Rows",
+          "type": "array"
+        },
+        "schedule_choices": {
+          "items": {
+            "maxLength": 40,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxItems": 4,
+          "title": "Schedule Choices",
+          "type": "array"
+        }
+      },
+      "required": [
+        "request",
+        "name",
+        "rows"
+      ],
+      "title": "CurrentPlan",
+      "type": "object"
+    },
     "DidntFollowAnswer": {
       "additionalProperties": false,
       "description": "The fixed fallback for a free reply that failed or that the guard rejected: one line on\nwhat the Planner can do for this person, and Say it another way. Never a bare cross.",
@@ -1884,11 +1966,50 @@
           ],
           "description": "Its name. Null before its first plan."
         },
+        "next_question": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Next Question"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "maxLength": 100,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project"
+        },
         "revision": {
           "description": "Its newest revision.",
           "minimum": 1,
           "title": "Revision",
           "type": "integer"
+        },
+        "schedule": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Schedule"
         },
         "state": {
           "description": "Its state, in the words its card uses, as Draft.",
@@ -2722,6 +2843,23 @@
           "maxItems": 4,
           "title": "Choices",
           "type": "array"
+        },
+        "context": {
+          "anyOf": [
+            {
+              "enum": [
+                "plan",
+                "reset",
+                "cancel_choice"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Context"
         },
         "form": {
           "$ref": "#/$defs/ReplyForm",
@@ -3734,6 +3872,17 @@
       "additionalProperties": false,
       "description": "What the platform holds for the signed-in person at the moment of the question. A section\nthat is None was not sent, and the answer may not claim to have looked at it.",
       "properties": {
+        "current_plan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/CurrentPlan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "left_out_workflows": {
           "anyOf": [
             {

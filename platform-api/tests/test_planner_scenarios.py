@@ -16,8 +16,10 @@ import pytest
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import Builder, PlannerFront, TeamRequests, Watchlist
+from platform_api.builder.drafted_settings import ANY_APPROVER, APPROVERS
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.planner_facts import PlannerFactsReader
+from platform_api.builder.task_states import TaskStates
 from platform_api.db import Database
 from platform_api.orchestration import (
     AbilitiesAnswer,
@@ -58,7 +60,7 @@ from tests.test_builder_http import (
 )
 from tests.test_deploy_approvals import Channel
 from tests.test_drafted_layout import release_check
-from tests.test_drafted_workflows import Drafter, Facts, N8n
+from tests.test_drafted_workflows import Drafter, Facts, N8n, deploys_for
 from tests.test_drafted_workflows import Lab as DraftsLab
 from tests.test_drafted_workflows import lab as drafts
 from tests.test_planner_traces import KEY, Flags
@@ -125,7 +127,7 @@ class Chat:
 
 
 @pytest.fixture
-async def chat(db: Database) -> AsyncIterator[Chat]:
+async def chat(db: Database, request: pytest.FixtureRequest) -> AsyncIterator[Chat]:
     """Home's chat with the drafter wired in, as in test_planner_drafting, with Act as on, the run
     starter kept and the typed-again flags caught."""
     people = People(db)
@@ -136,9 +138,19 @@ async def chat(db: Database) -> AsyncIterator[Chat]:
     builder = Builder(db, runs, watchlist, "http://localhost:8000", history=RunBook())
     drafter = Drafter()
     approvals = DeployApprovals(db, Channel(), people, "https://portal.example", TEAM_TIME_ZONE)
+    memory = TaskStates(db) if getattr(request, "param", False) else None
     drafted = DraftedWorkflows(
-        db, drafter, approvals, Facts(), N8n(), "https://portal.example", TEAM_TIME_ZONE.key
+        db,
+        drafter,
+        approvals,
+        Facts(),
+        N8n(),
+        "https://portal.example",
+        TEAM_TIME_ZONE.key,
+        task_states=memory,
     )
+    if memory is not None:
+        deploys_for(db, approvals, drafted, people)
     answers, flags = FakeAnswers(), Flags()
     states = FakeStates(a_check("jira"), a_check("github"), a_check("teams"), a_check("model"))
     app.state.people = people
@@ -155,6 +167,7 @@ async def chat(db: Database) -> AsyncIterator[Chat]:
         scores=flags,
         pseudonym_key=KEY,
         drafted=drafted,
+        task_states=memory,
     )
     transport = httpx.ASGITransport(app=app)
     async with httpx.AsyncClient(transport=transport, base_url="http://test") as client:
@@ -807,3 +820,148 @@ async def test_c18_a_post_that_timed_out_is_told_apart_from_a_refusal(team: Team
     timed_out = (await team.send(ASK, key="timed-out")).json()
 
     assert timed_out["not_posted_because"] not in (None, refused["not_posted_because"])
+
+
+@pytest.mark.parametrize("chat", [True], indirect=True)
+@pytest.mark.parametrize(
+    "words", [TEN, "Actually, make it 10 am instead.", "Sorry, could you move it to 10:00?"]
+)
+async def test_c05_schedule_follow_up_is_bound_to_the_draft_read_in_this_chat(
+    chat: Chat, words: str
+):
+    chat.answers.result = mail_task()
+    headers = {"X-Dev-User": "carol"}
+    chat_id = str(uuid.uuid4())
+    res = await chat.client.post(
+        ANSWER, json={"text": MAIL_WORDS, "chat": chat_id}, headers=headers
+    )
+    assert res.status_code == 200
+    first = res.json()
+    draft_id = first["drafted_id"]
+    await chat.drafted.settle()
+    before = await drafted_now(chat, draft_id)
+    target = {"drafted_id": draft_id, "revision": before["revision"]}
+    assert first["draft_focus"] == target
+    chat.answers.result = Answered(answer=QuestionAnswer(text=APPROVES, looked_at=["workflows"]))
+    res = await chat.client.post(
+        ANSWER, json={"text": WHO, "chat": chat_id, "drafted_id": draft_id}, headers=headers
+    )
+    assert res.status_code == 200 and res.json()["draft_focus"] == target
+    assert (await drafted_now(chat, draft_id))["revision"] == target["revision"]
+    endpoint = f"/api/v1/drafted-workflows/{draft_id}/changes"
+    body: dict[str, Any] = {"words": words, "revision": before["revision"], "from_chat": chat_id}
+    key = str(uuid.uuid4())
+    marked = {**headers, "Idempotency-Key": key}
+    for unsafe in (
+        {"from_chat": str(uuid.uuid4())},
+        {"words": "10"},
+        {"words": "yes"},
+        {"words": "Make it 10 am and delete the ticket."},
+        {"words": "What if we tried 10 am?"},
+        {"words": "Actually, what if we made it 10 am instead?"},
+        {"words": "Sorry, make it 10 am and send it."},
+        {"words": "No, make it 10 am instead."},
+    ):
+        refused = await chat.client.post(endpoint, json={**body, **unsafe}, headers=marked)
+        assert refused.status_code == 409, refused.text
+    assert (
+        await chat.client.post(endpoint, json=body, headers={**marked, "X-Dev-User": "alice"})
+    ).status_code == 409
+    # Same effective user, different signed-in person.
+    impersonated = {**marked, "X-Dev-User": "alice", "X-Act-As": "carol"}
+    assert (await chat.client.post(endpoint, json=body, headers=impersonated)).status_code == 409
+    assert (await drafted_now(chat, draft_id))["revision"] == before["revision"]
+
+    for _ in range(2):
+        edited = await chat.client.post(endpoint, json=body, headers=marked)
+        assert edited.status_code == 202, edited.text
+        assert edited.json()["revision"] == before["revision"] + 1
+    await chat.drafted.settle()
+    after = await drafted_now(chat, draft_id)
+    assert run_time_row(after) == "every Monday at 10:00"
+    assert [(s["id"], s["value"]) for s in after["settings"] if s["kind"] != "run_time"] == [
+        (s["id"], s["value"]) for s in before["settings"] if s["kind"] != "run_time"
+    ]
+    assert len(chat.drafter.asked) == 1
+    newer = await chat.client.post(
+        endpoint, json=body, headers={**headers, "Idempotency-Key": str(uuid.uuid4())}
+    )
+    assert newer.status_code == 409 and newer.json()["revision"] == after["revision"]
+
+    # A reset must invalidate a stale reference, even for the same person and revision.
+    reply = await chat.client.post(
+        ANSWER, json={"text": "Start over", "chat": chat_id}, headers=headers
+    )
+    assert reply.status_code == 200
+    reset = await chat.client.post(
+        endpoint,
+        json={**body, "words": "Make it 11 am", "revision": after["revision"]},
+        headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert reset.status_code == 409
+    assert (await drafted_now(chat, draft_id))["revision"] == after["revision"]
+
+
+@pytest.mark.parametrize("chat", [True], indirect=True)
+@pytest.mark.parametrize("blocked", ["approval", "expired", "another_draft"])
+async def test_c05_short_time_change_requires_a_current_selection_and_editable_draft(
+    chat: Chat, blocked: str
+):
+    chat.answers.result = mail_task()
+    draft_id = (await chat.say("carol", MAIL_WORDS))["drafted_id"]
+    before = await drafted_now(chat, draft_id)
+    base = f"/api/v1/drafted-workflows/{draft_id}"
+    headers = {"X-Dev-User": "carol"}
+    if blocked == "approval":
+        assert before["question"] == APPROVERS
+        answer = await chat.client.post(
+            f"{base}/answers",
+            headers=headers,
+            json={"revision": before["revision"], "setting": APPROVERS, "choice": ANY_APPROVER},
+        )
+        assert answer.status_code == 200, answer.text
+        await chat.drafted.settle()
+        sent = await chat.client.post(
+            f"{base}/deploy", headers=headers, json={"revision": answer.json()["revision"]}
+        )
+        assert sent.status_code == 200, sent.text
+        assert sent.json()["state"] == "waiting"
+        before = await drafted_now(chat, draft_id)
+
+    chat_id = str(uuid.uuid4())
+    chat.answers.result = Answered(answer=QuestionAnswer(text=APPROVES, looked_at=["workflows"]))
+    question = {"text": WHO, "chat": chat_id, "drafted_id": draft_id}
+    first = await chat.client.post(ANSWER, json=question, headers=headers)
+    assert first.status_code == 200
+    assert first.json()["draft_focus"]["revision"] == before["revision"]
+    if blocked == "expired":
+        async with chat.db.transaction("builder") as uow:
+            await uow.conn.execute(
+                "UPDATE builder.planner_task_states"
+                " SET last_message_at = last_message_at - interval '2 hours' WHERE chat = %s",
+                (chat_id,),
+            )
+    elif blocked == "another_draft":
+        chat.answers.result = mail_task()
+        another = (await chat.say("carol", MAIL_WORDS + " Test 2."))["drafted_id"]
+        assert another != draft_id
+        chat.answers.result = Answered(
+            answer=QuestionAnswer(text=APPROVES, looked_at=["workflows"])
+        )
+        switched = await chat.client.post(
+            ANSWER, json={**question, "drafted_id": another}, headers=headers
+        )
+        assert switched.json()["draft_focus"]["drafted_id"] == another
+
+    attempted = await chat.client.post(
+        f"{base}/changes",
+        json={"words": TEN, "revision": before["revision"], "from_chat": chat_id},
+        headers={**headers, "Idempotency-Key": str(uuid.uuid4())},
+    )
+    assert attempted.status_code == 409, attempted.text
+    after = await drafted_now(chat, draft_id)
+    assert after["revision"] == before["revision"]
+    assert after["approval"] == before["approval"]
+    assert after["state"] == before["state"]
+    assert run_time_row(after) == run_time_row(before)
+    assert len(chat.drafter.asked) == (2 if blocked == "another_draft" else 1)
