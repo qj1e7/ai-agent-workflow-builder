@@ -263,3 +263,25 @@ def test_approvers_get_actionable_first_steps_even_after_a_general_help_read():
         )
         is None
     )
+
+
+@pytest.mark.parametrize(
+    ("task", "operator"), [("I want a summary", True), ("How do I start?", False)]
+)
+@pytest.mark.parametrize("again", [False, True])
+def test_starters_fit_the_reply_checks_and_never_offer_choices_twice(
+    task: str, operator: bool, again: bool
+):
+    before = ASKED_BACK if again else None
+    answer = decide(reading(), request(task, changes_workflows=operator, previous=before))
+    assert isinstance(answer, FreeReplyAnswer)
+    assert ("summary" if operator else "Approvals") in answer.text
+    assert answer.form == ("answer" if again else "clarify")
+    given = Given(message=task, facts="", sets_up=operator, clarified_before=again)
+    assert (
+        failed_check(
+            shown_of(ReplyEnvelope(form=answer.form, text=answer.text, choices=answer.choices)),
+            given,
+        )
+        is None
+    )

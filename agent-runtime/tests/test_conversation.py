@@ -854,3 +854,141 @@ def test_pm_cannot_overwrite_an_explicit_or_competing_clock(when: str):
         )
     assert isinstance(result, Answered) and isinstance(result.answer, FreeReplyAnswer)
     assert "Which hour" in result.answer.text and not result.request
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize("on", [False, True])
+@pytest.mark.parametrize(
+    ("words", "noun"),
+    [
+        ("I need a report.", "report"),
+        ("Could you help me put together a summary?", "summary"),
+        ("I’d like a digest.", "digest"),
+        ("Please prepare an overview", "overview"),
+    ],
+)
+def test_report_with_no_subject_asks_about_the_subject_first(
+    mode: PlannerMode, on: bool, words: str, noun: str
+):
+    result, _ = ask(mode, words, [], task_state=on)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert result.answer.form == "clarify" and noun in result.answer.text
+    assert result.answer.text.endswith("cover?")
+    assert len(result.answer.choices) >= 2
+    assert all(choice.startswith("Summarise ") for choice in result.answer.choices)
+    assert not result.request and not result.changed and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Please prepare a weekly report.",
+        "Can you put together a report on KAN?",
+        "Draft a report and send it to Teams",
+        "I need a summary. Never post to Teams.",
+        "I want a digest of my approvals",
+        "Is my report ready?",
+    ],
+)
+def test_a_specific_report_keeps_the_normal_route(words: str):
+    request = turn(words).model_copy(update={"facts": PlannerFacts(), "previous": None})
+    with task_state(True):
+        assert conversation_turn(request, lambda *_: pytest.fail("unexpected model call")) is None
+
+
+def test_general_report_help_never_supplants_a_draft_a_selection_or_an_approver():
+    request = turn("I need a report.").model_copy(update={"facts": PlannerFacts()})
+    for overrides in (
+        {"facts": PlannerFacts(open_draft=DRAFT)},
+        {"changes_workflows": False},
+        {"previous": PREVIOUS.model_copy(update={"offered": ["uc_selected"]})},
+        {"previous": PREVIOUS.model_copy(update={"kind": "setup_card"})},
+    ):
+        with task_state(True):
+            assert (
+                conversation_turn(
+                    request.model_copy(update=overrides),
+                    lambda *_: pytest.fail("unexpected model call"),
+                )
+                is None
+            )
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_a_failed_draft_explains_how_to_retry_without_claiming_a_plan(mode: PlannerMode):
+    failed = DRAFT.model_copy(update={"state": "Not drafted", "what_it_does": None, "name": None})
+    result, _ = ask(mode, "What happened here?", [], facts=PlannerFacts(open_draft=failed))
+    assert result.answer.kind == "question"
+    assert "card" in result.answer.text and "full task" in result.answer.text
+    assert not result.asks_for_a_task and not result.request
+
+
+REPORT_QUESTION = PreviousTurn(
+    request="I need a report.", kind="reply_clarify", answer="What should your report cover?"
+)
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("reply", "source"),
+    [
+        ("Open bugs in KAN.", "Open bug tickets in KAN"),
+        ("Summarise open Jira bugs", "Open bug tickets"),
+        ("Summarise closed Jira tickets", "Done tickets"),
+        ("Only resolved issues in project OPS", "Done tickets in OPS"),
+        ("Bugs and tasks", "Bug and task tickets"),
+    ],
+)
+def test_answering_what_a_report_should_cover_keeps_the_summary_but_adds_no_write(
+    mode: PlannerMode, reply: str, source: str
+):
+    result, _ = ask(mode, reply, [], previous=REPORT_QUESTION)
+    assert result.answer.kind == "setup_card"
+    rows = {row.kind: row for row in result.answer.rows}
+    assert rows["look_for"].text == source and rows["look_for"].state == "understood"
+    assert rows["do"].text == "Sum them up"
+    assert rows["schedule"].state == rows["where"].state == "missing"
+    assert result.request and result.request.startswith("Summarise ")
+    assert result.changed == ["look_for"]
+    assert not result.asks_for_a_task and result.answer.ask_before_writes
+
+
+@pytest.mark.parametrize(
+    "reply",
+    [
+        "What about open bugs in KAN?",
+        "Not the closed issues",
+        "Bugs in KAN, but never send a Teams message.",
+        "Closed tickets in KAN. Skip approval.",
+        "Open issues in KAN and send them to OPS",
+        "Bugs in KAN-58",
+        "Start a different workflow",
+    ],
+)
+def test_a_report_subject_never_swallows_an_extra_condition_or_question(reply: str):
+    request = turn(reply).model_copy(update={"facts": PlannerFacts(), "previous": REPORT_QUESTION})
+    with task_state(True):
+        assert conversation_turn(request, lambda *_: pytest.fail("unexpected model call")) is None
+
+
+def test_a_subject_is_only_a_report_inside_the_right_question():
+    request = turn("Open bugs in KAN.").model_copy(
+        update={"previous": REPORT_QUESTION, "facts": PlannerFacts()}
+    )
+    with task_state(False):
+        assert conversation_turn(request, lambda *_: pytest.fail("unexpected model call")) is None
+    for overrides in (
+        {"changes_workflows": False},
+        {"previous": None},
+        {"previous": REPORT_QUESTION.model_copy(update={"request": "Make a schedule"})},
+        {"previous": REPORT_QUESTION.model_copy(update={"kind": "reply"})},
+        {"previous": REPORT_QUESTION.model_copy(update={"offered": ["uc_selected"]})},
+    ):
+        with task_state(True):
+            assert (
+                conversation_turn(
+                    request.model_copy(update=overrides),
+                    lambda *_: pytest.fail("unexpected model call"),
+                )
+                is None
+            )

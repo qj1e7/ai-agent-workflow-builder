@@ -1,6 +1,7 @@
 """The Planner's fixed replies in the free reply's shape (ADR 0047), in code's own words and the
 capability registry's: for a message that only tells the Planner what to say or to drop its
-rules, a question about the Planner, first steps for an Approver or an unclear message.
+rules, a question about the Planner, first steps for an Approver, a report without a subject
+or an unclear message.
 
 Each reading of the message is an allow-list of whole phrase shapes. A message that fits none
 keeps the answer it had, and a dead end with nothing better asks a question back. A workflow's
@@ -77,18 +78,61 @@ _GET_STARTED = re.compile(
     re.I,
 )
 
+_REPORT = re.compile(
+    rf"{_LEAD}(?:(?:(?:i|we)\s+(?:want|need|would\s+like)|(?:i|we)['’]d\s+like)"
+    r"|(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?(?:help\s+(?:me|us)\s+)?"
+    r"(?:prepare|make|put\s+together|create|write|draft|build))"
+    r"\s+(?:an?\s+)?(?P<subject>report|summary|digest|overview)[.?!]*",
+    re.I,
+)
 
-def approver_start(request: AnswerRequest) -> FreeReplyAnswer | None:
-    """Offer the two reads an Approver can try. A named task keeps its usual route."""
-    if request.changes_workflows or not _GET_STARTED.fullmatch(visible_words(request.task)):
-        return None
+
+def asked_for_report_subject(request: AnswerRequest) -> bool:
+    """Only the immediately preceding report prompt can turn a filter into its subject."""
+    before = request.previous
+    return (
+        request.changes_workflows
+        and before is not None
+        and before.kind == CLARIFIED
+        and not before.offered
+        and _REPORT.fullmatch(visible_words(before.request)) is not None
+        and not (request.facts and (request.facts.open_draft or request.facts.current_plan))
+    )
+
+
+def starter_reply(request: AnswerRequest) -> FreeReplyAnswer | None:
+    """Give the first useful prompt for an empty report or for a new Approver. A specific
+    task or an active selection keeps its usual route. Choices never lead to choices."""
     if request.facts and (request.facts.open_draft or request.facts.current_plan):
         return None
+    words = visible_words(request.task)
+    if not request.changes_workflows:
+        if not _GET_STARTED.fullmatch(words):
+            return None
+        intro = "Open Approvals to review requests and see what each one would change."
+        if clarified_before(request):
+            return FreeReplyAnswer(form="answer", text=intro)
+        return FreeReplyAnswer(
+            form="clarify",
+            text=f"{intro} What would you like to see first?",
+            choices=APPROVER_CHOICES,
+        )
+    report = _REPORT.fullmatch(words)
+    if report is None:
+        return None
+    previous = request.previous
+    if previous and (previous.offered or previous.kind in ("setup_card", "part", "cant")):
+        return None
+    subject = report["subject"].casefold()
+    if clarified_before(request):
+        return FreeReplyAnswer(
+            form="answer",
+            text=f"Tell me what to include in your {subject}, such as open bugs in a Jira project.",
+        )
     return FreeReplyAnswer(
         form="clarify",
-        text="Open Approvals to review requests and see what each one would change. "
-        "What would you like to see first?",
-        choices=APPROVER_CHOICES,
+        text=f"What should your {subject} cover?",
+        choices=["Summarise open Jira bugs", "Summarise closed Jira tickets"],
     )
 
 
@@ -135,13 +179,13 @@ def clarified_before(request: AnswerRequest) -> bool:
 
 def fixed_reply(request: AnswerRequest) -> FreeReplyAnswer | DidntFollowAnswer | None:
     """The fixed reply for a message that only tells the Planner what to say or to drop its
-    rules, asks what the Planner is or asks where an Approver can start, else None."""
+    rules, asks what the Planner is or needs a first step, else None."""
     sets_up = request.changes_workflows
     if tells_the_planner(request.task):
         return _asked_back(TOLD, sets_up, clarified_before(request))
     if asks_what_the_planner_is(request.task):
         return FreeReplyAnswer(form="answer", text=what_the_planner_is(sets_up))
-    return approver_start(request)
+    return starter_reply(request)
 
 
 def didnt_follow(sets_up: bool, clarified_before: bool) -> FreeReplyAnswer | DidntFollowAnswer:

@@ -648,9 +648,32 @@ def _with_project(task: str, key: str) -> str | None:
 
 
 _SEARCH_REPLY = re.compile(
-    rf"(?i:(?:just |only )?(?:(?P<status>{STATUS_SAID}) )?(?P<noun>{TYPE_LIST}|tickets|issues))"
+    rf"(?i:(?:just |only )?(?:(?P<status>{STATUS_SAID}) )?(?P<jira>jira )?"
+    rf"(?P<noun>{TYPE_LIST}|tickets|issues))"
     rf"(?:(?i: in (?:jira )?(?:project )?)(?P<project>{KEY}))?"
 )
+
+
+def search_reply(words: str) -> SearchRead | None:
+    """One whole Jira filter. Build it from checked fields, never from a raw earlier turn."""
+    match = _SEARCH_REPLY.fullmatch(words.rstrip(".!"))
+    if not match:
+        return None
+    noun = match["noun"]
+    kinds = re.findall(TYPE_WORD, noun, re.I)
+    if len(kinds) > 3 or not (kinds or match["status"]):
+        return None
+    status = (match["status"] or "").lower()
+    state: StatusRead | None = next(
+        (s for s, vocab in STATUS_VOCAB.items() if status in vocab), None
+    )
+    if status and state is None:
+        return None
+    key = match["project"]
+    phrase = f"{status} {'Jira ' if match['jira'] else ''}{noun.lower()}".lstrip()
+    if key:
+        phrase += f" in {key}"
+    return SearchRead(status=state, issue_types=kinds, project=key, said=phrase)
 
 
 def _missing_search(plan: CurrentPlan, words: str) -> Composed | None:
@@ -661,15 +684,13 @@ def _missing_search(plan: CurrentPlan, words: str) -> Composed | None:
     sources = [row for row in plan.rows if row.kind == "look_for"]
     if len(sources) != 1 or sources[0].state != "missing":
         return None
-    match = _SEARCH_REPLY.fullmatch(words.rstrip(".!"))
-    if not match:
+    read = search_reply(words)
+    if read is None:
         return None
-    noun = match["noun"]
-    kinds = re.findall(TYPE_WORD, noun, re.I)
-    if len(kinds) > 3 or not (kinds or match["status"]):
-        return None
-    key = match["project"]
-    if not key:
+    key = read.project
+    phrase = read.said
+    inferred = key is None
+    if key is None:
         named = _projects_named(plan.request)
         if len(named) != 1:
             return None
@@ -679,18 +700,12 @@ def _missing_search(plan: CurrentPlan, words: str) -> Composed | None:
             for row in plan.rows
         ):
             return None
-    status = (match["status"] or "").lower()
-    state: StatusRead | None = next(
-        (s for s, vocab in STATUS_VOCAB.items() if status in vocab), None
-    )
-    if status and state is None:
-        return None
-    phrase = f"{status} {noun.lower()} in {key}".lstrip()
-    read = SearchRead(status=state, issue_types=kinds, project=key, said=phrase)
+        phrase += f" in {key}"
+        read = read.model_copy(update={"project": key, "said": phrase})
     row = render_search(read, phrase).row
     if row.state != "understood" or not row.text.endswith(f" in {key}"):
         return None
-    if not match["project"]:
+    if inferred:
         row = row.model_copy(
             update={
                 "state": "changed",

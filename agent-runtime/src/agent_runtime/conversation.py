@@ -19,6 +19,7 @@ from agent_runtime.composed import (
     change_of,
     composed_request,
     correction_words,
+    search_reply,
     source_project,
 )
 from agent_runtime.contract import (
@@ -29,9 +30,15 @@ from agent_runtime.contract import (
     FreeReplyAnswer,
     ModelProblem,
     QuestionAnswer,
+    SetupCardAnswer,
 )
 from agent_runtime.drafting import ask_model
-from agent_runtime.fixed_replies import APPROVER_READS, approver_start
+from agent_runtime.fixed_replies import (
+    APPROVER_READS,
+    asked_for_report_subject,
+    clarified_before,
+    starter_reply,
+)
 from agent_runtime.parts import all_answered, all_asked, can_it_do
 from agent_runtime.plan_answers import (
     Topic,
@@ -44,7 +51,8 @@ from agent_runtime.plan_answers import (
 )
 from agent_runtime.plan_changes import clarify, proposed_schedule
 from agent_runtime.plan_suggestions import KEEP_TIME, chosen_time, timing_preference
-from agent_runtime.planner import visible_words
+from agent_runtime.planner import arrange, visible_words
+from agent_runtime.reading import TicketRead, render_search, render_ticket
 from agent_runtime.summary import ChatFor
 from agent_runtime.task_state import task_state_on
 
@@ -283,6 +291,11 @@ def draft_reply(task: str, draft: DraftFact) -> QuestionAnswer | None:
     if "status" in topics or "preview" in topics:
         if draft.live:
             text.append("This workflow is live. Asking about it doesn’t start a run.")
+        elif draft.state == "Not drafted":
+            text.append(
+                "I couldn’t make a draft. The card explains why. "
+                "To try again, send the full task with your changes."
+            )
         else:
             text.append(
                 f"The current status is “{draft.state}”. This revision isn’t live, so it can’t run."
@@ -533,18 +546,38 @@ def _jira_capability(request: AnswerRequest, words: str) -> Answered | None:
     )
 
 
+def _report_subject(request: AnswerRequest, words: str) -> Answered | None:
+    """Both a typed filter and a suggested reply can fill the report's subject. Keep the
+    summary, leave the destination and schedule open, and never add a write."""
+    if not asked_for_report_subject(request):
+        return None
+    search = search_reply(re.sub(r"^summari[sz]e ", "", words, flags=re.I))
+    if search is None:
+        return None
+    task = f"Summarise {search.said}."
+    source = render_search(search, task).row
+    if source.state != "understood" or (
+        search.project and not source.text.endswith(f" in {search.project}")
+    ):
+        return None
+    summary = render_ticket(TicketRead(creates=False, says="summary", said="Summarise"), task).row
+    title = f"{search.project} ticket summary" if search.project else "Ticket summary"
+    card = SetupCardAnswer(name=title, rows=arrange([source, summary]))
+    return Answered(answer=card, parts=all_answered(task), request=task, changed=["look_for"])
+
+
 def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | Composed | None:
     """Both modes answer questions without acting. Corrections always go through code checks."""
     words = visible_words(request.task)
     simple = words.rstrip(".! ?")
     plan = request.facts.current_plan if task_state_on() and request.facts else None
-    if not request.changes_workflows:
-        if start := approver_start(request):
-            return Answered(answer=start, parts=all_asked(request.task))
-        if request.previous and request.previous.kind == "reply_clarify":
-            read = APPROVER_READS.get(words)
-            if read is not None:
-                return Answered(answer=read(), parts=all_answered(request.task))
+    if start := starter_reply(request):
+        parts = all_asked if start.form == "clarify" else all_answered
+        return Answered(answer=start, parts=parts(request.task))
+    if not request.changes_workflows and clarified_before(request):
+        read = APPROVER_READS.get(words)
+        if read is not None:
+            return Answered(answer=read(), parts=all_answered(request.task))
     if plan is None and (capability := _jira_capability(request, simple)):
         return capability
     if not task_state_on():
@@ -567,6 +600,8 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
         return _say(request, "You’re welcome.", context="plan" if plan else None)
     short = _PREFIX.sub("", simple)
     if plan is None:
+        if report := _report_subject(request, words):
+            return report
         if request.changes_workflows and _GETTING_STARTED.fullmatch(short):
             return _say(
                 request,

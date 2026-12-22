@@ -74,7 +74,11 @@ def next_step(plan: CurrentPlan) -> str:
     }
     for row in plan.rows:
         if row.state == "missing":
-            if row.kind == "where" and (key := source_project(plan)):
+            if (
+                row.kind == "where"
+                and (_row(plan, "do") or "").startswith("Create ")
+                and (key := source_project(plan))
+            ):
                 return (
                     "Which Jira project should the new ticket go in? "
                     f"You can say “same project” to use {key}."
