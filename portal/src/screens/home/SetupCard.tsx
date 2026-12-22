@@ -1,5 +1,5 @@
 import { useQueryClient } from '@tanstack/react-query'
-import { useContext, useEffect, useId, useMemo, useReducer, useRef, useState, type KeyboardEvent, type ReactNode } from 'react'
+import { useContext, useEffect, useId, useMemo, useReducer, useRef, useState, useSyncExternalStore, type KeyboardEvent, type ReactNode } from 'react'
 import { useSearchParams } from 'react-router'
 import { ApiError } from '../../api/client'
 import { useErrorWords, useSession } from '../../api/context'
@@ -90,7 +90,7 @@ import { ASKED_NEXT, partMark, type Mark } from './parts'
 import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP, stepWords } from './approvalStep'
 import { crossParts, PartsList, type Part } from './PartsList'
 import { CardLive, CardUpdated, useMainButton } from './primary'
-import { SAVED_DRAFTS } from './SavedDrafts'
+import { DraftSaveProblem, SAVED_DRAFTS } from './SavedDrafts'
 import styles from './SetupCard.module.css'
 import { teamPlace, teamTime } from '../workflows/times'
 
@@ -518,7 +518,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const [editing, setEditing] = useState<number | 'when' | null>(null)
   const [shown, setShown] = useState(false)
   const [refused, setRefused] = useState<readonly string[]>([])
-  const [saveProblem, setSaveProblem] = useState<string | null>(null)
+  const savedState = useSyncExternalStore(memory.save.subscribe, memory.save.get, memory.save.get)
   const [asking, setAsking] = useState(false)
   const [discardProblem, setDiscardProblem] = useState<string | null>(null)
   const [undoProblem, setUndoProblem] = useState<string | null>(null)
@@ -611,19 +611,24 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   // What the last save that landed held, so leaving the page right after New chat saved it doesn't save it a second time.
   const landed = useRef<{ form: Form; plan: Planned | null } | null>(null)
   /** Saves the card as a draft, or null when it keeps nothing. It rejects when the save fails, after the card says why. */
-  const save = (): Promise<string> | null => {
+  const save = (retry = false): Promise<string> | null => {
     const now = latest.current
     if (now.phase.kind !== 'open' || settingUp.current || now.keeping !== 'keeps' || session.cacheScope() !== owner) return null
     const saved = draft.current ?? newIdempotencyKey()
     draft.current = saved
     memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps', edited })
+    const pending = { kind: 'saving' } as const
+    memory.save.set(pending)
     return draftOrder.saved(saveDraft.mutateAsync({ draftId: saved, draft: { content: draftContent(now.form, now.plan) } })).then(
       () => {
-        landed.current = { form: now.form, plan: now.plan }
+        if (memory.save.get() === pending) {
+          landed.current = { form: now.form, plan: now.plan }
+          memory.save.set({ kind: 'saved', retry })
+        }
         return saved
       },
       (error: unknown) => {
-        setSaveProblem(words(error))
+        if (memory.save.get() === pending) memory.save.set({ kind: 'failed', full: error instanceof ApiError && error.status === 409, reason: words(error) })
         throw error
       },
     )
@@ -632,7 +637,9 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   // New chat waits for this save before it clears the chat, so it never says a draft is saved when the save failed.
   useEffect(() => {
     memory.flush.keep(async () => {
-      if (await save()) setSaveProblem(null)
+      // A folded card cannot change. Never recreate one the person discarded to make room.
+      if (!latest.current.live && memory.save.get()?.kind === 'saved') return
+      await save()
     })
   })
 
@@ -652,7 +659,6 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     const timer = setTimeout(
       () =>
         persist((saved) => {
-          setSaveProblem(null)
           // Read when the save lands, not when it started: a newer answer may have replaced this card since, and its address is the chat's.
           if (latest.current.live && params.get('draft') !== saved) setParams({ draft: saved }, { replace: true })
         }),
@@ -895,7 +901,13 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
         <Building useCaseId={phase.useCaseId} title={title} parts={[...frozenParts(form, plan, youRun), ...crosses]} newAgents={phase.newAgents} draftKept={phase.draftKept} />
       </div>
     )
-  if (!live) return <p className="muted">{SETTLED[keeping]}</p>
+  const failure = savedState?.kind === 'failed' ? <DraftSaveProblem full={savedState.full} reason={savedState.reason} retry={() => void save(true)?.catch(() => undefined)} /> : null
+  if (!live) {
+    if (keeping !== 'keeps') return <p className="muted">{SETTLED[keeping]}</p>
+    if (failure) return <div><p>{title}</p>{failure}</div>
+    if (savedState?.kind === 'saved') return <p className="muted">{SETTLED_KEEPS}</p>
+    return <p className="muted" role="status">Saving draft…</p>
+  }
 
   const creating = phase.kind === 'creating'
   const asked = (words: string, body: ReactNode, qid = 'q') => (
@@ -1290,11 +1302,8 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
             ))}
           </ul>
         ) : null}
-        {saveProblem ? (
-          <p className={styles['problem']} role="alert">
-            {saveProblem}
-          </p>
-        ) : null}
+        {failure}
+        {savedState?.kind === 'saved' && savedState.retry ? <p role="status">Your draft is saved.</p> : null}
       </Card>
       {/* The alternate drafter sees the original words only. It cannot see this card's decision. */}
       {creating || conflictingNotice ? null : anyBlock}

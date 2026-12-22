@@ -320,3 +320,114 @@ test('a failed draft keeps a question and replacement together without starting 
   expect(sent[1]?.text).toBe(full)
   expect(sent[1]?.drafted_id).toBeFalsy()
 })
+
+test('New chat at the saved draft limit keeps the task and makes room only after a confirmed discard', async ({ page }) => {
+  await open(page)
+  const old = (fixture('builder/drafts') as { drafts: { draft_id: string }[] }).drafts[0]!
+  const writes: string[] = []
+  let discarded = false
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: { ...PLAN, similar: null } }))
+  await page.route('**/api/v1/drafts', route => route.fulfill({ json: { drafts: discarded ? [] : [old] } }))
+  await page.route('**/api/v1/drafts/*', async route => {
+    const request = route.request()
+    if (request.method() === 'DELETE') {
+      expect(request.url()).toContain('/drafts/' + old.draft_id)
+      discarded = true
+      await route.fulfill({ status: 204 })
+      return
+    }
+    expect(request.method()).toBe('PUT')
+    writes.push(request.url())
+    await route.fulfill(discarded ? { json: {} } : { status: 409, json: { detail: 'You have 20 drafts. Delete one before you save another.' } })
+  })
+  await page.goto('/')
+  await ask(page, TASK)
+  await expect(thread(page).getByRole('heading', { name: PLAN.name })).toBeVisible()
+  const fresh = page.getByRole('button', { name: 'New chat', exact: true })
+  await fresh.click()
+  await expect(thread(page)).toContainText('Your saved drafts are full')
+  await expect(thread(page)).toContainText(TASK)
+  await expect(page.getByText(/Try New chat again in a moment/)).toHaveCount(0)
+  const manage = thread(page).getByRole('button', { name: 'Manage saved drafts' })
+  await expect(manage).toBeInViewport()
+  await expect(manage).toBeFocused()
+  await manage.click()
+  await thread(page).getByRole('button', { name: 'Discard Nudge stale tickets' }).click()
+  const dialog = page.getByRole('alertdialog')
+  await expect(dialog).toBeVisible()
+  await dialog.getByText('Keep the draft').click()
+  await expect(dialog).toHaveCount(0)
+  expect(discarded).toBe(false)
+  await thread(page).getByRole('button', { name: 'Discard Nudge stale tickets' }).click()
+  await dialog.getByText('Yes, discard it').click()
+  await expect(dialog).toHaveCount(0)
+  expect(discarded).toBe(true)
+  await fresh.click()
+  await expect(thread(page)).toHaveCount(0)
+  expect(writes).toHaveLength(2)
+  expect(writes[0]).toBe(writes[1])
+})
+
+test('a folded card only claims to be saved after the server confirms it and keeps a retry on failure', async ({ page }) => {
+  await open(page)
+  const answers = [{ ...PLAN, similar: null }, { ...aside, context: 'reset', text: 'Let’s start fresh.' }]
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: answers.shift() }))
+  const writes: string[] = []
+  let release = (): void => undefined
+  const paused = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/v1/drafts/*', async route => {
+    writes.push(route.request().url())
+    if (writes.length === 1) {
+      await paused
+      await route.fulfill({ status: 503, json: { detail: 'Unavailable' } })
+    } else await route.fulfill({ json: {} })
+  })
+  await page.goto('/')
+  await ask(page, TASK)
+  await expect(thread(page).getByRole('heading', { name: PLAN.name })).toBeVisible()
+  await ask(page, 'Start over.')
+  try {
+    await expect.poll(() => writes.length).toBe(1)
+    await expect(thread(page)).not.toContainText('Saved as a draft')
+    await expect(thread(page)).toContainText('Saving draft')
+  } finally {
+    release()
+  }
+  const retry = thread(page).getByRole('button', { name: 'Try saving again' })
+  await expect(retry).toBeVisible()
+  await expect(thread(page)).not.toContainText('Saved as a draft')
+  await retry.click()
+  await expect(thread(page)).toContainText('Saved as a draft')
+  await expect(retry).toHaveCount(0)
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  await expect(thread(page)).toHaveCount(0)
+  expect(writes).toHaveLength(2)
+  expect(writes[0]).toBe(writes[1])
+})
+
+
+test('a slow plan finishing above a short follow-up keeps the newest answer in view', async ({ page }) => {
+  await open(page)
+  const replies = [{ ...PLAN, similar: null }, aside]
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: replies.shift() }))
+  let release = (): void => undefined
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  const plan = { decision: 'use_one', reason: '', questions: [], agents: [{ card: { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }, values: {} }] }
+  await page.route('**/api/v1/builder/plan', async route => {
+    await waiting
+    await route.fulfill({ json: plan })
+  })
+  await page.goto('/')
+  const chat = thread(page)
+  const latest = chat.getByText(explanation)
+  try {
+    await ask(page, TASK)
+    await expect(chat.getByRole('heading', { name: PLAN.name })).toBeVisible()
+    await ask(page, question)
+    await expect(latest).toBeInViewport({ ratio: 1 })
+  } finally {
+    release()
+  }
+  await expect(chat.getByRole('button', { name: 'Remove the step' })).toBeVisible()
+  await expect(latest).toBeInViewport({ ratio: 1, timeout: 2500 })
+})

@@ -29,12 +29,31 @@ export function savedRow(draft: DraftView, now: Date): { readonly to: string; re
 
 type Note = { readonly id: number; readonly discarded: DraftView } | { readonly id: number; readonly text: string }
 
+/** Reach the saved list without closing a chat that still contains unsaved work. */
+export function DraftSaveProblem({ full, reason, retry }: { full: boolean; reason: string; retry: () => void }) {
+  const [opened, setOpened] = useState<Date | null>(null)
+  return (
+    <div data-save-recovery={full ? 'full' : 'failed'}>
+      <p className={styles['problem']} role="alert">{full ? 'Your saved drafts are full. Discard a draft you no longer need to make room.' : reason}</p>
+      <div className={styles['buttons']}>
+        {full ? (
+          <Button aria-expanded={opened !== null} onClick={() => setOpened(opened ? null : new Date())}>
+            {opened ? 'Hide saved drafts' : 'Manage saved drafts'}
+          </Button>
+        ) : null}
+        <Button onClick={retry}>Try saving again</Button>
+      </div>
+      {opened ? <SavedDrafts now={opened} managing /> : null}
+    </div>
+  )
+}
+
 /**
  * Saved drafts (I5, the #416 review): the set-up cards an Operator left unfinished, under the Planner's box on Home. They are not
  * workflows, so Workflows and the rail's count leave them out. A row reopens its card in the chat. Discard asks first, and Undo in
  * the message after puts the draft back as it was saved.
  */
-export function SavedDrafts({ now }: { now: Date }) {
+export function SavedDrafts({ now, managing = false }: { now: Date; managing?: boolean }) {
   const list = useDrafts(true)
   const drafts = list.data ?? []
   // Saving and deleting a draft mark the list stale without reading it again, for the card's sake; this list is on screen, so it reads it.
@@ -85,6 +104,8 @@ export function SavedDrafts({ now }: { now: Date }) {
         : { id: note.id, text: note.text }
   const toast = <Toast inline message={message} onDismiss={() => setNote(null)} focusAfter={() => document.getElementById('planner-box')} />
 
+  if (managing && list.isPending) return <p role="status">Checking saved drafts…</p>
+  if (managing && list.isError) return <p role="alert">I couldn’t read your saved drafts. <Button onClick={reread}>Try again</Button></p>
   if (drafts.length === 0) return message ? toast : null
   return (
     <section className={styles['saved']} aria-labelledby={headingId}>
@@ -95,15 +116,22 @@ export function SavedDrafts({ now }: { now: Date }) {
       <ul className={styles['savedRows']}>
         {drafts.map((draft) => {
           const row = savedRow(draft, now)
+          const label = (
+            <span>
+              <span className={styles['rowName']}>{row.name}</span>
+              <span className={styles['rowSub']}>{row.sub}</span>
+            </span>
+          )
           return (
             <li key={draft.draft_id} className={styles['savedRow']} data-saved-draft={draft.draft_id}>
-              <Link to={row.to} className={styles['rowLink']}>
-                <span>
-                  <span className={styles['rowName']}>{row.name}</span>
-                  <span className={styles['rowSub']}>{row.sub}</span>
-                </span>
-                <IconChevronRight size={16} />
-              </Link>
+              {managing ? (
+                <span className={styles['rowLink']}>{label}</span>
+              ) : (
+                <Link to={row.to} className={styles['rowLink']}>
+                  {label}
+                  <IconChevronRight size={16} />
+                </Link>
+              )}
               <Button
                 small
                 icon={IconTrash}

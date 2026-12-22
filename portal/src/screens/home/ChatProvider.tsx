@@ -31,6 +31,7 @@ export function sendProblem(error: unknown): string {
 }
 export const DRAFT_SAVED = `Your draft is saved. Find it under ${SAVED_DRAFTS}.`
 export const DRAFT_NOT_SAVED = 'Your draft didn’t save, so this chat is still here. Try New chat again in a moment.'
+export const DRAFTS_FULL = 'Choose Manage saved drafts to make room, then choose New chat.'
 const CHANGED_SINCE = 'The draft changed since you opened it, so nothing was changed.'
 
 /** The line under the box once a change met a newer revision, whose card the chat now shows. Send again changes that revision. */
@@ -101,9 +102,12 @@ const ChatContext = createContext<Chat | null>(null)
  */
 export async function clearAfterSaves(unfinished: readonly CardMemory[], clear: () => void, say: (text: string) => void): Promise<void> {
   if (unfinished.length === 0) return clear()
-  try {
-    await Promise.all(unfinished.map((memory) => memory.flush.kept()?.() ?? Promise.resolve()))
-  } catch {
+  const saves = await Promise.allSettled(unfinished.map(async memory => memory.flush.kept()?.()))
+  if (saves.some(save => save.status === 'rejected' && save.reason instanceof ApiError && save.reason.status === 409)) {
+    say(DRAFTS_FULL)
+    return
+  }
+  if (saves.some(save => save.status === 'rejected')) {
     say(DRAFT_NOT_SAVED)
     return
   }

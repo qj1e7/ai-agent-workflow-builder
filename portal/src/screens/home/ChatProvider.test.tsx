@@ -124,12 +124,21 @@ describe('New chat with a card they hadn’t finished (review F04)', () => {
     expect(said).toEqual([DRAFT_SAVED])
   })
 
-  it('keeps the chat and never says saved when the save is refused, as at the 20-draft limit', async () => {
+  it('keeps the chat and never says saved when saving fails temporarily', async () => {
     const said: string[] = []
     let cleared = false
-    await clearAfterSaves([unfinished(() => Promise.reject(new Error('409')))], () => (cleared = true), (text) => said.push(text))
+    await clearAfterSaves([unfinished(() => Promise.reject(new Error('offline')))], () => (cleared = true), (text) => said.push(text))
     expect(cleared).toBe(false)
     expect(said).toEqual([DRAFT_NOT_SAVED])
+  })
+
+  it('explains how to free a slot when the platform refuses another saved draft', async () => {
+    const said: string[] = []
+    const full = unfinished(() => Promise.reject(new ApiError(409, { detail: 'You have 20 drafts.' })))
+    await clearAfterSaves([full], () => { throw new Error('chat should stay') }, text => said.push(text))
+    expect(said).toHaveLength(1)
+    expect(said[0]).toContain('Manage saved drafts')
+    expect(said[0]).not.toContain('in a moment')
   })
 
   it('clears at once, saying nothing, when no card waits', async () => {
