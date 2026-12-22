@@ -148,6 +148,19 @@ export function textsOf(rows: readonly Row[], kind: RowKind): string[] {
   return rows.filter((row) => row.kind === kind && row.text !== '').map((row) => withoutStop(row.text))
 }
 
+/**
+ * A summary with an available search project still needs a destination. Wait for it before
+ * asking the builder for steps. If the project needs checking, the plan can ask for a
+ * replacement under Watch. An explicit ticket action still needs the plan's project picker.
+ */
+export function needsSummaryDestination(rows: readonly Row[], projects: readonly string[] | undefined): boolean {
+  if (rows.length !== 4 || !rows.some(row => row.kind === 'where' && row.state === 'missing')) return false
+  if (!rows.some(row => row.kind === 'do' && row.state === 'understood' && row.text === 'Sum them up')) return false
+  const search = rows.find(row => row.kind === 'look_for')
+  const key = search && /\btickets in ([A-Z][A-Z0-9_]{1,9})$/.exec(search.text)?.[1]
+  return !!key && (projects === undefined || projects.includes(key))
+}
+
 export function taskWithoutSchedule(rows: readonly Row[]): string {
   const looks = textsOf(rows, 'look_for').map(lowerFirst).join(' and ')
   const does = textsOf(rows, 'do').join(' and ')

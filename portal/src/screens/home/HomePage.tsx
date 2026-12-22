@@ -244,11 +244,11 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   const unread =
     (draftedId !== null && newestDrafted !== draftedId && reopening.data === undefined && reopening.isError && !draftIsGone(reopening.error)) ||
     (wanted !== null && drafts.data === undefined && drafts.isError)
-  // A question sent before the linked card joins the thread would be about the previous
-  // workflow or the whole workspace. Keep the box focused until the link is resolved.
+  // The query can finish one render before the linked card joins the thread. Keep the
+  // first question with that card, including on a cache hit and while reopening a saved form.
   const openingDraft =
-    (draftedId !== null && newestDrafted !== draftedId && reopening.data === undefined && reopening.isPending) ||
-    (wanted !== null && newestDraft !== wanted && drafts.data === undefined && drafts.isPending)
+    (draftedId !== null && newestDrafted !== draftedId && (reopening.isPending || reopening.data !== undefined)) ||
+    (wanted !== null && newestDraft !== wanted && (drafts.isPending || drafts.data !== undefined))
   const busy = chat.busy || folding || openingDraft || unread
   const draftNote = openingDraft ? (
     <p role="status">Opening your draft…</p>

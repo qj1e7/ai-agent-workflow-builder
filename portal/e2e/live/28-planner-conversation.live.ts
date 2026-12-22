@@ -247,6 +247,8 @@ test('a slow draft link keeps the first question with the draft the person opene
     release()
   }
   await expect(box(page)).toBeEditable()
+  // On the first editable frame the draft must already be in the conversation.
+  expect(await thread(page).textContent()).toContain('Revision ' + String(DRAFT.revision))
   await ask(page, question)
   await expect(thread(page)).toContainText(explanation)
   expect(sent).toEqual([expect.objectContaining({ drafted_id: id, text: question })])
@@ -281,6 +283,7 @@ test('a question naming a saved draft offers its link before routing a follow-up
   await expect(page).not.toHaveURL(/drafted=/)
   await thread(page).getByRole('link', { name: 'Open draft', exact: true }).click()
   await expect(page).toHaveURL(new RegExp('[?&]drafted=' + id))
+  await expect(thread(page)).toContainText('Revision ' + String(draft.revision))
   await expect(box(page)).toBeEditable()
   await ask(page, question)
   await expect(thread(page)).toContainText(explanation)
@@ -436,6 +439,42 @@ test('choosing a report source checks that search and still asks where the resul
   await expect(chat).toContainText('Where should the result go?')
   await expect(chat).not.toContainText('Which Jira project should I read from?')
   await expect(chat).not.toContainText('Create 1 Jira ticket')
+})
+
+test('a report in a known project waits for the destination before building any steps', async ({ page }) => {
+  await open(page)
+  const rows = [
+    { kind: 'schedule', text: 'Every Monday at 9 am Singapore time', state: 'understood', note: null },
+    { kind: 'look_for', text: 'Open bug tickets in MOCK', state: 'understood', note: null },
+    { kind: 'do', text: 'Sum them up', state: 'understood', note: null },
+    { kind: 'where', text: '', state: 'missing', note: null },
+  ]
+  const report = { ...PLAN, name: 'Open bug report', rows, similar: null }
+  const request = 'Summarise open bugs in MOCK in one new ticket in MOCK every Monday at 9 am Singapore time.'
+  const destination = { ...report, request, rows: [
+    ...rows.slice(0, 2),
+    { kind: 'do', text: 'Create one ticket that sums them up', state: 'understood', note: null },
+    { kind: 'where', text: 'Jira project MOCK', state: 'understood', note: null },
+  ] }
+  const replies = [report, aside, destination]
+  const plans: unknown[] = []
+  await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: ['MOCK'] } }))
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: replies.shift() }))
+  await page.route('**/api/v1/builder/plan', async route => {
+    plans.push(route.request().postDataJSON())
+    const card = { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }
+    await route.fulfill({ json: { decision: 'use_one', reason: '', questions: [], agents: [{ card, values: {} }] } })
+  })
+  await page.goto('/')
+  await ask(page, 'TEST - please ignore. Summarise open bugs in MOCK every Monday at 9 am.')
+  const chat = thread(page)
+  await expect(chat).toContainText('Where should the result go?')
+  await ask(page, question)
+  await expect(chat).toContainText(explanation)
+  expect(plans).toHaveLength(0)
+  await ask(page, 'One new Jira ticket in the same project.')
+  await expect(chat.getByRole('button', { name: 'Remove the step' })).toBeVisible()
+  expect(plans).toEqual([{ task: 'Find open bug tickets in MOCK. Create one ticket that sums them up. Where it goes: Jira project MOCK.' }])
 })
 
 test('a slow plan finishing above a short follow-up keeps the newest answer in view', async ({ page }) => {

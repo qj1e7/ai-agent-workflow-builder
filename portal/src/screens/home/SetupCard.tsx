@@ -51,6 +51,7 @@ import {
   removeStep,
   stepRemoved,
   isChosenProject,
+  needsSummaryDestination,
   JIRA_CHOICE,
   PROJECT_BOX,
   REPO_CHOICE,
@@ -536,7 +537,8 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const library = useAgentCards()
   const me = useMe()
   const tools = useTools()
-  const projects = useJiraProjects().data ?? NO_PROJECTS
+  const { data: availableProjects } = useJiraProjects()
+  const projects = availableProjects ?? NO_PROJECTS
   const teamProject = useTeamDefaults().data?.rows.find((row) => row.key === 'jira_project')?.value ?? null
   const latch = useLatch()
   const words = useErrorWords()
@@ -546,8 +548,9 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
 
   // A project picked on the card is not part of the request the plan answers, so picking it never asks the Planner again.
   const planRows = form.rows.filter((row) => !isChosenProject(row, form))
-  const task = taskWithoutSchedule(planRows)
-  const rowsReady = form.rows.length > 0 && cardBlockers(planRows.filter((row) => !(row.kind === 'where' && row.state === 'missing'))).length === 0
+  // An empty task also keeps a cached failure for an unfinished summary out of this card.
+  const task = needsSummaryDestination(planRows, availableProjects) ? '' : taskWithoutSchedule(planRows)
+  const rowsReady = task !== '' && cardBlockers(planRows.filter((row) => !(row.kind === 'where' && row.state === 'missing'))).length === 0
   const planned = start.plan?.task === task ? start.plan.answer : undefined
   const planQuery = usePlanFor(task, rowsReady && phase.kind === 'open', planned)
   const plan = useMemo(() => (planQuery.data ? planView(planQuery.data, form.rows) : null), [planQuery.data, form.rows])

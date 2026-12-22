@@ -22,6 +22,7 @@ import {
   fillProjectDefault,
   isDefaultProject,
   cardBlockers,
+  needsSummaryDestination,
   nextQuestion,
   answerFirst,
   openParts,
@@ -742,6 +743,17 @@ describe('the Planner’s set-up card', () => {
     const ticket = (extra: Partial<Form> = {}): Form => ({
       ...answerWhen(cardFrom('x', [missing('schedule', 'Every weekday at 9am'), missing('look_for', 'New releases of langchain-ai/langgraph'), missing('do', 'Create a Jira ticket for each new one'), missing('where')], ''), { often: 'weekdays', at: '09:00' }),
       ...extra,
+    })
+
+    it('asks for an output before planning a summary in an available project', () => {
+      const rows = (action: string, where = '') => cardFrom('Bug report', [missing('schedule'), missing('look_for', 'Open bug tickets in MOCK'), missing('do', action), missing('where', where)], '').rows
+      const summary = rows('Sum them up')
+      expect(needsSummaryDestination(summary, undefined)).toBe(true)
+      expect(needsSummaryDestination(summary, ['MOCK'])).toBe(true)
+      expect(needsSummaryDestination(summary, ['KAN'])).toBe(false)
+      expect(needsSummaryDestination(rows('Sum them up', 'In the chat'), ['MOCK'])).toBe(false)
+      expect(needsSummaryDestination(rows('Create one ticket that sums them up'), ['MOCK'])).toBe(false)
+      expect(needsSummaryDestination(ticket().rows, ['MOCK'])).toBe(false)
     })
 
     it('keeps a search input separate from any write destination and checks a changed search', () => {

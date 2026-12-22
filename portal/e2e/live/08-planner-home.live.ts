@@ -974,6 +974,8 @@ test.describe('with the AI model on', () => {
     const page = await context.newPage()
     await page.goto('/')
     await expect(box(page)).toBeVisible()
+    // walkTabs takes one snapshot of the stops. Include the saved rows that load after the box.
+    await expect(main(page).locator('[data-saved-draft]')).toHaveCount((await draftIds(backend)).length)
     const walk = await walkTabs(page)
     const labels = walk.stops.map((stop) => stop.label)
     for (const name of ['Ask, or describe a task', 'Examples', 'Send']) {
