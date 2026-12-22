@@ -608,11 +608,40 @@ class DraftFact(WireModel):
     state: str = Field(max_length=40)
     revision: int = Field(ge=1)
     live: bool
+    schedule: str | None = Field(
+        default=None, max_length=200, exclude_if=lambda value: value is None
+    )
+    project: str | None = Field(
+        default=None, max_length=100, exclude_if=lambda value: value is None
+    )
     what_it_does: str | None = Field(default=None, max_length=600)
     approval: str = Field(max_length=600)
 
 
+class CurrentPlan(WireModel):
+    """A tentative card in this chat, separate from the most recent exchange (ADR 0083).
+    Only the checked composer may use request to change a field. The remaining fields describe
+    the last card the Planner showed, never a deployment, a saved edit or a live result."""
+
+    request: str = Field(min_length=1, max_length=2000)
+    name: WorkflowName
+    rows: list[UnderstoodRow] = Field(min_length=4, max_length=8)
+    restrictions: list[Annotated[str, Field(max_length=200)]] = Field(
+        default_factory=list[str], max_length=8
+    )
+    conflict: bool = False
+    ask_before_writes: bool = True
+    partial: bool = False
+    # Only checked schedule choices. No workflow ids, model-supplied commands or approvals.
+    schedule_choices: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
+        default_factory=list[str], max_length=4, exclude_if=lambda choices: not choices
+    )
+    # Read from the approval control for this turn. Never cached in the plan.
+    approval: Literal["always_ask", "ask_by_risk", "off"] | None = None
+
+
 class PlannerFacts(WireModel):
+    current_plan: CurrentPlan | None = Field(default=None, exclude_if=lambda plan: plan is None)
     watchlist: list[WatchedFact] | None = Field(default=None, max_length=100)
     workflows: list[WorkflowFact] | None = Field(default=None, max_length=WORKFLOW_FACTS)
     # Left out of the payload when None, so a runtime from before them takes the facts while the
@@ -803,6 +832,9 @@ class FreeReplyAnswer(WireModel):
     before it is sent (ADR 0047)."""
 
     kind: Literal["reply"] = "reply"
+    context: Literal["plan", "reset"] | None = Field(
+        default=None, exclude_if=lambda context: context is None
+    )
     form: ReplyForm
     text: str = Field(min_length=1, max_length=600)
     choices: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(

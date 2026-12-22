@@ -96,7 +96,7 @@ ADDS: Final = re.compile(
 """Words that add to what was there, as "and ... too", rather than replace it."""
 LEADS_A_CHANGE: Final = re.compile(
     r"^(?:(?:can\s+you\s+|please\s+)?(?:make|change|move|set|switch|put|shift|push|bring)\s+"
-    r"(?:it|that|this|the\s+(?:schedule|time|day))?\s*(?:to|for)?\s*|"
+    r"(?:it|that|this|the\s+(?:schedule|time|day))?\s*(?:back\s+)?(?:to|for)?\s*|"
     r"(?:have\s+it|let\s+it|it\s+should|run\s+it|do\s+it)\s+(?:run\s+)?|"
     r"(?:the\s+)?(?:day|time|schedule)\s+(?:is|should\s+be|to\s+be)\s+)",
     re.IGNORECASE,
@@ -269,14 +269,20 @@ class Composed:
 def composed_request(request: AnswerRequest) -> Composed | None:
     """The whole request a follow-up comes to, or None when the follow-up is no change to the
     task before, so it gets today's answer."""
+    plan = request.facts.current_plan if request.facts else None
     before = request.previous
-    if before is None or before.kind not in FOLLOWS:
+    if plan is not None:
+        # A question and its answer can be the most recent exchange. Neither is a task.
+        task = visible_words(plan.request)
+        now = correction_words(request.task)
+    elif before is not None and before.kind in FOLLOWS:
+        task = visible_words(before.request)
+        if before.kind in NEEDS_A_TASK_BEFORE and QUESTION.search(task):
+            return None
+        now = visible_words(request.task)
+    else:
         return None
-    task = " ".join(visible_words(before.request).split())
-    now = " ".join(visible_words(request.task).split())
     if not task or QUESTION.search(now):
-        return None
-    if before.kind in NEEDS_A_TASK_BEFORE and QUESTION.search(task):
         return None
     change = change_of(now)
     if change is None or not change.fields or change_of(task) is not None:
@@ -287,6 +293,32 @@ def composed_request(request: AnswerRequest) -> Composed | None:
     if whole is None or len(whole) > COMPOSED_LIMIT:
         return None
     return Composed(whole, change.fields)
+
+
+_SUGGEST = re.compile(
+    r"^(?:(?:could|can|would|will) (?:you|we) (?:please )?|let['’]s |(?:how|what) about )"
+    r"(?P<proposal>.+?)\??$",
+    re.IGNORECASE,
+)
+_PREFERENCE = re.compile(
+    r" (?:works? (?:better )?for (?:me|us)|would work better|would be better|suits me better)$",
+    re.IGNORECASE,
+)
+
+
+def correction_words(words: str) -> str:
+    """Polite requests and suggestions can revise a tentative card. Only remove the conversational
+    wrapper if the entire remainder is a supported field change. Never do this for a saved edit."""
+    text = visible_words(words)
+    suggestion = _SUGGEST.fullmatch(text)
+    proposal = suggestion["proposal"] if suggestion else text
+    proposal = _PREFERENCE.sub("", proposal.rstrip(".!"))
+    proposal = re.sub(
+        r"^(?:go (?:with|for)|do|try|use|have it at) ", "", proposal, flags=re.IGNORECASE
+    )
+    if change_of(proposal) is not None and not QUESTION.search(proposal):
+        return proposal
+    return text
 
 
 def change_of(words: str) -> _Change | None:
@@ -486,6 +518,17 @@ def _schedule_stretch(task: str) -> tuple[int, int] | None | Literal[False]:
     start, end = phrases[0]
     zone = ZONE.match(task, end + 1) if task[end : end + 1] == " " else None
     return (start, zone.end()) if zone is not None else (start, end)
+
+
+def schedule_in(task: str) -> str | None:
+    """The whole explicit schedule in a checked composition. Do not choose among several."""
+    stretch = _schedule_stretch(task)
+    if stretch is False:
+        return None
+    if stretch is None:
+        hand = _by_hand_in(task)
+        return hand.group() if hand else None
+    return task[stretch[0] : stretch[1]]
 
 
 def _by_hand_in(task: str) -> re.Match[str] | None:

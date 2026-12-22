@@ -44,7 +44,7 @@ from agent_runtime.abilities import (
     without_the_phrase,
     words,
 )
-from agent_runtime.composed import composed_request
+from agent_runtime.composed import Composed, composed_request
 from agent_runtime.contract import (
     SOFTWARE_LIMIT,
     AbilitiesAnswer,
@@ -82,6 +82,7 @@ from agent_runtime.contract import (
     WhichSoftwareAnswer,
     WhyStoppedAnswer,
 )
+from agent_runtime.conversation import conversation_turn, draft_reply, without_plan
 from agent_runtime.drafting import ask_model
 from agent_runtime.edits import (
     NEW_WORKFLOW,
@@ -118,6 +119,7 @@ from agent_runtime.parts import (
     only_about_the_app,
     parts_of,
 )
+from agent_runtime.plan_changes import checked_reading, revise_details
 from agent_runtime.planner import (
     CANT_YET,
     NOTE_LIMIT,
@@ -2014,6 +2016,21 @@ def _state_answer_about_the_watchlist(
     return isinstance(answer, CheckWorkflowsAnswer) and bool(WATCHLIST_WORDS.search(text))
 
 
+def direct_correction(request: AnswerRequest, change: Composed) -> Answered | None:
+    """Check the whole request even when all business rows can stay exactly as shown."""
+    refusal = word_rule_refusal(change.request)
+    if refusal is not None:
+        return Answered(
+            answer=refusal,
+            parts=parts_of(None, change.request, refusal),
+            request=change.request,
+            changed=list(change.changed),
+        )
+    if request.facts and request.facts.current_plan:
+        return revise_details(request, request.facts.current_plan, change)
+    return None
+
+
 def answer_task(
     request: AnswerRequest,
     chat_for: ChatFor,
@@ -2037,15 +2054,20 @@ def answer_task(
     drafted = about_the_open_draft(request, chat_for)
     if drafted is not None:
         return drafted
-    composed = composed_request(request) if task_state_on() else None
+    turn = conversation_turn(request, chat_for)
+    if isinstance(turn, Answered):
+        return turn
+    original = request
+    request = without_plan(request)
+    composed = turn if isinstance(turn, Composed) else None
+    if task_state_on() and not (original.facts and original.facts.current_plan):
+        composed = composed_request(request)
     if composed is not None:
-        # The whole request code composed is answered as if typed whole, every check again.
+        if (direct := direct_correction(original, composed)) is not None:
+            return direct
         whole = request.model_copy(update={"task": composed.request, "previous": None})
         result = answer_task(whole, chat_for, free_reply, verify_with, read_timeout, sleep)
-        if isinstance(result, Answered):
-            changed = list(composed.changed)
-            return result.model_copy(update={"request": composed.request, "changed": changed})
-        return result
+        return checked_reading(original, composed, result)
     read = ask_model(
         chat_for,
         ANSWER_SYSTEM,
@@ -2117,7 +2139,9 @@ def about_the_open_draft(request: AnswerRequest, chat_for: ChatFor) -> AnswerRes
     and an explanation come first, as for any request."""
     if request.facts is None or request.facts.open_draft is None:
         return None
-    asked = answer_question(request, chat_for)
+    asked = draft_reply(request.task, request.facts.open_draft) or answer_question(
+        request, chat_for
+    )
     if isinstance(asked, ModelProblem):
         return asked
     answer = asked if asked is not None else could_not_answer()

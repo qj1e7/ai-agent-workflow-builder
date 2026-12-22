@@ -854,6 +854,12 @@ class DraftWorkflowIn(WireIn):
 
 
 class DraftChangeIn(WireIn):
+    from_chat: str | None = Field(
+        default=None,
+        pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        description="For a time-only follow-up outside Ask for a change, the chat which showed "
+        "this revision. Only an unambiguous hour on a single existing schedule may change.",
+    )
     words: str = Field(min_length=1, max_length=2000)
     revision: int = Field(ge=1, description="The revision the person asks to change.")
 

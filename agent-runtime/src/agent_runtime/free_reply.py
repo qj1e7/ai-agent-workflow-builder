@@ -177,8 +177,11 @@ SYSTEM: Final = (
     "- Never say what happened to a run, a ticket or a request in the facts, such as stopped, "
     'failed, waiting or created. Name the page that shows it instead, such as "Open Needs you '
     'to see them."\n'
-    "- For a greeting, thanks or small talk, write one or two short sentences: reply in kind, "
-    "then say where to start, such as typing what they want done in the box on Home.\n"
+    "- Answer the specific question first. Use natural everyday language and the person's own "
+    "terms. Skip the introduction and the list of features. For a follow-up, focus on what is new. "
+    "Ask for just the one detail needed next. Never ask for something already clear.\n"
+    "- For a greeting, reply briefly and invite them to describe a task. A simple thanks needs "
+    "only a brief acknowledgement. Avoid a tour of Home.\n"
     "- To say what the platform is for, write: This platform is for workflows, tasks that run "
     "again and again on a schedule. Add that each goes live through Deploy to live. "
     "Never write I set up, and say nothing else about what it does.\n"

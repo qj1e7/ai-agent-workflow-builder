@@ -235,7 +235,14 @@ async def change_drafted(
     ] = None,
 ) -> DraftedWorkflowView | JSONResponse:
     return _answered(
-        await drafted.change(drafted_id, principal, body.revision, body.words, idempotency_key)
+        await drafted.change(
+            drafted_id,
+            principal,
+            body.revision,
+            body.words,
+            idempotency_key,
+            from_chat=body.from_chat,
+        )
     )
 
 

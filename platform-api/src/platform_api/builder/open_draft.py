@@ -28,11 +28,23 @@ LIMIT: Final = 600
 
 def draft_fact(view: DraftedWorkflowView) -> DraftFact:
     """The drafted workflow as the question lane may read it."""
+
+    def single(kind: str) -> str | None:
+        values = [s.value for s in view.settings if s.kind == kind]
+        return (
+            values[0]
+            if len(values) == 1
+            and any(s.kind == kind and s.mark == "filled" for s in view.settings)
+            else None
+        )
+
     return DraftFact(
         name=view.name,
         state=STATE_WORDS[view.state],
         revision=view.revision,
         live=view.state == "deployed",
+        schedule=single("run_time"),
+        project=single("jira_project"),
         what_it_does=what_it_does(view),
         approval=approval_words(view),
     )

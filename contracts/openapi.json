@@ -7679,6 +7679,19 @@
       "DraftChangeIn": {
         "additionalProperties": false,
         "properties": {
+          "from_chat": {
+            "anyOf": [
+              {
+                "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "For a time-only follow-up outside Ask for a change, the chat which showed this revision. Only an unambiguous hour on a single existing schedule may change.",
+            "title": "From Chat"
+          },
           "revision": {
             "description": "The revision the person asks to change.",
             "minimum": 1.0,
@@ -7745,6 +7758,29 @@
           "revision"
         ],
         "title": "DraftDeployIn",
+        "type": "object"
+      },
+      "DraftFocus": {
+        "additionalProperties": false,
+        "description": "A saved revision the person saw in this chat. Never holds draft contents or permissions.",
+        "properties": {
+          "drafted_id": {
+            "maxLength": 100,
+            "minLength": 1,
+            "title": "Drafted Id",
+            "type": "string"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "drafted_id",
+          "revision"
+        ],
+        "title": "DraftFocus",
         "type": "object"
       },
       "DraftIn": {
@@ -8062,6 +8098,17 @@
             "default": "draft_started",
             "title": "Answer",
             "type": "string"
+          },
+          "draft_focus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftFocus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The specific draft and revision shown in this chat for a follow-up. It grants no permission to change the draft."
           },
           "drafted_id": {
             "anyOf": [
@@ -12360,6 +12407,22 @@
             },
             "title": "Choices",
             "type": "array"
+          },
+          "context": {
+            "anyOf": [
+              {
+                "enum": [
+                  "plan",
+                  "reset"
+                ],
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A side reply that keeps the current plan, or an explicit start over.",
+            "title": "Context"
           },
           "form": {
             "$ref": "#/components/schemas/ReplyForm",
@@ -17376,6 +17439,17 @@
             "default": "question",
             "title": "Answer",
             "type": "string"
+          },
+          "draft_focus": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftFocus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The specific draft and revision shown in this chat for a follow-up. It grants no permission to change the draft."
           },
           "looked_at": {
             "description": "The sections the answer used: watchlist (the Software page), workflows (the Workflows page) and needs_you (Home). Empty for the fixed fallback.",

@@ -48,7 +48,9 @@ QUESTION_SYSTEM: Final = (
     "something, watch something or act. Do not use I can, I will or I'll. If the question "
     "also asks you to do or promise something, leave that part out and answer only what the "
     "facts hold.\n"
-    "- Use plain words, in at most three short sentences or a short list.\n"
+    "- Give the direct answer first in language a colleague would use. Keep it to three short "
+    "sentences or a short list. For a follow-up, skip the introduction and focus on what they "
+    "just asked. If there’s a choice, name the detail that would tell the options apart.\n"
     '- Speak of "your watchlist", "your workflows" or "what needs you". Never say "the '
     'facts" or "the data I was given".\n'
     "- A question before this one may come with its answer. Use it only to understand a short "

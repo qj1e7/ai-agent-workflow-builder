@@ -116,6 +116,7 @@ from platform_api.builder.drafted_settings import (
     settings_of,
     shown,
     strays,
+    time_follow_up,
     with_answer,
 )
 from platform_api.builder.drafted_views import (
@@ -185,6 +186,7 @@ from platform_api.builder.step_numbers import (
     without_usual_numbers,
 )
 from platform_api.builder.sweep import grading_mark
+from platform_api.builder.task_states import DraftFocus, TaskStates, owner_of
 from platform_api.builder.team_defaults import TeamDefaults, copied_into
 from platform_api.builder.tell_places import (
     tell_settings,
@@ -704,6 +706,7 @@ class Made:
     catalogue: str | None
     notes: tuple[str, ...] = ()
     """What came back from n8n that didn't count, in words for the card."""
+    idempotency_key: str | None = None
 
 
 @dataclass(frozen=True)
@@ -893,8 +896,10 @@ class DraftedWorkflows:
         places: Places | None = None,
         defaults: TeamDefaults | None = None,
         practice_jira_address: str | None = None,
+        task_states: TaskStates | None = None,
     ) -> None:
         self._db = db
+        self._task_states = task_states
         self._practice_jira = practice_jira_address
         """The address of the platform's own practice Jira while it is the Jira in use, else None.
         A system at exactly this address is the practice copy, whatever its path says."""
@@ -1348,14 +1353,21 @@ class DraftedWorkflows:
         revision: int,
         words: str,
         idempotency_key: str | None = None,
+        *,
+        from_chat: str | None = None,
     ) -> DraftedWorkflowView | Refused | NotFound:
-        """A change asked for in the chat: the drafter gets the plan as it stands and the words,
+        """A change from a chat selection may move only the time. With Ask for a change open,
+        the drafter gets the plan as it stands and the words,
         and its whole new plan is the next revision. A deploy approval still waiting is replaced.
         The same key from the same person on this drafted workflow answers it as it is now, with
         the revision that key made, and makes no other. A change of an older revision is refused
         with the newest revision's number."""
         if PASTED_KEY.search(words):
             return Refused(KEY_PASTED)
+        if from_chat is not None:
+            return await self._change_time(
+                drafted_id, asker, revision, words, idempotency_key, from_chat
+            )
         async with self._db.transaction("builder") as uow:
             await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
             kept = await _kept(uow.conn, drafted_id)
@@ -1387,6 +1399,59 @@ class DraftedWorkflows:
             await self._deploys.follow(kept.use_case_id)
         self._draft_in_the_background(drafted_id, number)
         return await self._viewed(drafted_id, asker)
+
+    async def _change_time(
+        self,
+        drafted_id: str,
+        person: Principal,
+        revision: int,
+        words: str,
+        key: str | None,
+        chat: str,
+    ) -> DraftedWorkflowView | Refused | NotFound:
+        """A narrow follow-up on the revision actually read in a question or seen in chat.
+        As for an answer to a setting, a waiting approval, live or newer revision blocks it.
+        Never start the drafter or replace an approval on this path."""
+        stale = Refused("Open the draft and choose Ask for a change to continue.")
+        if self._task_states is None or key is None:
+            return stale
+        new = None
+        async with self._db.transaction("builder") as uow:
+            await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
+            kept = await _kept(uow.conn, drafted_id)
+            if kept is None:
+                return NotFound()
+            if not await _made_with(uow.conn, drafted_id, person.user_id, key):
+                if refused := await self._not_a_draft(kept, person, revision):
+                    return refused
+                before = kept.newest
+                if before.plan is None or (change := time_follow_up(before.plan, words)) is None:
+                    return Refused(
+                        "I couldn’t change just one run time. Check the schedule on the draft."
+                    )
+                if self._n8n is None or (error := await self._n8n.error_workflow_id()) is None:
+                    return Refused(N8N_NOT_READY)
+                target = DraftFocus(drafted_id=drafted_id, revision=revision)
+                if not await self._task_states.advance_draft(uow, owner_of(person, chat), target):
+                    return stale
+                setting, value = change
+                plan = with_answer(before.plan, setting, value, "filled")
+                given = {setting: Source(value, "typed", person.user_id)}
+                sources = carried(before.sources, plan, given, person.user_id)
+                made = Made(
+                    person.user_id,
+                    words,
+                    "answer",
+                    plan,
+                    sources,
+                    before.catalogue,
+                    idempotency_key=key,
+                )
+                laid = await self._laid(kept.use_case_id, plan, error, sources, kept.made)
+                new = await self._keep(uow.conn, kept, made, laid, uow.now)
+        if new is not None:
+            await self._started(drafted_id, new)
+        return await self._viewed(drafted_id, person)
 
     async def view(
         self, drafted_id: str, viewer: Principal | None = None
@@ -3739,9 +3804,9 @@ async def _insert_revision(
     await conn.execute(
         "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
         " started_at, state, finished_at, plan, catalogue, document, digest, grade,"
-        " findings, made_by, sources, notes, sandbox, sandbox_at)"
+        " findings, made_by, sources, notes, sandbox, sandbox_at, idempotency_key)"
         " VALUES (%s, %s, %s, %s, %s, 'drafted', %s, %s, %s, %s, %s, %s, %s, %s, %s, %s,"
-        " %s, %s)",
+        " %s, %s, %s)",
         (
             drafted_id,
             number,
@@ -3760,6 +3825,7 @@ async def _insert_revision(
             json(list(made.notes)),
             building,
             None if building is None else now,
+            made.idempotency_key,
         ),
     )
 
