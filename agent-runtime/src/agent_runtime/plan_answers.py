@@ -3,7 +3,7 @@
 import re
 from typing import Literal
 
-from agent_runtime.composed import source_project
+from agent_runtime.composed import KEY, source_project
 from agent_runtime.contract import CurrentPlan, RowKind
 from agent_runtime.task_state import BY_HAND_ROW
 
@@ -112,7 +112,11 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
             return timing(plan)
         case "where":
             place = _row(plan, "where")
-            return f"It would go {_to(place)}." if place else "Where should the result go?"
+            if not place:
+                return "Where should the result go?"
+            if place.startswith("Jira project "):
+                return f"The new ticket would go {_to(place)}."
+            return f"It would go {_to(place)}."
         case "name":
             return f"We called it “{plan.name}”."
         case "status":
@@ -181,6 +185,14 @@ def explain(plan: CurrentPlan, topics: list[Topic]) -> str:
         topics = ["preview", *(t for t in topics if t in {"approval", "limits"})]
     elif "approval" in topics and plan.conflict and "delivery" not in topics:
         topics = [*topics, "delivery"]
+    if "where" in topics:
+        # The same plan may read KAN and create a ticket in OPS. Show both roles when
+        # the project question doesn't say which one. Use only the confirmed card rows.
+        source = _row(plan, "look_for") or ""
+        place = _row(plan, "where") or ""
+        key = re.search(rf"\bin ({KEY})\b", source)
+        if key and place.startswith("Jira project ") and place != f"Jira project {key[1]}":
+            topics = ["source", *topics]
     answer = " ".join(dict.fromkeys(_piece(plan, topic) for topic in topics))
     if len(answer) > 600:
         # An unusually long card is already visible. Never truncate a restriction or imply that

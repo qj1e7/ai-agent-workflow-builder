@@ -18,7 +18,7 @@ def drafted(name: str) -> DraftedWorkflowView:
 @pytest.mark.parametrize(
     ("name", "says"),
     [
-        ("ready", "One Approver who did not make or change it must approve it"),
+        ("ready", "One Approver who did not make or change it must sign off in the app"),
         ("two-approvers", "2 different Approvers who did not make or change it"),
         ("too-few-approvers", "There aren’t enough eligible Approvers"),
         ("reads-only", "Under Ask by risk, this version only reads and reports"),

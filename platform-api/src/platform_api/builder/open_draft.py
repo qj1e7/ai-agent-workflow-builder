@@ -91,7 +91,7 @@ def approval_words(view: DraftedWorkflowView) -> str:
     two = " That’s because it deletes something or changes access." if needs.approvers > 1 else ""
     short = " There aren’t enough eligible Approvers to send it yet." if needs.too_few else ""
     return (
-        f"{who} must approve it in the app{_in_turn(needs.approvers)} "
+        f"{who} must sign off in the app{_in_turn(needs.approvers)} "
         f"before it goes live.{two}{short} {ADMIN_CHOOSES}"
     )
 

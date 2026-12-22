@@ -108,6 +108,15 @@ _DIRECTIVE = re.compile(
     r"approve|deploy|pause|remove|watch|list|rename|draft|summari[sz]e)\b",
     re.I,
 )
+# A new request to summarise tickets goes to the normal reader, even if this plan
+# also summarises tickets. Only a reference to the conversation asks for a recap.
+_NEW_SUMMARY = re.compile(
+    r"^(?:summari[sz]e|give me (?:a |the )?summary of) +"
+    r"(?!(?:(?:it|this|that)|(?:(?:this|the|that|our|my) )?(?:current )?"
+    r"(?:workflow|draft|plan|conversation|task|chat)|what (?:we|i) (?:have|agreed|decided)"
+    r"(?: so far)?)(?: for me)?(?:,? please)?[.!? ]*$)",
+    re.I,
+)
 _TARGET = re.compile(
     r"\b(?:it|that|this|these|those|we|our|ask you|"
     r"the (?:workflow|plan|draft|task|ticket|schedule))\b",
@@ -142,7 +151,7 @@ _TOPICS: Final[tuple[tuple[Topic, re.Pattern[str]], ...]] = (
             r"\b(?:what time|when|schedule|day|trigger|time zone|how often|frequency)\b", re.I
         ),
     ),
-    ("where", re.compile(r"\b(?:where|project|destination)\b", re.I)),
+    ("where", re.compile(r"\b(?:where|projects?|destination|writ(?:e|ing) to)\b", re.I)),
     ("name", re.compile(r"\b(?:call(?:ed)?|named?|title)\b", re.I)),
     (
         "next",
@@ -162,7 +171,9 @@ _TOPICS: Final[tuple[tuple[Topic, re.Pattern[str]], ...]] = (
     (
         "source",
         re.compile(
-            r"\b(?:which tickets|what (?:tickets|issues)|look for|filter|search for)\b", re.I
+            r"\b(?:which tickets|what (?:tickets|issues)|look(?:ing)? for|filters?|"
+            r"search(?:ing)?(?: for)?|read(?:ing)? from|source project|project .*\bread)\b",
+            re.I,
         ),
     ),
     (
@@ -229,6 +240,7 @@ def draft_reply(task: str, draft: DraftFact) -> QuestionAnswer | None:
         not topics
         or _OTHER.search(question)
         or _DIRECTIVE.match(question)
+        or _NEW_SUMMARY.match(question)
         or _MIXED.search(question)
     ):
         return None
@@ -242,13 +254,13 @@ def draft_reply(task: str, draft: DraftFact) -> QuestionAnswer | None:
             text.append(
                 f"The current status is “{draft.state}”. This revision isn’t live, so it can’t run."
             )
-    if "preview" in topics:
+    if "preview" in topics or "source" in topics:
         text.append(draft.what_it_does or "There’s no plan to preview yet.")
     if "approval" in topics:
         text.append(draft.approval)
     if "next" in topics:
         if draft.next_question:
-            text.append(f"The draft asks, “{draft.next_question}”")
+            text.append(draft.next_question)
         elif draft.state == "Draft":
             text.append("I don’t see an open question. Check the draft for any remaining steps.")
         elif not text:
@@ -274,7 +286,19 @@ def draft_reply(task: str, draft: DraftFact) -> QuestionAnswer | None:
 
 
 def _topics(question: str) -> list[Topic]:
-    return [topic for topic, pattern in _TOPICS if pattern.search(question)]
+    topics: list[Topic] = [topic for topic, pattern in _TOPICS if pattern.search(question)]
+    # “Where does it look for tickets?” asks for the source. The new ticket may go elsewhere.
+    if (
+        "source" in topics
+        and "where" in topics
+        and not re.search(
+            r"\b(?:destination|new ticket|result|writ(?:e|ing)|go|goes|create|send|put|post)\b",
+            question,
+            re.I,
+        )
+    ):
+        topics.remove("where")
+    return topics
 
 
 def _earlier_topics(request: AnswerRequest) -> list[Topic]:
@@ -289,7 +313,7 @@ def _question(
     request: AnswerRequest, plan: CurrentPlan, words: str, chat_for: ChatFor
 ) -> Answered | None:
     question = _PREFIX.sub("", words)
-    if _DIRECTIVE.match(question) or _OTHER.search(question):
+    if _DIRECTIVE.match(question) or _OTHER.search(question) or _NEW_SUMMARY.match(question):
         return None
     if _LOOKING_BACK.fullmatch(question.rstrip(".! ?")) and "name" not in _topics(question):
         return _say(request, explain(plan, ["preview"]), context="plan")

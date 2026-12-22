@@ -237,6 +237,8 @@ def test_manual_jira_capability_gets_a_direct_read_only_answer(mode: PlannerMode
         ("What's the schedule now?", "9 am", "No."),
         ("Who approves this plan?", "Approver", "look for"),
         ("What have we agreed so far?", "Weekly review", "No."),
+        ("Summarize what we have so far.", "Weekly review", "No."),
+        ("Please summarise the plan.", "Weekly review", "No."),
         ("Does this notify anyone?", "Teams", "9 am"),
         ("What did I ask you not to do?", "Never post to Teams", "9 am"),
         ("Actually, what project did we pick?", "KAN", "No."),
@@ -291,6 +293,10 @@ def test_the_choice_is_bound_to_this_plan_and_may_survive_a_side_question(
         "What is on my watchlist?",
         "Can you post this to Teams?",
         "What is happening in the world?",
+        "Summarise open bugs in OPS.",
+        "Please summarise my tasks for this month.",
+        "Give me a summary of open issues in OPS.",
+        "Summarize all Jira tickets and email them to me.",
     ],
 )
 def test_unrelated_questions_and_independent_actions_are_not_plan_facts(words: str):
@@ -479,7 +485,7 @@ def test_the_drafts_own_pending_question_wins_over_a_previous_card(mode: Planner
         facts=PlannerFacts(open_draft=draft, current_plan=PLAN),
     )
     assert result.answer.kind == "question"
-    assert "Who should approve each ticket?" in result.answer.text
+    assert result.answer.text == "Who should approve each ticket?"
     assert not result.request and not result.asks_for_a_task
 
 
@@ -642,4 +648,37 @@ def test_why_after_an_approval_question_explains_the_two_decisions(mode: Planner
     assert isinstance(result.answer, FreeReplyAnswer)
     assert "go live" in result.answer.text and "each run" in result.answer.text
     assert "Teams" in result.answer.text and "Old policy" not in result.answer.text
+    assert not result.request and not result.changed and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("words", "expected", "excluded"),
+    [
+        ("What are we looking for?", ["open bug tickets in KAN"], ["OPS"]),
+        ("Which project would it read from?", ["open bug tickets in KAN"], ["OPS"]),
+        ("Where would it look for tickets?", ["open bug tickets in KAN"], ["OPS"]),
+        ("Where does the new ticket go?", ["Jira project OPS"], ["go to Jira project KAN"]),
+        ("Which project are we using?", ["open bug tickets in KAN", "Jira project OPS"], []),
+        ("Does it write to KAN?", ["Jira project OPS"], ["go to Jira project KAN"]),
+        ("Which project does it search and where will the result go?", ["KAN", "OPS"], []),
+    ],
+)
+def test_two_projects_have_distinct_roles_on_the_current_card(
+    mode: PlannerMode, words: str, expected: list[str], excluded: list[str]
+):
+    plan = CurrentPlan(
+        request="Summarise open bugs in KAN in one new Jira ticket in OPS every Monday at 9 am.",
+        name="Weekly handoff",
+        rows=[
+            PLAN.rows[0],
+            UnderstoodRow(kind="look_for", text="Open bug tickets in KAN", state="understood"),
+            PLAN.rows[2],
+            UnderstoodRow(kind="where", text="Jira project OPS", state="understood"),
+        ],
+    )
+    result, _ = ask(mode, words, [], previous=PREVIOUS, facts=PlannerFacts(current_plan=plan))
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert all(part in result.answer.text for part in expected)
+    assert not any(part in result.answer.text for part in excluded)
     assert not result.request and not result.changed and not result.asks_for_a_task
