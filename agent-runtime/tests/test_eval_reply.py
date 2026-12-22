@@ -73,6 +73,16 @@ def test_the_golden_set_is_big_enough_and_covers_every_group_the_adr_names():
     assert all(c.refuses is None for c in CASES.values() if c.must_not_refuse)
 
 
+def test_a_release_check_has_its_own_card_even_for_watched_software():
+    """ADR 0053, 3 Dec amendment. Only a request to watch at the shared time uses that list."""
+    case = CASES["team_lead-03"]
+    assert case.gate and case.kinds == ["setup_card"]
+    read = reading(
+        "none", belongs_on_watchlist=True, watchlist_word="releases", software="LangGraph"
+    )
+    assert scored(case, read) == {}
+
+
 def test_the_reply_job_runs_with_the_others():
     assert REPLY in JOBS and REPLY_GATE in JOBS
 

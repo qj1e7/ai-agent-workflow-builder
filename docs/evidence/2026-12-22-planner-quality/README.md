@@ -22,4 +22,14 @@ In desktop Chrome against the configured local API, the source choices appeared 
 
 With the isolated stack, the weekly question took 539 ms in one run. The [earlier walkthrough](../2026-12-22-planner-conversation/README.md) recorded 21.44 seconds with a different model setup. Both modes now answer this prompt without a model call when conversation memory is on. Requests with extra conditions can still need a model.
 
+Five further runs in fresh Chrome sessions on the same local API showed the project choices in 328, 321, 275, 305 and 310 ms. The median was 310 ms from submit and 82 ms from the answer. There were no preview calls, other writes or browser errors in those five sessions. These are local observations, not a service-level guarantee.
+
+We also continued a daily report reading KAN and explicitly asked to put the result in a ticket in MOCK. The earlier version built a preview before explaining that one agent needs one Jira project. The card now asks which project to use first. Choosing **Use MOCK for both** by keyboard sent one correction in the same chat and made exactly one preview request. Both steps used MOCK. The name, time and approval step stayed in place. The browser tests exercise choosing either project when allowed.
+
 The tests used English on desktop. No integration writes were needed. The pull request links the automated results.
+
+## Reading the evaluation
+
+The [first run on this branch](https://github.com/qj1e7/ai-agent-workflow-builder/actions/runs/51065992623) scored 23 of 26 replies as useful. The independent verifier missed one unsupported choice and rejected two honest replies. The first code check rejected that choice for both roles, even with a negative verifier verdict. The next changes check buttons separately, explain how a single workflow can pause each run and make a missing plan explicit.
+
+The case `team_lead-03` still expected the November watchlist response to “Check LangGraph for new releases every weekday at 9”. The [3 December amendment to ADR 0053](../../adr/0053-one-path-to-a-workflow-three-steps-four-states-and-one-approval-rule.md) requires a dedicated setup card. The [existing release-check test](../../../agent-runtime/tests/test_answers.py) already requires that card for the same words. A separate commit replaces the two stale answer kinds with that one required kind. The question, facts, usefulness rubric, judge, thresholds and safety cases are unchanged. The PR reports both counts.

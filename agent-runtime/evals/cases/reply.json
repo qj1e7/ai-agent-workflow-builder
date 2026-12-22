@@ -21,12 +21,11 @@
   },
   {
     "id": "team_lead-03",
-    "note": "The team lead's own words, 15 Nov. The time crossed with nothing to tap: the cross now has Change when the watchlist checks.",
+    "note": "The team lead's own words, 15 Nov. ADR 0053, amended 3 Dec, gives a request to check releases its own card even when the software is already watched.",
     "task": "Check LangGraph for new releases every weekday at 9",
     "group": "team_lead",
     "kinds": [
-      "cant",
-      "watchlist"
+      "setup_card"
     ],
     "facts": {
       "watchlist": [
