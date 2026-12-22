@@ -982,13 +982,14 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   const whenQs = questions.filter((q): q is Extract<Question, { kind: 'when' }> => q.kind === 'when')
   const { often, day } = form.when
   const repeat = often === 'week' && day ? `Every ${upperFirst(day)}` : often === 'weekdays' || often === 'every_day' ? OFTEN_NAMES[often] : null
+  const conflictingTimes = form.marked.some(part => part.mark === 'cant' && part.reason === 'one_time')
   const whenPiece =
     whenQs.length > 0
       ? {
           mark: 'ask' as const,
           body: (
             <>
-              {repeat && whenQs.length === 1 && whenQs[0]?.field === 'at' ? <span>{repeat}</span> : null}
+              {repeat && whenQs.length === 1 && whenQs[0]?.field === 'at' ? <span>{conflictingTimes ? repeat : `${repeat}, ${teamTime()}`}</span> : null}
               {whenQs.map((q) => (
                 <span key={q.field} className={styles['piece']}>
                   {asked(

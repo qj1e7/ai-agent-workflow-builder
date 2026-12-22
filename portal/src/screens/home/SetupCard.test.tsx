@@ -239,6 +239,20 @@ describe('the Jira step of the set-up card', () => {
         .replace(/<[^>]*$/, '') ?? '',
     )
 
+  it('keeps the day, but leaves the time and zone open when two times clash', () => {
+    const form = cardFrom('Bug list', [
+      { kind: 'schedule', text: '', state: 'missing', note: null },
+      ...ROWS.slice(1),
+    ], 'Every Friday at 9am and 5pm list open tickets', [
+      { text: '9am and 5pm', mark: 'cant', reason: 'one_time', note: null, choices: ['9am', '5pm'] },
+    ])
+    const start = { form, plan: null, draftId: null, similar: null }
+    const when = partText(render(<SetupCard start={start} />), 'When')
+    expect(when).toContain('Every Friday')
+    expect(when).toContain('9:00 or 17:00?')
+    expect(when).not.toContain('Singapore time')
+  })
+
   it('asks which project in the Then row, with the platform’s projects as buttons and a link to type another', () => {
     const html = render(planned(reply, TICKET), { projects: ['MOCK'] })
     const then = partText(html, 'Then')
@@ -283,7 +297,7 @@ describe('the Jira step of the set-up card', () => {
       const start = { form, plan: null, draftId: null, similar: null }
       const html = render(<SetupCard start={{ ...start, form: removeStep(form, true, true) }} />)
       expect(partText(html, 'When')).toContain('Every Friday')
-      expect(partText(html, 'When')).not.toContain('Singapore time')
+      expect(partText(html, 'When')).toContain('Singapore time')
       expect(partText(html, 'When')).toContain('At what time?')
       expect(partText(html, 'Then')).toContain('without asking an Approver')
       expect(partText(html, 'Then')).toContain('going live')
