@@ -102,6 +102,7 @@ import { CardLive, CardUpdated, useMainButton } from './primary'
 import { DraftSaveProblem, SAVED_DRAFTS } from './SavedDrafts'
 import styles from './SetupCard.module.css'
 import { teamPlace, teamTime } from '../workflows/times'
+import { clockWords } from '../software/software'
 
 /** Where a set-up card starts: the Planner's rows, or a saved draft. */
 export interface CardStart {
@@ -980,16 +981,19 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
       />
     ) : null
   const whenQs = questions.filter((q): q is Extract<Question, { kind: 'when' }> => q.kind === 'when')
-  const { often, day } = form.when
-  const repeat = often === 'week' && day ? `Every ${upperFirst(day)}` : often === 'weekdays' || often === 'every_day' ? OFTEN_NAMES[often] : null
-  const conflictingTimes = form.marked.some(part => part.mark === 'cant' && part.reason === 'one_time')
+  const { often, day, at } = form.when
+  const repeat = often === 'week' && day ? `Every ${upperFirst(day)}` : often && often !== 'manual' ? OFTEN_NAMES[often] : ''
+  const conflictingTimes = whenQs.some(q => q.field === 'at') && form.marked.some(part => part.mark === 'cant' && part.reason === 'one_time')
+  const partialWhen = at && !problems.at && !conflictingTimes
+    ? `${repeat ? `${repeat} at` : 'At'} ${clockWords(at)}, ${teamTime()}`
+    : repeat && !conflictingTimes ? `${repeat}, ${teamTime()}` : repeat
   const whenPiece =
     whenQs.length > 0
       ? {
           mark: 'ask' as const,
           body: (
             <>
-              {repeat && whenQs.length === 1 && whenQs[0]?.field === 'at' ? <span>{conflictingTimes ? repeat : `${repeat}, ${teamTime()}`}</span> : null}
+              {partialWhen ? <span>{partialWhen}</span> : null}
               {whenQs.map((q) => (
                 <span key={q.field} className={styles['piece']}>
                   {asked(

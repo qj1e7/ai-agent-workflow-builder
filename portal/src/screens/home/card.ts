@@ -496,6 +496,12 @@ function byHand(text: string): boolean {
   return text.split(/[,.;:!?]/).some((clause) => BY_HAND.test(clause) && !NOT_BY_HAND.test(clause))
 }
 
+/** A weekly report can get its time before its day. Keep a team zone alongside that time. */
+function weeklyWithoutDay(text: string): boolean {
+  const local = text.trim().replace(/\s+(?:(?:in )?(?:singapore|sg) time|sgt|\(sgt\)|(?:gmt|utc)\s*\+\s*0?8)$/, '')
+  return /^(?:weekly|(?:every|each) week)(?: at (?:\d{1,2}(?:[:.]\d{2})? *(?:am|pm)?|noon|midday))?$/.test(local)
+}
+
 export function readWhen(said: string): When {
   const text = ` ${said.toLowerCase()} `
   const named = DAY_NAMES.find((day) => new RegExp(`\\b${day}s?\\b`).test(text))
@@ -507,7 +513,7 @@ export function readWhen(said: string): When {
     often = 'week'
     day = named
   } else if (/\b(?:every|each) (?:day|morning|evening)\b|\bdaily\b/.test(text)) often = 'every_day'
-  else if (/^(?:weekly|(?:every|each) week)(?: at \d[\d:. ]*(?:am|pm)?)?$/.test(text.trim())) often = 'week'
+  else if (weeklyWithoutDay(text)) often = 'week'
   else if (at === '' && byHand(text)) often = 'manual'
   return { often, day, at, filledFrom: said }
 }

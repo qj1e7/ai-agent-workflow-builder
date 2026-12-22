@@ -414,6 +414,32 @@ const reportRows = (project: string, day = 'Monday') => [
   { kind: 'where', text: '', state: 'missing', note: null },
 ]
 
+test('a weekly report keeps its clock when the day is chosen later', async ({ page }) => {
+  await open(page)
+  const request = 'Summarise open bugs in MOCK. Weekly at 9 am Singapore time.'
+  const rows = reportRows('MOCK').map(row => row.kind === 'schedule' ? { ...row, text: 'Weekly at 9 am Singapore time' } : row)
+  const plans: unknown[] = []
+  await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: ['MOCK'] } }))
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: { ...PLAN, rows, request, name: 'TEST - please ignore', similar: null } }))
+  await page.route('**/api/v1/builder/plan', async route => {
+    plans.push(route.request().postDataJSON())
+    await route.abort()
+  })
+  await page.goto('/')
+  await ask(page, request)
+  const chat = thread(page)
+  const when = chat.locator('[data-part="When"]').last()
+  await expect(when).toContainText('Every week at 9:00, Singapore time')
+  await expect(when).toContainText('Which day?')
+  await expect(when).not.toContainText('At what time?')
+  await when.getByRole('button', { name: 'Monday', exact: true }).press('Enter')
+  await expect(when).toContainText('Every Monday at 9:00, Singapore time')
+  await expect(when).not.toContainText('Which day?')
+  await expect(chat).toContainText('Where should the result go?')
+  await expect(chat).toContainText('Pick 1 more to finish')
+  expect(plans).toEqual([])
+})
+
 test('choosing a report source checks that search and still asks where the result should go', async ({ page }) => {
   await open(page)
   const rows = reportRows('KAN', 'Friday')

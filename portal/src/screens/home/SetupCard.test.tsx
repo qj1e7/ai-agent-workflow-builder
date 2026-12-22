@@ -239,6 +239,19 @@ describe('the Jira step of the set-up card', () => {
         .replace(/<[^>]*$/, '') ?? '',
     )
 
+  it('keeps a weekly time visible while asking only for the day', () => {
+    const form = cardFrom('Bug list', [
+      { kind: 'schedule', text: 'Weekly at 9 am Singapore time', state: 'understood', note: null },
+      ...ROWS.slice(1),
+    ], 'Weekly at 9 am Singapore time')
+    const start = { form, plan: null, draftId: null, similar: null }
+    const when = partText(render(<SetupCard start={start} />), 'When')
+    expect(when).toContain('Every week at 9:00, Singapore time')
+    expect(when).toContain('Which day?')
+    expect(when).not.toContain('How often?')
+    expect(when).not.toContain('At what time?')
+  })
+
   it('keeps the day, but leaves the time and zone open when two times clash', () => {
     const form = cardFrom('Bug list', [
       { kind: 'schedule', text: '', state: 'missing', note: null },

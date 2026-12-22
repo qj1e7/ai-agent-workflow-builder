@@ -311,7 +311,8 @@ describe('PartsList on a set-up card', () => {
 
   it('asks which of two days, never picking the first, with the clash marked as a cross', () => {
     const html = draw(setupClash as SetupCardReply, { typed: 'Every Monday and Friday at 9am, sum up the closed tickets in MOCK' })
-    expect(text(html)).toContain('Question: When Monday or Friday?')
+    expect(text(html)).toContain('Question: When Every week at 9:00, Singapore time Monday or Friday?')
+    expect(text(html)).not.toMatch(/Every (Monday|Friday) at 9:00/)
     expect(buttons(html)).toEqual(expect.arrayContaining(['Monday', 'Friday']))
     expect(buttons(html)).not.toContain('Another time')
     expect(text(html)).toContain('Can’t do: Monday and Friday. I can only set one day.')
