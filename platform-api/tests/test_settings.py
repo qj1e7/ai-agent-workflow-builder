@@ -6,11 +6,21 @@ import pytest
 
 from platform_api.auth import ConfigError
 from platform_api.settings import (
+    ConfluencePage,
+    Context,
     CosmosSettings,
+    DatabaseUrls,
+    FirstPeople,
     LangfuseSettings,
     SimulationSettings,
+    answers_per_minute_from_env,
+    blocks_api_from_env,
     bootstrap_settings_from_env,
+    confluence_pages_from_env,
     first_admins_from_env,
+    first_people_from_env,
+    max_body_bytes_from_env,
+    n8n_owner_from_env,
     sandbox_editor_off_warning,
     settings_from_env,
 )
@@ -78,6 +88,183 @@ def test_first_admins_names_two_people():
 def test_first_admins_that_cannot_work_refuse_to_start(raw: str, reason: str):
     with pytest.raises(ConfigError, match=reason):
         settings_from_env({**LOCAL_ENV, "FIRST_ADMINS": raw})
+
+
+@pytest.mark.parametrize("operator,approvers", [("", ""), ("  ", " , ")])
+def test_first_people_unset_or_blank_names_nobody(operator: str, approvers: str):
+    env = {"FIRST_OPERATOR": operator, "FIRST_APPROVERS": approvers}
+    assert first_people_from_env(env) is None
+    assert settings_from_env({**LOCAL_ENV, **env}).first_people is None
+
+
+def test_first_people_names_an_operator_and_two_approvers():
+    env = {
+        "FIRST_OPERATOR": " Jo.Tan@ncs.example ",
+        "FIRST_APPROVERS": " mei@ncs.example , lee@ncs.example ",
+    }
+    expected = FirstPeople("Jo.Tan@ncs.example", ("mei@ncs.example", "lee@ncs.example"))
+    assert first_people_from_env(env) == expected
+    assert settings_from_env({**LOCAL_ENV, **env}).first_people == expected
+
+
+@pytest.mark.parametrize(
+    "env",
+    [
+        pytest.param({"FIRST_OPERATOR": "jo@ncs.example"}, id="operator only"),
+        pytest.param({"FIRST_APPROVERS": "mei@ncs.example,lee@ncs.example"}, id="approvers only"),
+    ],
+)
+def test_first_people_requires_operator_and_approvers_together(env: dict[str, str]):
+    with pytest.raises(ConfigError, match="FIRST_OPERATOR and FIRST_APPROVERS go together"):
+        settings_from_env({**LOCAL_ENV, **env})
+
+
+@pytest.mark.parametrize(
+    "approvers",
+    [
+        pytest.param("mei@ncs.example", id="one approver"),
+        pytest.param("mei@ncs.example,lee@ncs.example,kim@ncs.example", id="three approvers"),
+        pytest.param("mei@ncs.example,MEI@ncs.example", id="same approver twice"),
+    ],
+)
+def test_first_people_requires_two_different_approvers(approvers: str):
+    with pytest.raises(ConfigError, match="FIRST_APPROVERS must name two different people"):
+        settings_from_env({
+            **LOCAL_ENV,
+            "FIRST_OPERATOR": "jo@ncs.example",
+            "FIRST_APPROVERS": approvers,
+        })
+
+
+@pytest.mark.parametrize(
+    "operator,approvers,invalid",
+    [
+        pytest.param(
+            "not-an-email",
+            "mei@ncs.example,lee@ncs.example",
+            "not-an-email",
+            id="bad operator",
+        ),
+        pytest.param("jo@ncs.example", "mei@ncs,lee@ncs.example", "mei@ncs", id="bad approver"),
+    ],
+)
+def test_first_people_requires_email_shaped_names(operator: str, approvers: str, invalid: str):
+    message = f"{invalid!r} in FIRST_OPERATOR or FIRST_APPROVERS is not an email"
+    with pytest.raises(ConfigError, match=re.escape(message)):
+        settings_from_env(
+            {
+                **LOCAL_ENV,
+                "FIRST_OPERATOR": operator,
+                "FIRST_APPROVERS": approvers,
+            }
+        )
+
+
+@pytest.mark.parametrize(
+    "context,expected",
+    [
+        ("builder", "postgresql://builder"),
+        ("orchestration", "postgresql://orchestration"),
+        ("monitoring", "postgresql://monitoring"),
+    ],
+)
+def test_database_urls_pick_the_url_for_each_context(context: Context, expected: str):
+    urls = DatabaseUrls(
+        "postgresql://builder",
+        "postgresql://orchestration",
+        "postgresql://monitoring",
+    )
+    assert urls.for_context(context) == expected
+
+
+def test_max_body_bytes_uses_the_default_or_a_positive_integer():
+    assert max_body_bytes_from_env({}) > 0
+    assert max_body_bytes_from_env({"MAX_BODY_BYTES": "2048"}) == 2048
+
+
+@pytest.mark.parametrize("raw", ["zero", "0", "-1", "1.5"])
+def test_max_body_bytes_refuses_non_positive_or_non_integer_values(raw: str):
+    with pytest.raises(ConfigError, match="whole number of bytes above 0"):
+        max_body_bytes_from_env({"MAX_BODY_BYTES": raw})
+
+
+def test_confluence_pages_ignore_blank_entries_and_keep_id_and_title():
+    assert confluence_pages_from_env(" ; 123456 = Software inventory ; ") == (
+        ConfluencePage("123456", "Software inventory"),
+    )
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        pytest.param("not-an-entry", id="missing equals"),
+        pytest.param("x=Inventory", id="invalid id"),
+        pytest.param("123456=", id="empty title"),
+        pytest.param("123456=Two\nlines", id="multiline title"),
+        pytest.param("123456=" + "x" * 256, id="title too long"),
+        pytest.param("123456=Inventory; 123456=Other", id="duplicate id"),
+        pytest.param("123456=Inventory; 654321= inventory ", id="duplicate title"),
+    ],
+)
+def test_confluence_pages_refuse_invalid_or_duplicate_entries(raw: str):
+    with pytest.raises(ConfigError):
+        confluence_pages_from_env(raw)
+
+
+def test_planner_answer_limit_uses_a_positive_configured_value():
+    assert answers_per_minute_from_env({}) > 0
+    assert answers_per_minute_from_env({"PLANNER_ANSWERS_PER_MINUTE": "17"}) == 17
+
+
+@pytest.mark.parametrize("raw", ["0", "-1", "1.5", "many"])
+def test_planner_answer_limit_refuses_invalid_values(raw: str):
+    with pytest.raises(ConfigError, match="whole number of at least 1"):
+        answers_per_minute_from_env({"PLANNER_ANSWERS_PER_MINUTE": raw})
+
+
+def test_n8n_owner_requires_both_values_or_neither():
+    assert n8n_owner_from_env({}) is None
+    owner = n8n_owner_from_env(
+        {"N8N_OWNER_EMAIL": "owner@example.com", "N8N_OWNER_PASSWORD": "made-up"}
+    )
+    assert owner is not None
+    assert (owner.email, owner.password) == ("owner@example.com", "made-up")
+    for env in (
+        {"N8N_OWNER_EMAIL": "owner@example.com"},
+        {"N8N_OWNER_PASSWORD": "made-up"},
+    ):
+        with pytest.raises(ConfigError, match="N8N_OWNER_EMAIL and N8N_OWNER_PASSWORD go together"):
+            n8n_owner_from_env(env)
+
+
+def test_blocks_api_needs_its_own_plain_http_port_and_no_extra_url_parts():
+    assert blocks_api_from_env({}) is None
+    api = blocks_api_from_env(
+        {"WAB_API_URL": "http://blocks-api:8001", "WAB_API_OWN_NETWORK": "true"}
+    )
+    assert api is not None
+    assert (api.url, api.host, api.port, api.own_network) == (
+        "http://blocks-api:8001",
+        "blocks-api",
+        8001,
+        True,
+    )
+    for raw in (
+        "https://blocks-api:8001",
+        "http://blocks-api",
+        "http://blocks-api:bad",
+        "http://blocks-api:8000",
+        "http://blocks-api:9464",
+        "http://blocks-api:8001/path",
+        "http://blocks-api:8001?query=1",
+        "http://user@blocks-api:8001",
+    ):
+        with pytest.raises(ConfigError, match="WAB_API_URL must be plain http"):
+            blocks_api_from_env({"WAB_API_URL": raw})
+    with pytest.raises(ConfigError, match="WAB_API_OWN_NETWORK takes true or nothing"):
+        blocks_api_from_env(
+            {"WAB_API_URL": "http://blocks-api:8001", "WAB_API_OWN_NETWORK": "false"}
+        )
 
 
 def test_teams_stays_the_practice_copy_until_a_webhook_is_set():

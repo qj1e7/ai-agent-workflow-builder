@@ -231,20 +231,34 @@ jobs:
       - name: Unit tests in the image, this part
         run: |
           docker build --target test --tag platform-api:test platform-api
+          mkdir -p platform-api/coverage-data
+          chmod 777 platform-api/coverage-data
           docker run --rm --network host \
+            --entrypoint coverage \
             --env PLATFORM_TEST_DATABASE_URL \
             --env PLATFORM_TEST_PART \
             --env COSMOS_ENDPOINT \
             --env COSMOS_REQUIRED \
+            --env COVERAGE_FILE=/coverage/.coverage \
             --env CONTRACT_FIXTURES=/contracts/fixtures \
             --volume "$PWD/contracts:/contracts:ro" \
+            --volume "$PWD/platform-api/coverage-data:/coverage" \
             --env MOCK_OIDC_CONFIG=/mock-oidc/config.json \
             --volume "$PWD/deploy/mock-oidc:/mock-oidc:ro" \
             --env DEPLOY_COMPOSE=/deploy/compose.yaml \
             --volume "$PWD/deploy/compose.yaml:/deploy/compose.yaml:ro" \
             --env MOCK_GITHUB_DIR=/mock-github \
             --volume "$PWD/e2e/mock_github:/mock-github:ro" \
-            platform-api:test
+            platform-api:test run --parallel-mode -m pytest -p no:cacheprovider
+
+      - name: Keep this part's coverage data
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: platform-api-coverage-${{ matrix.part }}
+          path: platform-api/coverage-data/.coverage.*
+          if-no-files-found: error
+          include-hidden-files: true
 
       - name: The emulator kept the pinned image's packages
         env:
@@ -255,6 +269,36 @@ jobs:
             echo "The emulator upgraded its own packages, so its digest no longer pins it." >&2
             exit 1
           fi
+
+  platform-api-coverage:
+    name: platform-api combined coverage (85% minimum)
+    needs: platform-api-tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    defaults:
+      run:
+        working-directory: platform-api
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: astral-sh/setup-uv@c18668ad3cf93ea998bef934396af7bb5c839dc7 # v10.2.0
+        with:
+          enable-cache: false
+
+      - name: Download all four coverage parts
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          pattern: platform-api-coverage-*
+          path: platform-api/coverage-data
+          merge-multiple: true
+
+      - name: Combine and enforce project-wide coverage
+        run: |
+          uv sync --locked --group dev
+          uv run coverage combine coverage-data
+          uv run coverage report --fail-under=85
 
   portal:
     concurrency:

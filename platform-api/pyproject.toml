@@ -23,6 +23,7 @@ build-backend = "uv_build"
 [dependency-groups]
 dev = [
     "anyio>=4.9",
+    "coverage>=7.18.0",
     "httpx>=0.28,<0.29",
     "import-linter>=2.3",
     "jsonschema>=4.25",
@@ -35,6 +36,16 @@ dev = [
 testpaths = ["tests"]
 markers = ["cosmos: runs against Cosmos DB, the emulator named by COSMOS_ENDPOINT"]
 filterwarnings = ["ignore:Using `httpx` with `starlette.testclient` is deprecated"]
+
+[tool.coverage.run]
+branch = true
+source = ["platform_api"]
+
+[tool.coverage.paths]
+source = ["src/platform_api", "/app/src/platform_api"]
+
+[tool.coverage.report]
+show_missing = true
 
 [tool.pyright]
 include = ["src", "tests"]
