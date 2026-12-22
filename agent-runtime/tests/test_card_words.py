@@ -282,11 +282,26 @@ def test_a_release_check_keeps_a_time_said_in_its_own_clause():
 # 5. The guide says what the Portal does.
 
 
-def test_the_guide_never_tells_the_person_to_save_a_draft_the_portal_saves_itself():
+def test_the_guide_distinguishes_an_unfinished_card_from_a_workflow_draft():
     drafts = [line for line in HOW_TO if "draft" in line]
-    assert [line for line in drafts if "save it as a draft" in line] == []
-    # A draft opens from its row on Workflows; Resume only turns a paused workflow back on.
-    assert drafts and all("Workflows" in line and "Resume" not in line for line in drafts)
+    assert drafts and all(
+        "Resume" not in line and "save it as a draft" not in line for line in drafts
+    )
+    unfinished = [line for line in drafts if "Saved drafts on Home" in line]
+    assert len(unfinished) == 1 and "unfinished card" in unfinished[0]
+    assert "Set it up" not in unfinished[0] and "Workflows" not in unfinished[0]
+    built = [line for line in drafts if "Set it up" in line]
+    assert len(built) == 1 and "Workflows" in built[0] and "without putting it live" in built[0]
+    assert len(drafts) == len(unfinished) + len(built)
+
+
+def test_the_guide_names_the_button_for_each_approval_policy_and_explains_the_run_step():
+    assert any(
+        "needs approval to go live" in line and "Send for approval" in line for line in HOW_TO
+    )
+    assert any("needs no approval" in line and "Deploy to live" in line for line in HOW_TO)
+    assert any("Ask an Approver" in line and "record limit" in line for line in HOW_TO)
+    assert any("Without an Ask an Approver step" in line for line in HOW_TO)
 
 
 # 6. The patterns behind the other low scores.

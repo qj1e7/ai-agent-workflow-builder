@@ -101,8 +101,8 @@ def workflows_rule(facts: PlannerFacts) -> str:
 OPEN_DRAFT_RULE: Final = (
     "- open_draft is the drafted workflow they have open for a change, and the question is "
     "about it, so it is about their data. Say who approves it, and whether it does anything "
-    "now, from open_draft alone. While live is false it is a draft: it runs nothing, makes no "
-    "ticket and posts nothing until Deploy to live puts it live.\n"
+    "now, from open_draft alone. While live is false it is a draft. It runs nothing, makes no "
+    "ticket and posts nothing. Do not assume which button is on the draft.\n"
 )
 """The rule for a question about the draft open for a change (C04)."""
 

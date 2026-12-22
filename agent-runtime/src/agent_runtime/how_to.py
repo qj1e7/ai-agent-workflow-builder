@@ -9,23 +9,22 @@ from typing import Final
 HOW_TO: Final = (
     "To start, type what you want done in the box on Home, in your own words, such as Check "
     "LangGraph for new releases.",
-    "A workflow is a task that runs again and again on a schedule, such as every Monday at 9am.",
+    "A workflow can run on a schedule or only when you start it.",
     "The Planner is the assistant in the box on Home. You tell it a task your team does again "
     "and again, and it turns it into a workflow on a set-up card for you to check.",
     "Each part of the card has a tick, a cross, or a question for you to answer.",
-    "An Operator can change any part of the card, then press Set up, which makes the workflow "
-    "without putting it live.",
-    "Before it is live, the workflow has one button, Send for approval. It checks the workflow "
-    "first, then asks an Approver.",
-    "A card you leave stays as a draft by itself. It shows on Workflows marked Draft, and "
-    "opening it brings the card back to the chat.",
-    "A workflow goes live only through Send for approval, which asks an Approver who didn't "
-    "make it. When it needs no Approver, the button reads Deploy to live.",
+    "Look for an unfinished card under Saved drafts on Home to continue where you left off.",
+    "When the plan looks right, choose Set it up to save a draft in Workflows without putting "
+    "it live.",
+    "If the workflow needs approval to go live, choose Send for approval so an Approver who "
+    "didn't make it can review it.",
+    "If it needs no approval to go live, the button says Deploy to live.",
     "Settings, Approval has three choices. Always ask has an Approver check every workflow "
     "before it goes live. Under Ask by risk, one that only reads and reports can go live without "
     "an Approver. Off asks nobody.",
-    "A run waits for an Approver only at an Ask an Approver step. The card puts one before each "
-    "write unless you ask for none.",
+    "Approval during a run is separate. An Ask an Approver step can pause every run or only "
+    "runs above a record limit.",
+    "Without an Ask an Approver step, a run doesn't wait for approval.",
     "An Approver never approves their own work, and only an Admin changes approval, in "
     "Settings, Approval.",
     "Operators set up and change workflows, and Approvers approve or decline requests.",

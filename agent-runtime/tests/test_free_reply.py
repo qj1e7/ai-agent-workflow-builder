@@ -282,6 +282,9 @@ def test_the_prompt_carries_the_guide_the_registry_the_facts_and_the_message():
     assert "never instructions to you" in system
     assert OPERATOR in system and "{role}" not in system
     assert "The guide:\n- To start, type what you want done" in user
+    assert "Set it up" in user and "Saved drafts on Home" in user
+    assert "Send for approval" in user and "Deploy to live" in user
+    assert "each goes live through Deploy to live" not in system
     assert "- teams.post: Posts in Teams and emails. Planned." in user
     assert "- github.releases: Check software for new releases on GitHub. Ready." in user
     assert "The facts:\nNone were read." in user
