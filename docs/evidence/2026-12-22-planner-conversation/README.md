@@ -1,0 +1,99 @@
+# Planner conversation review, 22 December 2026
+
+## What changed for an operator
+
+Open Home and ask for a workflow. You can ask who approves it, correct one field and return to the same plan. A tentative card stays available until you change the task. When an explicit correction succeeds, the previous card folds and the current one says what changed. “Start over” releases the reference. Saved work stays in the workspace.
+
+Try “Make it 10” while editing a tentative plan. The Planner offers 10 am and 10 pm. Ask a side question and then say “the second one”. The answer belongs to that choice on that plan. Saying “yes” selects neither time, approves nothing and starts no work. “Never mind” drops the choice and keeps the prior schedule.
+
+For an existing saved draft, ask about it first. “Make it 10 am instead” can update one filled schedule on the selected revision. “What if we moved it to 10 am?” is a question. Other edits still use **Ask for a change**. An unclear clock, a different chat, an expired selection, a newer revision or a pending approval cannot authorise a time change.
+
+## How to try it
+
+Use a disposable environment with the normal builder migrations through 0076. Run platform-api and agent-runtime with `PLANNER_TASK_STATE=on` and use a matching Portal build. Start with `PLANNER_MODE=rules`. Repeat with `PLANNER_MODE=ai_led` using the same model, data and messages in a new chat. To return to the existing behaviour, set task state to `off` on both services. No rollback of saved workflow revisions is implied.
+
+The default is still off. [ADR 0083](../../adr/0083-the-planner-keeps-each-chats-task-on-the-server-and-code-checks-every-change-to-it.md) remains proposed. Changing defaults needs the full ADR 0049 decision 6 comparison and the team lead’s decision.
+
+## Desktop comparison
+
+These were scripted Chrome conversations at 1440 × 860 with the configured Qwen 3.5 397B FP8 model, a separate database, a separate n8n instance and practice data. The baseline was main at `7cc2fb94` with task state on. The comparison used the same model and task state on in both modes. Timings measure sending the message through receiving the API response in the browser. They include local load and network delay. These measurements describe a single pass on a developer machine.
+
+The 15-turn script used these messages in order.
+
+1. TEST - please ignore. I need help planning a workflow.
+2. Could this make a Jira ticket when I ask?
+3. Draft one Jira ticket for KAN. Manual only. Ask before creating it. Never post to Teams.
+4. Call it Weekly review.
+5. Actually, Fridays at 9 am Singapore time.
+6. No, Mondays. Keep everything else.
+7. Who would approve this?
+8. Does that create a ticket now?
+9. Make it 10 am instead.
+10. Show me what would happen. Don't run it.
+11. Which project is it for?
+12. What did I call it?
+13. Can we skip approval?
+14. yes
+15. What is the schedule now?
+
+| Observed result | Earlier rules build | Updated rules | Updated AI-led |
+| --- | --- | --- | --- |
+| Median elapsed time on turns 4–15 | 3.63 s | 0.84 s | 0.84 s |
+| Slowest turn in that group | 11.54 s | 1.13 s | 1.31 s |
+| Who approves this? | Watchlist | Current approval policy and Teams conflict | Same |
+| Does that create a ticket now? | Workflow list | Nothing runs when discussing a plan | Same |
+| Make it 10 am instead | Unrelated edit | Monday at 10 am, Singapore time | Same |
+| Read-only preview | Could not follow | Schedule, action, destination, conflict and missing search | Same |
+| Last schedule question | Workflow list | Monday at 10 am | Same |
+| Saves of unfinished cards during the conversation | 4 | 0 | 0 |
+
+All 15 responses in each comparison returned HTTP 200. Checking the answer type and visible words caught the baseline errors. The timing comparison starts after the first setup card. The comparison preceded the final wording, two-project and choice-button refinements. The test label in the first message was shown as an unrecognised clause alongside help. A separate conversation checked a normal unprefixed opening.
+
+### Questions, preferences and short answers
+
+A second 18-turn conversation ran in both modes. In those two passes all 18 answer kinds, direct reply texts and schedule rows agreed. The chat began with “Hello!” and “Summarise open bugs in KAN in a new Jira ticket every Monday at 9 am Singapore time.” We named the plan “TEST - please ignore”.
+
+| Messages in order | What appeared |
+| --- | --- |
+| What else do you need? / Same project. | The missing destination was filled from the confirmed KAN search. |
+| Would that bother anyone? | The answer explained the Teams notice tied to approval. |
+| Friday at 10 am fits our shift better. | A choice between the quoted time and keeping the current schedule. The schedule was unchanged. |
+| Who signs off on this? / The first one. | The answer explained approvals. The choice then changed Monday at 9 to Friday at 10. |
+| Are there any rules I should know about? | The approval rules and any extra restrictions on the card. |
+| What if we switched to Thursday? | A comparison with Friday. The plan stayed on Friday. |
+| Make it 11. / Never mind. / What time did we agree on? | AM or PM, then cancellation. The plan was still Friday at 10. |
+| Show me what would happen. Don’t run it. / Thanks, that helps. | A preview followed by a short acknowledgement. |
+| Start over. / What did we call the workflow? | No active plan. One unfinished card was saved when the task ended. |
+
+The model can select a topic or recognise an indirect preference. Code takes the proposed day and time from the person’s words, checks the schedule and offers a choice. A model classification cannot enact a change or grant consent.
+
+A further 19-turn run started with “Hi, can you help me build a workflow?” The Planner asked which manual task the person wanted to automate. It recognised a repeated “same project”, explained “But why?” after a question about approval, recapped on “Where did we leave off?” and asked what to correct after “Sorry, that’s not what I meant.” A question about notifications did not break the pending AM/PM choice. The next reply, “the second one”, selected Friday at 10 pm. All 19 responses arrived with no browser exceptions. The first full task read still took 11 seconds.
+
+### Two Jira projects
+
+We used “Draft a summary of open bugs in KAN in one new Jira ticket in OPS every Tuesday at 8 am Singapore time.” The first version answered an ambiguous project question with OPS alone. On the corrected 13-turn run, “Which project will it read from?” answered KAN. “Can you remind me which project we’re using?” and “Does it write to KAN?” distinguished the KAN search from the new ticket in OPS. A hypothetical 7 am left Tuesday at 8 am intact. “Actually, 9 am” then changed the time and kept Tuesday. All 13 responses arrived without a browser exception.
+
+### Saved draft and recovery
+
+The isolated workflow read open issues in the practice Jira project MOCK and proposed a summary ticket in MOCK. Its initial filled schedule was Monday at 09:00. Questions about approval, status and timing left its revision alone. A change to 10 am and a later change to 11 am each advanced the same draft by one revision.
+
+An immediate question after following the draft link once reached the workspace before its card appeared. The Planner replied that nothing needed attention. A Playwright test held the draft response open to reproduce this. Home now says “Opening your draft…” and waits before accepting the first message. On replay the first answer described the required Approver. “Make it 1 pm instead” changed revision 4 at Monday 12:00 to revision 5 at Monday 13:00. A read-only preview agreed with that revision. On a fresh visit, “Move it to 2:30 pm, please” gave revision 6 at Monday 14:30, and the project was still MOCK. “Start over” left no active plan.
+
+The browser tests intercept API calls to check the cases that should never reach a live system. They drop the first response to a time change, check that the exact words are restored and verify the retry carries the original idempotency key, draft revision and chat. The API tests replay that operation and check there is only one additional revision. They also try a stale revision, a different person, an impersonated identity, expired state, a pending approval and a mixed request. The server refuses those changes.
+
+The desktop checks include keeping the approval notice conflict visible, preventing “yes” from resolving it, clearing the checkbox after a correction, releasing an edited card, retaining a typed message after HTTP 429 retiring a resolved time choice and saving only the latest unfinished card. Rapid scripted runs did hit the rate limit. We repeated the affected conversation separately. No rate limit, policy, credential or configured integration was changed.
+
+## What still needs a decision
+
+- The feature is opt-in. A separate run with task state off answered the capability question but hit four model read timeouts. On retry the first task produced a draft, the title correction failed and a later question went to the workflow list. The logs included `read_timeout` and a span export timeout. This sample cannot establish why the model was slow or how often this happens.
+- The initial workflow reading still depends on model availability. Common follow-ups can be answered from the card. Unusual phrasing may need a model call or a clarification. The tested conversations were in English.
+- A chat holds one active task. Switching tasks, changing accounts and editing the card by hand release the previous conversational reference. Reopen a saved draft to refer to it again. The two-hour inactivity limit prevents reuse. It does not delete the database row on a timer.
+- This is a desktop engineering check. It does not establish every C01–C18 outcome on live integrations, operator usability in a field study or a winner between Planner modes. There were no live Teams, Jira or Confluence writes, approvals or deployments in these checks.
+
+## Reproduction and checks
+
+- Runtime conversations, corrections and wording — from `agent-runtime`, run `uv run pytest tests/test_conversation.py tests/test_planner_scenarios.py tests/test_composed.py tests/test_task_state.py tests/test_no_yes_noun.py tests/test_questions.py tests/test_answers.py`.
+- Chat ownership, saved changes and database invariants — from `platform-api`, run `uv run pytest -m "not cosmos" tests/test_planner_task_state.py tests/test_planner_scenarios.py tests/test_open_draft.py tests/invariants/`. The local invariants suite passed all 1,019 checks. The migration tests covered a pre-existing chat, upgrade to 0076 and downgrade.
+- Home and retry state — from `portal`, run `npx vitest run src/screens/home src/api/draftedQueries.test.ts`. The browser cases are in `portal/e2e/live/23-draft-workspace.live.ts`, `26-planner-retry.live.ts`, `27-chat-drafted-card.live.ts` and `28-planner-conversation.live.ts`.
+- The [isolated CI run](https://github.com/qj1e7/ai-agent-workflow-builder/actions/runs/50955386318) at `9a0bedd1` used `api_k=test_invariants or planner or drafted` and `live_grep=design-rules|[Pp]lanner|[Cc]hat|[Dd]raft|[Ss]etup|[Ss]et it up|n8n`. The API run passed 12 checks and skipped three simulation cases. The linked sandbox job passed all three. The runtime suite passed 10,190 tests with six skips, including the text masking timing check that exceeded 100 ms locally under load. The local timing check passed in isolation. The Portal suite passed 3,923 tests. The four API partitions passed 15,754 tests with 76 skips and one expected failure.
+- After the final routing and choice-button corrections, local checks passed 1,338 runtime tests, 20 focused saved-draft API cases, 950 Portal tests and 18 desktop Playwright tests. The Playwright cases used intercepted responses against the rebuilt Portal. The real-model conversations above used the complete local stack.

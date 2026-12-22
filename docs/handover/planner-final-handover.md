@@ -1,5 +1,7 @@
 # Planner: final handover
 
+> For the work after #652 and #653, see the [22 December desktop conversation review](../evidence/2026-12-22-planner-conversation/README.md). The rest of this handover records the state before those merges.
+
 22 Dec 2026. Branch `feat/planner-conversation`, pull request #652, from main at `9e8999db`. It includes #646, #647, #648 and #650, which can close when #652 merges. Nothing is merged or deployed.
 
 This note is for the agent on the primary laptop, which takes over for review, integration, live testing and the merge. The working notes behind it are:
