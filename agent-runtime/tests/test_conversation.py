@@ -1256,3 +1256,28 @@ def test_explain_that_follows_the_approval_question_instead_of_opening_a_workflo
     assert isinstance(result.answer, FreeReplyAnswer)
     assert "go live" in result.answer.text and "each run" in result.answer.text
     assert "09:00" not in result.answer.text and not result.changed
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize("policy", ["always_ask", "ask_by_risk", "off"])
+def test_an_unfinished_report_has_no_write_to_approve_or_announce(mode: PlannerMode, policy: str):
+    facts = PlannerFacts(current_plan=SUMMARY.model_copy(update={"approval": policy}))
+    first, _ = ask(mode, "Who signs it off?", [], facts=facts)
+    assert isinstance(first.answer, FreeReplyAnswer)
+    assert "only reads and summarises" in first.answer.text
+    assert {"always_ask": "before it goes live", "ask_by_risk": "risk", "off": "is off"}[
+        policy
+    ] in first.answer.text
+    previous = PreviousTurn(request="Who signs it off?", kind="reply", answer=first.answer.text)
+    more, _ = ask(mode, "Can you explain that?", [], previous=previous, facts=facts)
+    assert isinstance(more.answer, FreeReplyAnswer)
+    assert "doesn’t change Jira" in more.answer.text
+    assert "separate check on each run" not in more.answer.text
+    notice, _ = ask(mode, "Would it notify anyone?", [], previous=previous, facts=facts)
+    assert isinstance(notice.answer, FreeReplyAnswer)
+    assert "no notification step" in notice.answer.text
+    assert "Asking here sends nothing" in notice.answer.text
+    assert all(
+        not item.request and not item.changed and not item.asks_for_a_task
+        for item in (first, more, notice)
+    )

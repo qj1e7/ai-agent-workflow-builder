@@ -126,6 +126,11 @@ def _approval(plan: CurrentPlan) -> str:
         "ask_by_risk": "Approval for going live depends on the risk of the finished workflow.",
         None: "The approval settings determine who must approve going live.",
     }[plan.approval]
+    if summary_pending(plan):
+        return (
+            f"{deployment} So far this plan only reads and summarises tickets. "
+            "There’s no change to approve during a run."
+        )
     if not plan.ask_before_writes:
         return f"{deployment} This plan has no separate approval step on each run."
     if not _row(plan, "do"):
@@ -143,6 +148,11 @@ def explain_approval(plan: CurrentPlan) -> str:
         "off": "Your team doesn’t require approval to go live.",
         None: "Your team’s settings decide whether you need approval to go live.",
     }[plan.approval]
+    if summary_pending(plan):
+        return (
+            f"{launch} Reading and summarising tickets doesn’t change Jira. "
+            "A separate approval step would apply if you chose to create a ticket."
+        )
     run = "The separate check on each run lets an Approver review the changes before they happen."
     return " ".join([launch, run, _notice(plan)])
 
@@ -152,6 +162,11 @@ def _notice(plan: CurrentPlan) -> str:
         return (
             "The approval step would send a Teams notice. You asked for no Teams posts. "
             "You can decide on the card whether to allow that notice."
+        )
+    if summary_pending(plan):
+        return (
+            "This summary has no notification step yet. A request to go live is separate. "
+            "Asking here sends nothing."
         )
     if plan.ask_before_writes:
         return (
