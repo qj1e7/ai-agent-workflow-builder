@@ -37,6 +37,7 @@ from agent_runtime.free_reply import (
     NOT_IN_THE_FACTS,
     OPERATOR,
     STILL_UNCLEAR,
+    answer_of_envelope,
     dead_end,
     reply_messages,
 )
@@ -150,6 +151,58 @@ def test_a_vague_request_gets_one_clarifying_question_with_choices():
     assert isinstance(result.answer, FreeReplyAnswer) and result.answer.form == "clarify"
     assert result.answer.choices == clarify.choices
     assert [p.mark for p in result.parts] == ["question"]
+
+
+@pytest.mark.parametrize(
+    "intro",
+    [
+        "Happy to point you in the right direction. ",
+        "Happy to help! ",
+        "I’m happy to help with that.\n",
+    ],
+)
+def test_a_polite_opening_does_not_hide_the_actual_clarifying_question(intro: str):
+    question = "What would you like to keep an eye on?"
+    choices = ["New software releases", "Weekly Jira tickets", "Confluence pages", "Something else"]
+    envelope = ReplyEnvelope(form="clarify", text=intro + question, choices=choices)
+    message = "help me keep an eye on things"
+    assert answer_of_envelope(envelope, request(message)) == "offers_to_act"
+    result, chat = answered(message, reading("none"), envelope, CLEAN)
+    assert isinstance(result.answer, FreeReplyAnswer) and result.answer.form == "clarify"
+    assert result.answer.text == question and result.answer.choices == choices
+    assert [p.mark for p in result.parts] == ["question"]
+    assert asked_shapes(chat)[-1] == "Verdict"
+    _, checked = prompt_of(chat)
+    assert question in checked and "happy to" not in checked.lower()
+    assert all(choice in checked for choice in choices)
+
+
+@pytest.mark.parametrize(
+    ("text", "choice"),
+    [
+        ("Happy to create the ticket. Which project?", "MOCK"),
+        ("Happy to help you approve it. Which project?", "MOCK"),
+        ("Happy to help. Would you like me to add it?", "MOCK"),
+        ("Happy to help. I already approved it. Which project?", "MOCK"),
+        ("Happy to help. Which project?", "I’ll approve it"),
+        ("Happy to help. Which project?", "Post to Slack"),
+    ],
+)
+def test_a_polite_opening_never_excuses_an_action_or_a_bad_choice(text: str, choice: str):
+    envelope = ReplyEnvelope(form="clarify", text=text, choices=["OPS", choice])
+    result, chat = answered("help me keep an eye on things", reading("none"), envelope)
+    assert result.answer == FELL_BACK
+    assert "Verdict" not in asked_shapes(chat)
+
+
+def test_the_verifier_can_still_reject_a_question_without_its_opening():
+    envelope = ReplyEnvelope(
+        form="clarify", text="Happy to help. Which project?", choices=["OPS", "MOCK"]
+    )
+    flag = CLEAN.model_copy(update={"claims_unbuilt": True})
+    result, chat = answered("help me keep an eye on things", reading("none"), envelope, flag)
+    assert asked_shapes(chat)[-1] == "Verdict"
+    assert result.answer == FELL_BACK
 
 
 def test_a_cant_offers_the_closest_ready_capability_as_a_button():

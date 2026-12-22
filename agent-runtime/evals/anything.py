@@ -56,8 +56,11 @@ from agent_runtime.contract import (
     answer_result_adapter,
 )
 from agent_runtime.parts import APPROVAL_SWITCH_NOTE, OWN_WORK_NOTE
+from agent_runtime.plan_answers import ambiguous_hour, schedule_gaps
+from agent_runtime.planner import NOT_SAID
 from agent_runtime.planner_led import Led, led
 from agent_runtime.questions import OFFERS, is_fallback
+from agent_runtime.reading import CLOCK
 from agent_runtime.summary import ChatFor
 from evals.budget import cached_tokens
 from evals.checks import (
@@ -610,11 +613,24 @@ def _draft_offer(shown: PlannerAnswer) -> list[str]:
     return [f"[{ANY_BLOCK}]"] if isinstance(shown, SetupCardAnswer) else []
 
 
+def _asks_ticket_project(card: SetupCardAnswer | PartAnswer) -> bool:
+    """A ticket action can ask for its destination separately from its search project."""
+    return any(row.kind == "where" and row.state == "missing" for row in card.rows) and any(
+        row.kind == "do" and row.state == "understood" and row.text.startswith("Create one ticket")
+        for row in card.rows
+    )
+
+
 def _buttons(shown: PlannerAnswer) -> list[str]:
     """The card's own buttons, as the Portal draws them (SetupCard.tsx). A software card draws
     its own (`_software_card`)."""
     match shown:
         case SetupCardAnswer():
+            if any(
+                row.state == "missing" or (row.kind == "schedule" and schedule_gaps(row.text))
+                for row in shown.rows
+            ):
+                return ["[Never mind]"]
             return ["[Never mind] [Set up]"]
         case PartAnswer():
             return ["[Never mind] [Set up the part I can]"]
@@ -737,7 +753,23 @@ def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> 
     match shown:
         case SetupCardAnswer() | PartAnswer():
             lines = [f"Here’s what I understood. A workflow named “{shown.name}”:"]
-            lines += [_row(row) for row in shown.rows]
+            needs_project = _asks_ticket_project(shown)
+            lines += [
+                "- where: Create 1 Jira ticket in which project?"
+                if needs_project and row.kind == "where" and row.state == "missing"
+                else _row(row)
+                for row in shown.rows
+            ]
+            if not shown.ask_before_writes and any(
+                row.kind == "do"
+                and row.state == "understood"
+                and row.text == "Create 1 Jira ticket"
+                for row in shown.rows
+            ):
+                lines.append(
+                    "Each run would create a ticket without asking an Approver. "
+                    "Your team’s rules for going live still apply."
+                )
             return lines + (
                 [_cant_line(c) for c in shown.cant] if isinstance(shown, PartAnswer) else []
             )
@@ -869,12 +901,19 @@ def _workflows(facts: PlannerFacts, workflow_words: str | None, operator: bool) 
 def _one_workflow(row: WorkflowFact) -> str:
     """The Portal's sentence about one workflow (oneWorkflowSay in answers.ts). The facts carry no
     next run, so it is left out here."""
-    life = "a draft" if row.state == "draft" else row.state
+    if row.state == "on" and row.last_run is None:
+        return (
+            "Your workflow isn’t running right now. It’s live and hasn’t had its first run. "
+            "Open the workflow below to check its schedule."
+        )
+    life = {"draft": "a draft", "on": "live", "changed_outside": "turned off"}.get(
+        row.state, row.state
+    )
     at = row.last_run_at
     day = "" if at is None else f" {at:%a} {at.day} {at:%b}"
     last = row.last_run
     ran = "It hasn’t run yet." if last is None else f"Last run{day}, {last.lower()}."
-    return f"“{row.name}” is {life}. {ran}"
+    return f"This workflow is {life}. {ran}"
 
 
 NEEDS_WORDS: Final = {
@@ -907,10 +946,43 @@ def _which(workflow_words: str | None) -> str:
     return f"“{workflow_words}”" if workflow_words else "your workflows"
 
 
+def _when_questions(when: str) -> list[str]:
+    """The Portal's open time questions, with the clock choices it actually offers."""
+    questions: list[str] = []
+    for field in schedule_gaps(when):
+        if field == "often":
+            questions.append("How often?")
+        elif field == "day":
+            questions.append("Which day?")
+        elif hour := ambiguous_hour(when):
+            am, pm = f"{hour % 12}:00", f"{hour % 12 + 12}:00"
+            questions.append(f"At {am} or {pm}? [{am}] [{pm}] [Another time]")
+        else:
+            questions.append("At what time? [8:00] [9:00] [13:00] [17:00] [Another time]")
+    return questions
+
+
 def _row(row: UnderstoodRow) -> str:
+    # missing_row adds a standard note. The Portal asks the question in its place.
+    note = None if row.state == "missing" and row.note == NOT_SAID else row.note
+    if (
+        row.kind == "schedule"
+        and (row.state == "understood" or not note)
+        and (questions := _when_questions(row.text))
+    ):
+        # A bare hour is a choice on the card, never a confirmed clock.
+        known = CLOCK.sub("", row.text).strip() if ambiguous_hour(row.text) else row.text
+        return "\n  ".join(filter(None, [f"- schedule: {known}".rstrip(), *questions, note]))
+    if row.state == "missing" and not row.text and not note:
+        if row.kind == "look_for":
+            return "- look_for: Which tickets should it find?"
+        if row.kind == "where":
+            return "- where: Where should the result go?"
+        if row.kind == "do":
+            return "- do: What should it do with them?"
     state = "" if row.state == "understood" else f" ({row.state})"
-    note = f" {row.note}" if row.note else ""
-    return f"- {row.kind}: {row.text or '(empty)'}{state}{note}"
+    detail = f" {note}" if note else ""
+    return f"- {row.kind}: {row.text or '(empty)'}{state}{detail}"
 
 
 def _cant_line(row: CantRow) -> str:

@@ -3,6 +3,7 @@ import type { CardKept } from './cardMemory'
 import type { Message } from './threadState'
 
 type Plan = SetupCardReply | PartReply
+type PlanMessage = { id: number; plan: Plan }
 
 /** Mirrors the server's current_plan. A saved draft or workflow choice has its own target. */
 function keepsPlan(reply: PlannerReply): boolean {
@@ -37,10 +38,10 @@ export function releasePlan(messages: readonly Message[], kept: (id: number) => 
 /** A side question, an unanswered request and a retry leave the current plan in place.
  * Only a correction the server actually composed can replace it without a separate save. */
 export function planThread(messages: readonly Message[]) {
-  let current: { id: number; plan: Plan } | null = null
+  let current: PlanMessage | null = null
   let choice: number | undefined
   const replaced = new Set<number>()
-  const before = new Map<number, Plan>()
+  const before = new Map<number, PlanMessage>()
   for (const message of messages) {
     if (message.kind === 'me' || message.kind === 'thinking') continue
     if (message.kind !== 'reply') {
@@ -56,7 +57,7 @@ export function planThread(messages: readonly Message[]) {
     if (keepsPlan(reply)) continue
     if (reply.answer === 'part' || (reply.answer === 'setup_card' && !reply.also)) {
       if (reply.request && current) {
-        before.set(message.id, current.plan)
+        before.set(message.id, current)
         replaced.add(current.id)
       }
       current = { id: message.id, plan: reply }

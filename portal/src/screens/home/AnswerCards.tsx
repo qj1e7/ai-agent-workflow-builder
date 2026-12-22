@@ -61,7 +61,9 @@ export function startOf(reply: SetupCardReply | PartReply, typed: string, offere
 
 /** A set-up card, and a part answer as one: what it can’t do is a cross on the card itself, with Ask the team. */
 export function SetupCardAnswer({ reply, typed, anyBlock }: { reply: SetupCardReply | PartReply; typed: string; anyBlock?: ReactNode }) {
-  return <SetupCard start={startOf(reply, typed)} anyBlock={anyBlock} />
+  const ask = useContext(AskPlanner)
+  const canCorrect = reply.answer === 'setup_card' && !!reply.request && !reply.also
+  return <SetupCard start={startOf(reply, typed)} anyBlock={anyBlock} correctProject={canCorrect ? ask : null} />
 }
 
 /**

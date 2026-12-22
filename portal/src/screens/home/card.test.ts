@@ -23,6 +23,9 @@ import {
   isDefaultProject,
   cardBlockers,
   needsSummaryDestination,
+  needsTicketProject,
+  summarySearch,
+  conflictingReportProjects,
   nextQuestion,
   answerFirst,
   openParts,
@@ -338,6 +341,12 @@ describe('step 3, when it runs', () => {
     ['Each Monday at 09:30', { often: 'week', day: 'monday', at: '09:30' }],
     ['Daily at noon', { often: 'every_day', day: '', at: '12:00' }],
     ['Every Wednesday', { often: 'week', day: 'wednesday', at: '' }],
+    ['Weekly', { often: 'week', day: '', at: '' }],
+    ['Weekly at 9 am', { often: 'week', day: '', at: '09:00' }],
+    ['Weekly at 9 am Singapore time', { often: 'week', day: '', at: '09:00' }],
+    ['Every week at 14:30 SGT', { often: 'week', day: '', at: '14:30' }],
+    ['Weekly at noon UTC+8', { often: 'week', day: '', at: '12:00' }],
+    ['Weekly at 9 am Eastern time', { often: '', day: '', at: '09:00' }],
     ['Monday to Friday at 8.15am', { often: 'weekdays', day: '', at: '08:15' }],
     ['At 7pm', { often: '', day: '', at: '19:00' }],
     ['Fortnightly', { often: '', day: '', at: '' }],
@@ -746,15 +755,54 @@ describe('the Planner’s set-up card', () => {
       ...extra,
     })
 
-    it('asks for an output before planning a summary in an available project', () => {
-      const rows = (action: string, where = '') => cardFrom('Bug report', [missing('schedule'), missing('look_for', 'Open bug tickets in MOCK'), missing('do', action), missing('where', where)], '').rows
+    it('never builds a summary without a destination, regardless of the project list', () => {
+      const rows = (action: string, where = '', search = 'Open bug tickets in MOCK') =>
+        cardFrom('Bug report', [missing('schedule'), missing('look_for', search), missing('do', action), missing('where', where)], '').rows
       const summary = rows('Sum them up')
-      expect(needsSummaryDestination(summary, undefined)).toBe(true)
-      expect(needsSummaryDestination(summary, ['MOCK'])).toBe(true)
-      expect(needsSummaryDestination(summary, ['KAN'])).toBe(false)
-      expect(needsSummaryDestination(rows('Sum them up', 'In the chat'), ['MOCK'])).toBe(false)
-      expect(needsSummaryDestination(rows('Create one ticket that sums them up'), ['MOCK'])).toBe(false)
-      expect(needsSummaryDestination(ticket().rows, ['MOCK'])).toBe(false)
+      expect(needsSummaryDestination(summary)).toBe(true)
+      expect(summarySearch(summary)?.key).toBe('MOCK')
+      expect(needsSummaryDestination(rows('Sum them up', '', 'Open bug tickets'))).toBe(true)
+      expect(summarySearch(rows('Sum them up', '', 'Open bug tickets'))).toMatchObject({ key: null })
+      expect(summarySearch(rows('Sum them up', '', 'Tickets in MOCK-12'))).toBeNull()
+      expect(summarySearch(rows('Sum them up', '', 'Open bug tickets in MOCK and OPS'))).toBeNull()
+      expect(needsSummaryDestination(rows('Sum them up', 'In the chat'))).toBe(false)
+      expect(needsSummaryDestination(rows('Create one ticket that sums them up'))).toBe(false)
+      expect(needsSummaryDestination(ticket().rows)).toBe(false)
+    })
+
+    it('keeps a Jira report waiting for an explicit destination and detects a conflicting picker choice', () => {
+      const rows = [missing('schedule', 'Every weekday at 3 pm'), missing('look_for', 'Bug tickets in MOCK, with no update for 10 days'), missing('do', 'Create one ticket that lists them'), missing('where')]
+      const form = cardFrom('Stale bug list', rows, '')
+      expect(needsTicketProject(form.rows)).toBe(true)
+      expect(questionsOf(form, null, ['MOCK', 'OPS'])).toContainEqual({ kind: 'project', index: 3, words: 'Create 1 Jira ticket in which project?', choices: ['MOCK', 'OPS'] })
+      expect(needsTicketProject(ticket().rows)).toBe(false)
+      expect(conflictingReportProjects(form.rows)).toBeNull()
+      const picked = chooseProject(form, 'OPS')
+      expect(needsTicketProject(picked.rows)).toBe(false)
+      expect(conflictingReportProjects(picked.rows)).toEqual(['MOCK', 'OPS'])
+      expect(conflictingReportProjects(chooseProject(form, 'OPS_DEV').rows)).toEqual(['MOCK', 'OPS_DEV'])
+      expect(needsTicketProject(clearProject(picked).rows)).toBe(true)
+      expect(conflictingReportProjects(chooseProject(clearProject(picked), 'MOCK').rows)).toBeNull()
+    })
+
+    it('only asks to reconcile two clear project keys on a single ticket summary', () => {
+      const rows = (source: string, target: string, step = 'Create one ticket that sums them up') =>
+        cardFrom('Bug report', [missing('schedule'), missing('look_for', source), missing('do', step), missing('where', target)], '').rows
+      const pair = rows('Open bug tickets in MOCK', 'Jira project OPS')
+      expect(conflictingReportProjects(pair)).toEqual(['MOCK', 'OPS'])
+      const list = rows('Bug tickets in MOCK, with no update for 10 days', 'Jira project OPS', 'Create one ticket that lists them')
+      expect(conflictingReportProjects(list)).toEqual(['MOCK', 'OPS'])
+      for (const filter of ['', ' assigned to you', ' with no assignee']) {
+        expect(conflictingReportProjects(rows('Tickets in MOCK' + filter, 'Jira project OPS'))).toEqual(['MOCK', 'OPS'])
+      }
+      expect(conflictingReportProjects(rows('Open bug tickets in MOCK and OPS', 'Jira project OPS'))).toBeNull()
+      expect(conflictingReportProjects(rows('Open bug tickets in MOCK, OPS', 'Jira project OPS'))).toBeNull()
+      expect(conflictingReportProjects(rows('Open bug tickets in MOCK', 'Jira project MOCK'))).toBeNull()
+      expect(conflictingReportProjects(rows('Open bug tickets in MOCK', 'Jira project OPS', 'Sum them up'))).toBeNull()
+      expect(conflictingReportProjects(rows('Open bug tickets in MOCK-23', 'Jira project OPS'))).toBeNull()
+      expect(conflictingReportProjects(rows('Open tickets in KAN and bug tickets in MOCK', 'Jira project OPS'))).toBeNull()
+      expect(conflictingReportProjects(pair.map(row => row.kind === 'look_for' ? { ...row, state: 'changed' } : row))).toBeNull()
+      expect(conflictingReportProjects([...pair, ...pair])).toBeNull()
     })
 
     it('keeps a search input separate from any write destination and checks a changed search', () => {

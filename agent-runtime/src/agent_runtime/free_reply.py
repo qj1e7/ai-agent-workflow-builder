@@ -173,7 +173,7 @@ SYSTEM: Final = (
     "wasn't done, created, sent, posted, approved, changed, scheduled or turned on, and never "
     "say that something is done, is on or is running. Say what the person can do next.\n"
     "- Never offer or promise to do something. Do not write I'll, I will, let me, want me to, "
-    "shall I or keep you posted. Tell the person what to type or tap instead.\n"
+    "shall I, happy to or keep you posted. Tell the person what to type or tap instead.\n"
     "- Never say what happened to a run, a ticket or a request in the facts, such as stopped, "
     'failed, waiting or created. Name the page that shows it instead, such as "Open Needs you '
     'to see them."\n'
@@ -296,6 +296,28 @@ def answer_of_envelope(
     return guarded(envelope, given)
 
 
+_COURTESY = re.compile(
+    r"^\s*(?:i(?:['’]m| am) )?happy to (?:help(?: with that)?|point you in the right direction)"
+    r"[.!]\s+(?=(?:what|which|who|where|when|how|do|would|is|are|can)\b)",
+    re.IGNORECASE,
+)
+
+
+def checked_model_reply(
+    envelope: ReplyEnvelope, request: AnswerRequest
+) -> FreeReplyAnswer | GuardCheck:
+    """If an offer blocked a clarification, try the question alone once. Check the entire
+    new reply, including every choice. The caller still verifies the words to be shown."""
+    shown = answer_of_envelope(envelope, request)
+    if shown != "offers_to_act" or envelope.form != "clarify":
+        return shown
+    intro = _COURTESY.match(envelope.text)
+    if not intro:
+        return shown
+    question = envelope.model_copy(update={"text": envelope.text[intro.end() :]})
+    return answer_of_envelope(question, request)
+
+
 def reply_to(
     request: AnswerRequest, gap: DeadEnd, chat_for: ChatFor, verify_with: ChatFor | None = None
 ) -> FreeReplyAnswer | DidntFollowAnswer:
@@ -312,7 +334,7 @@ def reply_to(
     if isinstance(envelope, ModelProblem):
         log.warning("Free reply %s fell back: call", reply_id, extra={"fell_back": "call"})
         return DidntFollowAnswer()
-    shown = answer_of_envelope(envelope, request)
+    shown = checked_model_reply(envelope, request)
     if isinstance(shown, str):
         failed: GuardCheck | VerifierFlag | None = shown
     elif shown is STILL_UNCLEAR:

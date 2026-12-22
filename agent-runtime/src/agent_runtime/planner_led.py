@@ -89,7 +89,7 @@ from agent_runtime.edits import PAUSES, RESUMES, TURNED, without_workflows
 from agent_runtime.fixed_replies import fixed_reply
 from agent_runtime.free_reply import (
     STILL_UNCLEAR,
-    answer_of_envelope,
+    checked_model_reply,
     dead_end,
     fallback_of,
     given_of,
@@ -738,7 +738,7 @@ VERIFIER_WORDS: Final[dict[VerifierFlag, str]] = {
 
 def _reply(raw: Mapping[str, Any], turn: Turn) -> Acted:
     envelope = Reply.model_validate(raw)
-    shown = answer_of_envelope(envelope, turn.request)
+    shown = checked_model_reply(envelope, turn.request)
     if isinstance(shown, str):
         return Invalid(f"The checker refused the reply ({shown}). {GUARD_WORDS[shown]}")
     if shown is not STILL_UNCLEAR:
@@ -893,8 +893,8 @@ BRIEFING_RULES: Final = (
     "- You did nothing and you change nothing: you only reply. Never describe what was or wasn't "
     "done, created, sent, posted, approved, changed, scheduled or turned on, and never say that "
     "something is done, is on, is already on or is running. Say what the person can do next.\n"
-    "- Never offer or promise to do something: no I'll, I will, let me, want me to, shall I or "
-    "keep you posted. Tell the person what to type or tap.\n"
+    "- Never offer or promise to do something: no I'll, I will, let me, want me to, shall I, "
+    "happy to or keep you posted. Tell the person what to type or tap.\n"
     "- Never write the state, version or last run of a workflow or a software, such as on, "
     "paused, turned off, stopped, behind or up to date, and never say what happened to a run, a "
     "ticket or a request. Put its name in about, and the line under the reply shows those. To "

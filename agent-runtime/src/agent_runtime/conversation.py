@@ -13,6 +13,8 @@ from pydantic import BaseModel, ConfigDict, Field
 from agent_runtime.abilities import SIGN_OFF_TARGET, approval_words, capabilities_here
 from agent_runtime.composed import (
     DAY,
+    DAY_NAMES,
+    KEY,
     SAME_PROJECT,
     TIME,
     Composed,
@@ -20,6 +22,7 @@ from agent_runtime.composed import (
     composed_request,
     correction_words,
     project_without_ticket,
+    project_word,
     search_reply,
     source_project,
     summary_pending,
@@ -33,12 +36,14 @@ from agent_runtime.contract import (
     ModelProblem,
     QuestionAnswer,
     SetupCardAnswer,
+    UnderstoodRow,
 )
 from agent_runtime.drafting import ask_model
 from agent_runtime.fixed_replies import (
-    APPROVER_READS,
-    asked_for_report_subject,
+    GO_AHEAD,
+    QUICK_READS,
     clarified_before,
+    report_question_before,
     starter_reply,
 )
 from agent_runtime.parts import all_answered, all_asked, within_abilities
@@ -54,7 +59,16 @@ from agent_runtime.plan_answers import (
 from agent_runtime.plan_changes import clarify, proposed_schedule
 from agent_runtime.plan_suggestions import KEEP_TIME, chosen_time, timing_preference
 from agent_runtime.planner import arrange, visible_words
-from agent_runtime.reading import TicketRead, render_search, render_ticket
+from agent_runtime.reading import (
+    JIRA_TICKET,
+    READ_FROM,
+    PlaceRead,
+    TicketRead,
+    render_place,
+    render_schedule,
+    render_search,
+    render_ticket,
+)
 from agent_runtime.summary import ChatFor
 from agent_runtime.task_state import task_state_on
 
@@ -112,8 +126,8 @@ _THANKS = re.compile(
     re.I,
 )
 _ACK = re.compile(
-    r"(?:yes|yeah|yep|ok(?:ay)?|sure|go ahead|sounds good|that['’]s (?:fine|right)|"
-    r"do it|(?:ok(?:ay)?[, ]+)?sounds good|looks good(?: to me)?|got it|agreed|approve it|"
+    r"(?:yes|yeah|yep|ok(?:ay)?|sure|sounds good|that['’]s (?:fine|right)|"
+    r"(?:ok(?:ay)?[, ]+)?sounds good|looks good(?: to me)?|got it|agreed|approve it|"
     r"keep (?:everything|the rest) (?:the same|as is|unchanged)|keep everything else)",
     re.I,
 )
@@ -549,11 +563,7 @@ _JIRA_QUESTION = re.compile(
 )
 
 
-def _jira_capability(request: AnswerRequest, words: str) -> Answered | None:
-    """An exploratory question asks for no task, even if the reader might see a write."""
-    match = _JIRA_QUESTION.fullmatch(words)
-    if not match or not within_abilities(match.group("action")):
-        return None
+def _jira_unavailable(request: AnswerRequest) -> Answered | None:
     ready = any(
         item.id == "jira.create" and item.state == "ready"
         for item in capabilities_here(request.ready_here)
@@ -563,6 +573,16 @@ def _jira_capability(request: AnswerRequest, words: str) -> Answered | None:
             request,
             "Creating Jira tickets isn’t available here. An Admin can check Settings.",
         )
+    return None
+
+
+def _jira_capability(request: AnswerRequest, words: str) -> Answered | None:
+    """An exploratory question asks for no task, even if the reader might see a write."""
+    match = _JIRA_QUESTION.fullmatch(words)
+    if not match or not within_abilities(match.group("action")):
+        return None
+    if unavailable := _jira_unavailable(request):
+        return unavailable
     if not request.changes_workflows:
         return _say(
             request,
@@ -575,15 +595,60 @@ def _jira_capability(request: AnswerRequest, words: str) -> Answered | None:
     )
 
 
+_WHEN = rf"(?:every|each) (?:{DAY_NAMES}|weekday|day)(?: (?:{TIME.pattern}))?"
+_RECURRING_TICKET = re.compile(
+    rf"(?i:(?:please )?(?:(?P<first>{_WHEN}),? )?"
+    r"(?P<action>(?:create|raise|file|open|draft) (?:a|an|one) (?:new )?(?:jira )?"
+    r"(?:ticket|issue)) )"
+    rf"(?P<place>(?i:in (?:jira )?(?:project )?)(?P<key>{KEY}))"
+    rf"(?i:(?: (?P<last>{_WHEN}))?)"
+)
+
+
+def recurring_ticket(words: str) -> SetupCardAnswer | None:
+    """A recurring Jira ticket with no contents yet. Hold the source and any missing
+    time open. Only the existing approval rule can remove the optional step."""
+    if "ticket" not in words.casefold() and "issue" not in words.casefold():
+        return None
+    rule = approval_words(words)
+    if rule is not None and rule.kind != "no_step":
+        return None
+    task = words if rule is None else rule.rest
+    match = _RECURRING_TICKET.fullmatch(task.rstrip(" .!,"))
+    if not match or bool(match["first"]) == bool(match["last"]):
+        return None
+    key = match["key"]
+    if not project_word(key):
+        return None
+    schedule = render_schedule(match["first"] or match["last"], words).row
+    place = render_place(PlaceRead(project=key, said=match["place"]), words).row
+    if schedule.state != "understood" or place.state != "understood":
+        return None
+    action = UnderstoodRow(
+        kind="do",
+        text=JIRA_TICKET,
+        state="understood",
+        note=READ_FROM.format(match["action"]),
+    )
+    return SetupCardAnswer(
+        name=f"Recurring ticket in {key}",
+        rows=arrange([schedule, action, place]),
+        ask_before_writes=rule is None,
+    )
+
+
 def _report_subject(request: AnswerRequest, words: str) -> Answered | None:
-    """Both a typed filter and a suggested reply can fill the report's subject. Keep the
-    summary, leave the destination and schedule open, and never add a write."""
-    if not asked_for_report_subject(request):
+    """Keep any stated frequency with the report. Never infer a day, time or destination."""
+    report = report_question_before(request)
+    if not report:
         return None
     search = search_reply(re.sub(r"^summari[sz]e ", "", words, flags=re.I))
     if search is None:
         return None
     task = f"Summarise {search.said}."
+    frequency = report["frequency"]
+    if frequency:
+        task += f" {frequency.capitalize()}."
     source = render_search(search, task).row
     if source.state != "understood" or (
         search.project and not source.text.endswith(f" in {search.project}")
@@ -594,7 +659,10 @@ def _report_subject(request: AnswerRequest, words: str) -> Answered | None:
     title = f"Summary of {source.text.split(' in ', 1)[0].lower()}"
     if len(title) > 60:
         title = "Ticket summary"
-    card = SetupCardAnswer(name=title, rows=arrange([source, summary]))
+    rows = [source, summary]
+    if frequency:
+        rows.append(render_schedule(frequency, task).row)
+    card = SetupCardAnswer(name=title, rows=arrange(rows))
     return Answered(answer=card, parts=all_answered(task), request=task, changed=["look_for"])
 
 
@@ -662,10 +730,16 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
     if start := starter_reply(request):
         parts = all_asked if start.form == "clarify" else all_answered
         return Answered(answer=start, parts=parts(request.task))
-    if not request.changes_workflows and clarified_before(request):
-        read = APPROVER_READS.get(words)
+    if clarified_before(request) and not (
+        request.facts and (request.facts.open_draft or request.facts.current_plan)
+    ):
+        read = QUICK_READS.get(words)
         if read is not None:
             return Answered(answer=read(), parts=all_answered(request.task))
+    if plan is None and request.changes_workflows and (ticket := recurring_ticket(words)):
+        return _jira_unavailable(request) or Answered(
+            answer=ticket, parts=all_answered(request.task)
+        )
     if plan is None and (capability := _jira_capability(request, simple)):
         return capability
     if not task_state_on():
@@ -723,7 +797,7 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
         r"(?:great|perfect|cool|i see|understood|that helps|makes sense|got it)", simple, re.I
     ):
         return _say(request, next_step(plan), context="plan")
-    if _ACK.fullmatch(simple):
+    if _ACK.fullmatch(simple) or GO_AHEAD.fullmatch(simple):
         if plan.schedule_choices:
             return clarify(request, "Which option should I use?", plan.schedule_choices)
         if request.previous and request.previous.kind == "refused":

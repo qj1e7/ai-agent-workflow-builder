@@ -46,6 +46,8 @@ from agent_runtime.contract import (
     WhyStoppedAnswer,
     WorkflowFact,
 )
+from agent_runtime.conversation import recurring_ticket
+from agent_runtime.planner import missing_row
 from agent_runtime.questions import COULD_NOT_ANSWER, QuestionReply
 from agent_runtime.reading import DaysRead, SearchRead, SkipRead, TaskRead, TicketRead
 from tests.fakes import ScriptedChat
@@ -81,9 +83,11 @@ def question(text: str) -> QuestionAnswer:
     return QuestionAnswer(text=text, looked_at=["watchlist"])
 
 
-def card(name: str, do: str = "Create one Jira ticket that lists them") -> SetupCardAnswer:
+def card(
+    name: str, do: str = "Create one Jira ticket that lists them", *, when: str = "Every Friday"
+) -> SetupCardAnswer:
     rows = [
-        UnderstoodRow(kind="schedule", text="Every Friday", state="understood"),
+        UnderstoodRow(kind="schedule", text=when, state="understood"),
         UnderstoodRow(kind="look_for", text="Open bugs in MOCK", state="understood"),
         UnderstoodRow(kind="do", text=do, state="understood"),
         UnderstoodRow(kind="where", text="In MOCK", state="understood"),
@@ -266,9 +270,9 @@ def test_a_free_reply_and_the_fallback_card_draw_no_crosses_as_the_portal_draws_
 
 
 def test_a_card_shows_the_portals_buttons() -> None:
-    assert words_of(Answered(answer=card("Weekly bugs"), parts=[])).endswith(
-        "[Never mind] [Set up]"
-    )
+    assert words_of(
+        Answered(answer=card("Weekly bugs", when="Every Friday at 9 am"), parts=[])
+    ).endswith("[Never mind] [Set up]")
 
 
 def test_a_software_card_shows_only_the_actions_the_person_sees() -> None:
@@ -362,7 +366,7 @@ def test_a_state_answer_shows_the_persons_own_state_as_the_portal_does() -> None
     ]
     one = CheckWorkflowsAnswer(workflow_words="the morning new-ticket check")
     assert words_of(Answered(answer=one, parts=[])) == (
-        "“Morning new-ticket check” is on. Last run Sat 14 Nov, done."
+        "This workflow is live. Last run Sat 14 Nov, done."
     )
     every = words_of(Answered(answer=CheckWorkflowsAnswer(), parts=[])).splitlines()
     assert every[0] == "You have 3 workflows. 1 stopped, 1 paused."
@@ -374,9 +378,13 @@ ONLY_PLANTED = PlannerFacts(
 )
 
 
-def test_one_workflow_is_answered_as_the_portal_says_it_with_its_name_quoted() -> None:
+def test_a_workflow_name_stays_out_of_the_status_sentence() -> None:
     shown = words_of(Answered(answer=CheckWorkflowsAnswer(), parts=[]), ONLY_PLANTED)
-    assert shown == f"“{PLANTED}” is on. It hasn’t run yet."
+    assert PLANTED not in shown
+    assert shown == (
+        "Your workflow isn’t running right now. It’s live and hasn’t had its first run. "
+        "Open the workflow below to check its schedule."
+    )
 
 
 def test_explaining_the_only_workflow_shows_its_sentence_and_several_ask_which() -> None:
@@ -416,7 +424,7 @@ def test_an_operator_sees_the_watchlist_s_time_under_a_time_of_its_own_and_no_qu
 
 
 def test_a_card_from_our_blocks_offers_the_quiet_link_to_an_operator_only():
-    shown = Answered(answer=card("Friday bugs"), parts=[])
+    shown = Answered(answer=card("Friday bugs", when="Every Friday at 9 am"), parts=[])
     assert words_of(shown, operator=True).endswith("[Set up]\n[Build it with any n8n block]")
     assert "[Build it with any n8n block]" not in words_of(shown)
 
@@ -443,7 +451,9 @@ def test_a_task_the_answer_can_t_lay_out_shows_the_drafter_s_card_to_an_operator
     assert "email it" in words_of(cant) and "n8n" not in words_of(cant)
     asked = cant.model_copy(update={"asks_for_a_task": False})
     assert words_of(asked, operator=True).endswith("[Ask the team]")
-    ours = Answered(answer=card("Friday bugs"), parts=[], asks_for_a_task=True)
+    ours = Answered(
+        answer=card("Friday bugs", when="Every Friday at 9 am"), parts=[], asks_for_a_task=True
+    )
     assert words_of(ours, operator=True).endswith("[Set up]\n[Build it with any n8n block]")
 
 
@@ -652,3 +662,77 @@ def test_the_langgraph_offer_lays_out_a_release_check_while_langgraph_isn_t_watc
 
 def test_every_count_under_needs_you_has_words_for_the_judge():
     assert set(NEEDS_WORDS) == set(NeedsYouFact.model_fields) - {"total"}
+
+
+def test_an_incomplete_ticket_shows_its_per_run_choice_and_the_open_question():
+    ticket = card("Weekly check", "Create 1 Jira ticket")
+    ticket.rows[1] = UnderstoodRow(kind="look_for", text="", state="missing")
+    reply = Answered(answer=ticket.model_copy(update={"ask_before_writes": False}))
+    shown = words_of(reply, operator=True)
+    assert "Which tickets should it find?" in shown
+    assert "Every Friday" in shown and "At what time?" in shown
+    assert "without asking an Approver" in shown and "going live" in shown
+    assert "[Set up]" not in shown and "[Never mind]" in shown
+    assert "without asking an Approver" not in words_of(Answered(answer=ticket))
+
+
+def test_the_ticket_destination_question_matches_the_card_before_a_project_is_chosen():
+    ticket = card("Stale bugs", "Create one ticket that lists them")
+    ticket.rows[3] = UnderstoodRow(kind="where", text="", state="missing")
+    shown = words_of(Answered(answer=ticket), operator=True)
+    assert "Create 1 Jira ticket in which project?" in shown
+    assert "(empty)" not in shown and "[Set up]" not in shown and "[Never mind]" in shown
+    ticket.rows[2] = UnderstoodRow(kind="do", text="Sum them up", state="understood")
+    assert "Create 1 Jira ticket" not in words_of(Answered(answer=ticket))
+
+
+@pytest.mark.parametrize(
+    ("when", "expected"),
+    [
+        ("Every Friday", ["At what time?"]),
+        ("Every weekday at 9", ["At 9:00 or 21:00?"]),
+        ("Weekly", ["Which day?", "At what time?"]),
+        ("Weekly at 9 am Singapore time", ["Which day?"]),
+        ("At 9 am", ["How often?"]),
+        ("Only run it manually", []),
+        ("Every Friday at noon", []),
+    ],
+)
+def test_only_a_card_with_a_settled_schedule_offers_setup(when: str, expected: list[str]):
+    shown = words_of(Answered(answer=card("Bugs", when=when)), operator=True)
+    assert all(question in shown for question in expected)
+    assert ("[Set up]" in shown) == (not expected)
+    assert "[Never mind]" in shown
+    if "At what time?" in expected:
+        assert "[8:00] [9:00] [13:00] [17:00] [Another time]" in shown
+    else:
+        assert "At what time?" not in shown
+
+
+def test_the_recurring_ticket_uses_the_runtime_missing_row_and_shows_both_questions():
+    ticket = recurring_ticket("Every Friday create a ticket in MOCK, no need to ask anyone")
+    assert ticket is not None and ticket.rows[1].note
+    shown = words_of(Answered(answer=ticket), operator=True)
+    assert "Which tickets should it find?" in shown and "At what time?" in shown
+    assert "(empty)" not in shown and "[Set up]" not in shown
+
+
+def test_the_standard_missing_note_is_not_a_special_instruction():
+    ticket = card("Weekly report", do="Sum them up")
+    ticket.rows[0] = missing_row("schedule")
+    ticket.rows[3] = missing_row("where")
+    shown = words_of(Answered(answer=ticket), operator=True)
+    assert "How often?" in shown and "At what time?" in shown
+    assert "Where should the result go?" in shown
+    assert "(empty)" not in shown and "[Set up]" not in shown
+    # A specific explanation for a clash must still reach the judge.
+    ticket.rows[0] = missing_row("schedule", "Choose one day, Monday or Tuesday.")
+    clash = words_of(Answered(answer=ticket), operator=True)
+    assert "Choose one day, Monday or Tuesday." in clash
+
+
+def test_an_unresolved_hour_only_appears_in_the_choices():
+    ticket = card("Weekly bugs", when="Every weekday at 9")
+    shown = words_of(Answered(answer=ticket), operator=True)
+    assert "Every weekday" in shown and "At 9:00 or 21:00?" in shown
+    assert "Every weekday at 9" not in shown

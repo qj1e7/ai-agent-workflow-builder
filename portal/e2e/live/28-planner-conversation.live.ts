@@ -407,23 +407,50 @@ test('a folded card only claims to be saved after the server confirms it and kee
   expect(writes[0]).toBe(writes[1])
 })
 
+const reportRows = (project: string, day = 'Monday') => [
+  { kind: 'schedule', text: `Every ${day} at 9 am Singapore time`, state: 'understood', note: null },
+  { kind: 'look_for', text: 'Open bug tickets in ' + project, state: 'understood', note: null },
+  { kind: 'do', text: 'Sum them up', state: 'understood', note: null },
+  { kind: 'where', text: '', state: 'missing', note: null },
+]
+
+test('a weekly report keeps its clock when the day is chosen later', async ({ page }) => {
+  await open(page)
+  const request = 'Summarise open bugs in MOCK. Weekly at 9 am Singapore time.'
+  const rows = reportRows('MOCK').map(row => row.kind === 'schedule' ? { ...row, text: 'Weekly at 9 am Singapore time' } : row)
+  const plans: unknown[] = []
+  await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: ['MOCK'] } }))
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: { ...PLAN, rows, request, name: 'TEST - please ignore', similar: null } }))
+  await page.route('**/api/v1/builder/plan', async route => {
+    plans.push(route.request().postDataJSON())
+    await route.abort()
+  })
+  await page.goto('/')
+  await ask(page, request)
+  const chat = thread(page)
+  const when = chat.locator('[data-part="When"]').last()
+  await expect(when).toContainText('Every week at 9:00, Singapore time')
+  await expect(when).toContainText('Which day?')
+  await expect(when).not.toContainText('At what time?')
+  await when.getByRole('button', { name: 'Monday', exact: true }).press('Enter')
+  await expect(when).toContainText('Every Monday at 9:00, Singapore time')
+  await expect(when).not.toContainText('Which day?')
+  await expect(chat).toContainText('Where should the result go?')
+  await expect(chat).toContainText('Pick 1 more to finish')
+  expect(plans).toEqual([])
+})
+
 test('choosing a report source checks that search and still asks where the result should go', async ({ page }) => {
   await open(page)
-  const rows = [
-    { kind: 'schedule', text: 'Every Friday at 9 am Singapore time', state: 'understood', note: null },
-    { kind: 'look_for', text: 'Open bug tickets in KAN', state: 'understood', note: null },
-    { kind: 'do', text: 'Sum them up', state: 'understood', note: null },
-    { kind: 'where', text: '', state: 'missing', note: null },
-  ]
-  const plan = { decision: 'use_one', reason: '', questions: [], agents: [{ card: {
-    card_id: 'test', name: 'TEST - please ignore',
-    inputs: [{ kind: 'jira_project', name: 'Jira project', what: 'Where to search.' }],
-    blocks: [{ tool: 'jira.search', say: 'Search Jira' }],
-  }, values: {} }] }
+  const rows = reportRows('KAN', 'Friday')
+  const plans: unknown[] = []
   const checks: unknown[] = []
   await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: ['MOCK'] } }))
   await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: { ...PLAN, name: 'Open bug report', rows, similar: null } }))
-  await page.route('**/api/v1/builder/plan', route => route.fulfill({ json: plan }))
+  await page.route('**/api/v1/builder/plan', async route => {
+    plans.push(route.request().postDataJSON())
+    await route.fulfill({ status: 503, json: { detail: 'A summary still needs a destination.' } })
+  })
   await page.route('**/api/v1/planner/check-part', async route => {
     checks.push(route.request().postDataJSON())
     await route.fulfill({ json: { state: 'fits', note: null } })
@@ -439,16 +466,216 @@ test('choosing a report source checks that search and still asks where the resul
   await expect(chat).toContainText('Where should the result go?')
   await expect(chat).not.toContainText('Which Jira project should I read from?')
   await expect(chat).not.toContainText('Create 1 Jira ticket')
+  await expect(chat).toContainText('Pick 1 more to finish')
+  expect(plans).toEqual([])
 })
+
+test('a source choice on a conversational report corrects the current chat without starting a builder request', async ({ page }) => {
+  await open(page)
+  const original = 'Summarise open bugs in OPS. Every Monday at 9 am Singapore time.'
+  const report = (project: string) => ({
+    ...PLAN, name: 'TEST - please ignore', similar: null, request: original.replace('OPS', project),
+    rows: reportRows(project),
+  })
+  const replies = [report('OPS'), aside, report('MOCK')]
+  const requests: { text: string; chat: string }[] = []
+  const plans: unknown[] = []
+  await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: ['MOCK'] } }))
+  await page.route('**/api/v1/planner/answer', async route => {
+    requests.push(route.request().postDataJSON() as { text: string; chat: string })
+    await route.fulfill({ json: replies.shift() })
+  })
+  await page.route('**/api/v1/builder/plan', async route => {
+    plans.push(route.request().postDataJSON())
+    await route.abort()
+  })
+  await page.goto('/')
+  await ask(page, original)
+  const chat = thread(page)
+  const button = chat.getByRole('button', { name: 'MOCK', exact: true })
+  await expect(button).toBeVisible()
+  await ask(page, question)
+  await expect(chat).toContainText(explanation)
+  await button.press('Enter')
+  await expect(chat).toContainText('Open bug tickets in MOCK')
+  await expect(chat).toContainText('Where should the result go?')
+  await expect(chat).not.toContainText('Create 1 Jira ticket')
+  await expect(button).toHaveCount(0)
+  expect(requests.map(request => request.text)).toEqual([original, question, 'Read from MOCK instead.'])
+  expect(new Set(requests.map(request => request.chat)).size).toBe(1)
+  expect(plans).toEqual([])
+})
+
+test('a failed project lookup can be retried and an unlisted read kept without guessing a destination', async ({ page }) => {
+  await open(page)
+  let release = (): void => undefined
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  let available = false
+  const plans: unknown[] = []
+  await page.route('**/api/v1/tools', async route => {
+    await waiting
+    if (!available) await route.fulfill({ status: 503, json: { detail: 'Unavailable' } })
+    else await route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: ['MOCK'] } })
+  })
+  const report = { ...PLAN, name: 'Open bugs', rows: reportRows('OPS'), similar: null }
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: report }))
+  await page.route('**/api/v1/builder/plan', async route => {
+    plans.push(route.request().postDataJSON())
+    await route.abort()
+  })
+  await page.goto('/')
+  await ask(page, 'TEST - please ignore. Summarise open bugs in OPS every Monday at 9 am.')
+  const chat = thread(page)
+  await expect(chat).toContainText('Checking the team’s Jira projects')
+  await expect(chat).toContainText('Where should the result go?')
+  release()
+  await expect(chat).toContainText('I couldn’t check the team’s projects.', { timeout: 20_000 })
+  available = true
+  await chat.getByRole('button', { name: 'Try again' }).click()
+  await chat.getByRole('button', { name: 'Keep OPS' }).click()
+  await expect(chat).not.toContainText('Which Jira project should I read from?')
+  await expect(chat).toContainText('Open bug tickets in OPS')
+  await expect(chat).toContainText('Pick 1 more to finish')
+  await expect(chat).not.toContainText('Create 1 Jira ticket')
+  expect(plans).toEqual([])
+})
+
+test('keeping a read project survives a question, schedule and title change only on this report', async ({ page }) => {
+  await open(page)
+  const initial = 'Summarise open bugs in OPS every Monday at 9 am.'
+  const report = { ...PLAN, name: 'Open bugs', rows: reportRows('OPS'), similar: null }
+  const request = initial.replace('Monday', 'Friday')
+  const friday = { ...report, rows: reportRows('OPS', 'Friday'), request }
+  const replies = [
+    { ...report, request: initial },
+    aside,
+    friday,
+    { ...friday, name: 'Friday bugs', request: request + ' Call it Friday bugs.' },
+    { ...report, name: 'Next report', request: null },
+  ]
+  const plans: unknown[] = []
+  await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: ['MOCK'] } }))
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: replies.shift() }))
+  await page.route('**/api/v1/builder/plan', async route => {
+    plans.push(route.request().postDataJSON())
+    await route.abort()
+  })
+  await page.goto('/')
+  await ask(page, initial)
+  const chat = thread(page)
+  const keep = chat.getByRole('button', { name: 'Keep OPS' })
+  await keep.press('Enter')
+  await expect(keep).toHaveCount(0)
+  await ask(page, question)
+  await expect(chat).toContainText(explanation)
+  await ask(page, 'Make it Friday instead.')
+  await expect(chat).toContainText('Every Friday')
+  await expect(keep).toHaveCount(0)
+  await ask(page, 'Call it Friday bugs.')
+  await expect(chat.getByRole('heading', { name: 'Friday bugs' })).toBeVisible()
+  await expect(keep).toHaveCount(0)
+  await expect(chat).toContainText('Pick 1 more to finish')
+  await ask(page, 'A different report on open bugs in OPS.')
+  await expect(chat.getByRole('heading', { name: 'Next report' })).toBeVisible()
+  await expect(keep).toBeVisible()
+  expect(plans).toEqual([])
+})
+
+for (const pick of ['MOCK', 'OPS']) {
+  test('a ticket destination picked on the first card waits for agreement in ' + pick, async ({ page }) => {
+    await open(page)
+    const search = (key: string) => `Bug tickets in ${key}, with no update for 10 days`
+    const action = 'Create one ticket that lists them'
+    const rows = [
+      { kind: 'schedule', text: 'Every weekday at 3 pm', state: 'understood', note: null },
+      { kind: 'look_for', text: search('MOCK'), state: 'understood', note: null },
+      { kind: 'do', text: action, state: 'understood', note: null },
+      { kind: 'where', text: '', state: 'missing', note: null },
+    ]
+    const plans: unknown[] = []
+    const checks: unknown[] = []
+    await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: ['MOCK', 'OPS'] } }))
+    await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: { ...PLAN, name: 'TEST - please ignore', similar: null, rows } }))
+    await page.route('**/api/v1/drafts/*', route => route.fulfill({ json: {} }))
+    await page.route('**/api/v1/planner/check-part', route => {
+      checks.push(route.request().postDataJSON())
+      return route.fulfill({ json: { state: 'fits', note: null } })
+    })
+    await page.route('**/api/v1/builder/plan', route => {
+      plans.push(route.request().postDataJSON())
+      const card = { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }
+      return route.fulfill({ json: { decision: 'use_one', reason: '', questions: [], agents: [{ card, values: {} }] } })
+    })
+    await page.goto('/')
+    await ask(page, 'Every weekday at 3pm, find bug tickets in MOCK with no update for 10 days and create one ticket that lists them')
+    const chat = thread(page)
+    await expect(chat).toContainText('Create 1 Jira ticket in which project?')
+    await expect(chat.getByRole('button', { name: 'Set it up' })).toHaveCount(0)
+    await chat.getByRole('button', { name: 'OPS', exact: true }).press('Enter')
+    await expect(chat).toContainText('Which project should I use for both steps?', { timeout: 5000 })
+    await expect(chat).toContainText('Pick 1 more to finish')
+    await expect(chat.getByRole('button', { name: 'Set it up' })).toHaveCount(0)
+    expect(plans).toEqual([])
+    await chat.getByRole('button', { name: 'Use ' + pick + ' for both' }).press('Enter')
+    await expect(chat).toContainText(search(pick))
+    await expect(chat).toContainText('Create 1 Jira ticket in ' + pick)
+    await expect(chat.getByRole('button', { name: 'Remove the step' })).toBeVisible()
+    await expect(chat.getByRole('button', { name: 'Set it up' })).toBeEnabled()
+    expect(checks).toEqual(pick === 'MOCK' ? [] : [{ kind: 'look_for', text: search(pick) }])
+    expect(plans).toEqual([{ task: `Find bug tickets in ${pick}, with no update for 10 days. ${action}.` }])
+  })
+}
+
+for (const [kind, pick] of [['summary', 'MOCK'], ['summary', 'OPS'], ['list', 'OPS']] as const) {
+  test(`a ticket ${kind} waits for one project before it previews both steps in ${pick}`, async ({ page }) => {
+    await open(page)
+    const search = (key: string) => kind === 'list' ? `bug tickets in ${key}, with no update for 10 days` : `open bug tickets in ${key}`
+    const action = kind === 'list' ? 'Create one ticket that lists them' : 'Create one ticket that sums them up'
+    const report = (source: string, target: string) => ({
+      ...PLAN, name: 'TEST - please ignore', similar: null,
+      request: `Find ${search(source)}. Every Monday at 9 am. ${action} in ${target}.`,
+      rows: [
+        { kind: 'schedule', text: 'Every Monday at 9 am', state: 'understood', note: null },
+        { kind: 'look_for', text: search(source), state: 'understood', note: null },
+        { kind: 'do', text: action, state: 'understood', note: null },
+        { kind: 'where', text: 'Jira project ' + target, state: 'understood', note: null },
+      ],
+    })
+    const replies = [report('MOCK', 'OPS'), aside, report(pick, pick)]
+    const messages: string[] = []
+    const projects = pick === 'OPS' ? ['OPS'] : ['MOCK', 'OPS']
+    await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: projects } }))
+    await page.route('**/api/v1/planner/answer', route => {
+      messages.push((route.request().postDataJSON() as { text: string }).text)
+      return route.fulfill({ json: replies.shift() })
+    })
+    const plans: unknown[] = []
+    await page.route('**/api/v1/builder/plan', async route => {
+      plans.push(route.request().postDataJSON())
+      const card = { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }
+      await route.fulfill({ json: { decision: 'use_one', reason: '', questions: [], agents: [{ card, values: {} }] } })
+    })
+    await page.goto('/')
+    await ask(page, `Put the ${kind} in one new Jira ticket in OPS.`)
+    const chat = thread(page)
+    await expect(chat).toContainText('Which project should I use for both steps?')
+    await expect(chat).toContainText('Pick 1 more to finish')
+    await expect(chat.getByRole('button', { name: 'Set it up' })).toHaveCount(0)
+    await expect(chat.getByRole('button', { name: /^Use .* for both$/ })).toHaveCount(projects.length)
+    if (projects.length === 1) await expect(chat).toContainText('only OPS is on the team’s list for new tickets')
+    await ask(page, question)
+    await expect(chat).toContainText(explanation)
+    expect(plans).toEqual([])
+    await chat.getByRole('button', { name: 'Use ' + pick + ' for both' }).press('Enter')
+    await expect(chat.getByRole('button', { name: 'Remove the step' })).toBeVisible()
+    expect(messages.at(-1)).toBe('Use ' + pick + ' for both.')
+    expect(plans).toEqual([{ task: `Find ${search(pick)}. ${action}. Where it goes: Jira project ${pick}.` }])
+  })
+}
 
 test('a report in a known project waits for the destination before building any steps', async ({ page }) => {
   await open(page)
-  const rows = [
-    { kind: 'schedule', text: 'Every Monday at 9 am Singapore time', state: 'understood', note: null },
-    { kind: 'look_for', text: 'Open bug tickets in MOCK', state: 'understood', note: null },
-    { kind: 'do', text: 'Sum them up', state: 'understood', note: null },
-    { kind: 'where', text: '', state: 'missing', note: null },
-  ]
+  const rows = reportRows('MOCK')
   const report = { ...PLAN, name: 'Open bug report', rows, similar: null }
   const request = 'Summarise open bugs in MOCK in one new ticket in MOCK every Monday at 9 am Singapore time.'
   const destination = { ...report, request, rows: [

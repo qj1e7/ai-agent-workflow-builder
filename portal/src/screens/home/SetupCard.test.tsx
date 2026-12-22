@@ -239,6 +239,33 @@ describe('the Jira step of the set-up card', () => {
         .replace(/<[^>]*$/, '') ?? '',
     )
 
+  it('keeps a weekly time visible while asking only for the day', () => {
+    const form = cardFrom('Bug list', [
+      { kind: 'schedule', text: 'Weekly at 9 am Singapore time', state: 'understood', note: null },
+      ...ROWS.slice(1),
+    ], 'Weekly at 9 am Singapore time')
+    const start = { form, plan: null, draftId: null, similar: null }
+    const when = partText(render(<SetupCard start={start} />), 'When')
+    expect(when).toContain('Every week at 9:00, Singapore time')
+    expect(when).toContain('Which day?')
+    expect(when).not.toContain('How often?')
+    expect(when).not.toContain('At what time?')
+  })
+
+  it('keeps the day, but leaves the time and zone open when two times clash', () => {
+    const form = cardFrom('Bug list', [
+      { kind: 'schedule', text: '', state: 'missing', note: null },
+      ...ROWS.slice(1),
+    ], 'Every Friday at 9am and 5pm list open tickets', [
+      { text: '9am and 5pm', mark: 'cant', reason: 'one_time', note: null, choices: ['9am', '5pm'] },
+    ])
+    const start = { form, plan: null, draftId: null, similar: null }
+    const when = partText(render(<SetupCard start={start} />), 'When')
+    expect(when).toContain('Every Friday')
+    expect(when).toContain('9:00 or 17:00?')
+    expect(when).not.toContain('Singapore time')
+  })
+
   it('asks which project in the Then row, with the platform’s projects as buttons and a link to type another', () => {
     const html = render(planned(reply, TICKET), { projects: ['MOCK'] })
     const then = partText(html, 'Then')
@@ -272,6 +299,24 @@ describe('the Jira step of the set-up card', () => {
       return render(<SetupCard start={{ form, plan: { task: taskWithoutSchedule(form.rows), answer: TICKET_PLAN }, draftId: null, similar: null }} />, { projects: ['MOCK'], kept })
     }
     const step = (html: string) => text(/<li[^>]*data-part="approval-step-0"[\s\S]*?<\/li>/.exec(html)?.[0] ?? '')
+
+    it('shows the named day and the requested approval choice before a search is known', () => {
+      const form = cardFrom('Recurring ticket in OPS', [
+        { kind: 'schedule', text: 'Every Friday', state: 'understood', note: null },
+        { kind: 'look_for', text: '', state: 'missing', note: null },
+        { kind: 'do', text: 'Create 1 Jira ticket', state: 'understood', note: null },
+        { kind: 'where', text: 'Jira project OPS', state: 'understood', note: null },
+      ], 'Every Friday create a ticket in OPS, no need to ask anyone')
+      const start = { form, plan: null, draftId: null, similar: null }
+      const html = render(<SetupCard start={{ ...start, form: removeStep(form, true, true) }} />)
+      expect(partText(html, 'When')).toContain('Every Friday')
+      expect(partText(html, 'When')).toContain('Singapore time')
+      expect(partText(html, 'When')).toContain('At what time?')
+      expect(partText(html, 'Then')).toContain('without asking an Approver')
+      expect(partText(html, 'Then')).toContain('going live')
+      expect(buttons(html)).not.toContain('Set it up')
+      expect(text(render(<SetupCard start={start} />))).not.toContain('without asking an Approver')
+    })
 
     it('shows one row for the plan’s write, with what it does and Remove the step', () => {
       const html = open()
@@ -521,9 +566,27 @@ describe('a choice shows in its row whatever state the row was in', () => {
     const start: CardStart = { form, plan: { task: taskWithoutSchedule(form.rows), answer: plan }, draftId: null, similar: null }
     const html = render(<SetupCard start={start} />, { projects: ['MOCK'] })
     expect(partText(html, 'Watch')).toContain('Which Jira project should I read from?')
+    expect(partText(html, 'Watch')).toContain('Keep KAN')
+    expect(partText(html, 'Watch')).toContain('MOCK')
+    expect(text(html)).toContain('Pick 2 more to finish')
     expect(partText(html, 'Then')).toContain('Where should the result go?')
     expect(text(html)).not.toContain('Create 1 Jira ticket')
     expect(text(html)).not.toContain('Each ticket needs')
+    const subject = rows.map(row => row.kind === 'look_for' ? { ...row, text: 'Open bug tickets' } : row)
+    const blank = cardFrom('Open bugs', subject, 'Summarise open Jira bugs.', [])
+    const unlisted = render(<SetupCard start={{ ...start, form: blank, plan: null }} />, { projects: ['MOCK'] })
+    expect(partText(unlisted, 'Watch')).toContain('Which Jira project should I read from?')
+    expect(buttons(unlisted)).toContain('MOCK')
+    expect(partText(unlisted, 'Watch')).not.toContain('Keep')
+    expect(partText(unlisted, 'Then')).toContain('Where should the result go?')
+    const stale = answer([], ['jira.create_ticket'])
+    for (const projects of [undefined, [], ['MOCK'], ['KAN']]) {
+      const reopened = { ...start, plan: { task: taskWithoutSchedule(form.rows), answer: stale } }
+      const shown = text(render(<SetupCard start={reopened} />, projects ? { projects } : {}))
+      expect(shown).toContain('Where should the result go?')
+      expect(shown).not.toContain('Create 1 Jira ticket')
+      expect(shown).not.toContain('Ask an Approver')
+    }
   })
 
   it('shows a project picked while the Where part already said “In Jira”, with Change', () => {

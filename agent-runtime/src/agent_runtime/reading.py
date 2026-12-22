@@ -662,6 +662,9 @@ SHOWS_VOCAB: Final[dict[Detail, frozenset[str]]] = {
 "finished" is not a detail word: "finished by this Friday" is a due date, which no structure
 holds, so it must come back."""
 PLACE_VOCAB: Final = words("jira project projects board in into to put puts goes go file")
+JIRA_TICKET: Final = "Create 1 Jira ticket"
+"""A ticket request that specifies no list, count or summary."""
+
 CREATE_PHRASE: Final = re.compile(
     r"\b(?:(?:create|creates|make|makes|raise|raises|file|files|log|logs|open|opens|draft|"
     r"drafts|propose|proposes|submit|submits|add|adds|generate|generates|write|writes|put|"

@@ -243,7 +243,8 @@ def silent() -> str:
         return f"http://127.0.0.1:{taken.getsockname()[1]}"
 
 
-@pytest.fixture(scope="module")
+# Each client starts background workers. Close it before the next test clears the same tables.
+@pytest.fixture
 def alone(postgres: PostgresUrls, silent: str) -> Iterator[TestClient]:
     """platform-api with every real client it has, while every other service is silent."""
     truncate_all(postgres.owner)
@@ -369,7 +370,7 @@ def test_a_sign_in_provider_that_is_silent_is_outside():
     assert causes(client, "GET", ME, **sent) == {("5xx", "ours")}, "it asked nobody this time"
 
 
-@pytest.fixture(scope="module")
+@pytest.fixture
 def unconnected(postgres: PostgresUrls) -> Iterator[TestClient]:
     """platform-api with no n8n and no sealing key."""
     truncate_all(postgres.owner)

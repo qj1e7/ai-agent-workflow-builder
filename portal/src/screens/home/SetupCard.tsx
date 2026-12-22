@@ -50,8 +50,13 @@ import {
   EACH_TICKET_WAITS,
   removeStep,
   stepRemoved,
+  stepRemovedByWords,
   isChosenProject,
   needsSummaryDestination,
+  needsTicketProject,
+  summarySearch,
+  conflictingReportProjects,
+  READ_PROJECT_QUESTION,
   JIRA_CHOICE,
   PROJECT_BOX,
   REPO_CHOICE,
@@ -88,7 +93,7 @@ import {
   type CardPhase,
 } from './card'
 import { DiscardDialog } from '../workflows/Sections'
-import { CardMemoryContext, type Keeping } from './cardMemory'
+import { CardMemoryContext, PriorSearch, type Keeping } from './cardMemory'
 import { useHandOver } from './handOver'
 import { ASKED_NEXT, partMark, type Mark } from './parts'
 import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP, stepWords } from './approvalStep'
@@ -97,6 +102,7 @@ import { CardLive, CardUpdated, useMainButton } from './primary'
 import { DraftSaveProblem, SAVED_DRAFTS } from './SavedDrafts'
 import styles from './SetupCard.module.css'
 import { teamPlace, teamTime } from '../workflows/times'
+import { clockWords } from '../software/software'
 
 /** Where a set-up card starts: the Planner's rows, or a saved draft. */
 export interface CardStart {
@@ -465,9 +471,16 @@ function KeptAsSaid({ constraints }: Pick<Form, 'constraints'>) {
   )
 }
 
-export function SetupCard({ start, anyBlock = null }: { start: CardStart; anyBlock?: ReactNode }) {
+interface SetupProps {
+  start: CardStart
+  anyBlock?: ReactNode
+  /** A report composed in this chat can correct a project without losing the other turns. */
+  correctProject?: ((text: string) => void) | null
+}
+
+export function SetupCard({ start, anyBlock = null, correctProject = null }: SetupProps) {
   const live = useContext(CardLive)
-  const card = <SettingUp start={start} anyBlock={anyBlock} />
+  const card = <SettingUp start={start} anyBlock={anyBlock} correctProject={correctProject} />
   return (
     <>
       {live ? <KeptAsSaid constraints={start.form.constraints} /> : null}
@@ -496,7 +509,7 @@ function repoFind(software: string | null, notAllowed: boolean, found: ReturnTyp
   return { state: 'found', matches: answer.matches.map((match) => ({ repo: match.repo, what: match.what, searched: match.found_by === 'github_search', stars: match.stars ?? null })) }
 }
 
-function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode }) {
+function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   const main = useMainButton()
   const live = useContext(CardLive)
   const memory = useContext(CardMemoryContext)
@@ -537,7 +550,8 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const library = useAgentCards()
   const me = useMe()
   const tools = useTools()
-  const { data: availableProjects } = useJiraProjects()
+  const projectList = useJiraProjects()
+  const availableProjects = projectList.data
   const projects = availableProjects ?? NO_PROJECTS
   const teamProject = useTeamDefaults().data?.rows.find((row) => row.key === 'jira_project')?.value ?? null
   const latch = useLatch()
@@ -549,7 +563,18 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   // A project picked on the card is not part of the request the plan answers, so picking it never asks the Planner again.
   const planRows = form.rows.filter((row) => !isChosenProject(row, form))
   // An empty task also keeps a cached failure for an unfinished summary out of this card.
-  const task = needsSummaryDestination(planRows, availableProjects) ? '' : taskWithoutSchedule(planRows)
+  const conflict = conflictingReportProjects(form.rows)
+  const pendingTicket = needsTicketProject(form.rows)
+  const task = conflict || pendingTicket || needsSummaryDestination(planRows) ? '' : taskWithoutSchedule(planRows)
+  // The list names write destinations. A read can use another project that Jira can see.
+  const summary = summarySearch(planRows)
+  const source = summary?.key ?? null
+  const priorSearch = useContext(PriorSearch)
+  const [keptSource, setKeptSource] = useState(() => {
+    const confirmed = kept ? kept.keptSource : priorSearch
+    return source && confirmed === source ? source : null
+  })
+  const checkSource = !!summary && !projectList.isError && projects.length > 0 && (!source || (source !== keptSource && !projects.includes(source)))
   const rowsReady = task !== '' && cardBlockers(planRows.filter((row) => !(row.kind === 'where' && row.state === 'missing'))).length === 0
   const planned = start.plan?.task === task ? start.plan.answer : undefined
   const planQuery = usePlanFor(task, rowsReady && phase.kind === 'open', planned)
@@ -590,7 +615,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   // removes the step, or travels to another card or a reopened draft.
   const [allowsNotice, allowNotice] = useState(false)
   const needsNotice = notice && !allowsNotice
-  const openCount = openPartsFor(form, plan, matches) + (needsNotice ? 1 : 0)
+  const openCount = openPartsFor(form, plan, matches) + (needsNotice ? 1 : 0) + (checkSource || conflict ? 1 : 0)
   useEffect(() => {
     memory.open.set(openCount)
   }, [memory, openCount])
@@ -630,7 +655,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     if (now.phase.kind !== 'open' || settingUp.current || now.keeping !== 'keeps' || session.cacheScope() !== owner) return null
     const saved = draft.current ?? newIdempotencyKey()
     draft.current = saved
-    memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps', edited })
+    memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps', edited, keptSource })
     const pending = { kind: 'saving' } as const
     memory.save.set(pending)
     return draftOrder.saved(saveDraft.mutateAsync({ draftId: saved, draft: { content: draftContent(now.form, now.plan) } })).then(
@@ -658,7 +683,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   })
 
   useEffect(() => {
-    memory.keep({ form, draft: draft.current, phase, keeping, edited })
+    memory.keep({ form, draft: draft.current, phase, keeping, edited, keptSource })
   })
 
   const made = held.kind === 'creating' ? press.made : undefined
@@ -956,12 +981,19 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
       />
     ) : null
   const whenQs = questions.filter((q): q is Extract<Question, { kind: 'when' }> => q.kind === 'when')
+  const { often, day, at } = form.when
+  const repeat = often === 'week' && day ? `Every ${upperFirst(day)}` : often && often !== 'manual' ? OFTEN_NAMES[often] : ''
+  const conflictingTimes = whenQs.some(q => q.field === 'at') && form.marked.some(part => part.mark === 'cant' && part.reason === 'one_time')
+  const partialWhen = at && !problems.at && !conflictingTimes
+    ? `${repeat ? `${repeat} at` : 'At'} ${clockWords(at)}, ${teamTime()}`
+    : repeat && !conflictingTimes ? `${repeat}, ${teamTime()}` : repeat
   const whenPiece =
     whenQs.length > 0
       ? {
           mark: 'ask' as const,
           body: (
             <>
+              {partialWhen ? <span>{partialWhen}</span> : null}
               {whenQs.map((q) => (
                 <span key={q.field} className={styles['piece']}>
                   {asked(
@@ -1029,41 +1061,112 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   }
   const projectPicks = (choices: readonly string[]): readonly KeyPick[] => choices.map((key) => ({ key, label: key }))
 
+  const readInstead = (index: number, row: Row, key: string) => {
+    if (row !== summary?.row) return
+    if (correctProject && !edited && /^[A-Z][A-Z0-9]{1,9}$/.test(key)) {
+      correctProject(source ? `Read from ${key} instead.` : `Read from ${key}.`)
+      return
+    }
+    // Local edits, saved drafts and cards outside this chat use the normal row check.
+    changePart(index, source ? row.text.slice(0, -source.length) + key : `${row.text} in ${key}`)
+  }
+
+  const chooseForBoth = (key: string) => {
+    if (!conflict || !conflict.includes(key) || !projects.includes(key)) return
+    // A card with local edits must keep them. A chat correction would rebuild it from the previous turn.
+    const pickedHere = form.rows.some(row => isChosenProject(row, form))
+    if (correctProject && !edited && !pickedHere) {
+      correctProject(`Use ${key} for both.`)
+      return
+    }
+    if (key === conflict[1]) {
+      const index = form.rows.findIndex(row => row.kind === 'look_for')
+      const search = form.rows[index]
+      if (search) changePart(index, search.text.replace(` in ${conflict[0]}`, ` in ${key}`))
+    } else if (pickedHere) {
+      focusNext.current = true
+      edit(before => chooseProject(clearProject(before), key))
+    } else {
+      changePart(form.rows.findIndex(row => row.kind === 'where'), `Jira project ${key}`)
+    }
+  }
+
+  const projectStatus = projectList.isPending ? <span className={styles['pnote']} role="status">Checking the team’s Jira projects…</span> : projectList.isError ? (
+    <span className={styles['pnote']} role="alert">
+      I couldn’t check the team’s projects. <button type="button" className={styles['link']} disabled={projectList.isFetching} onClick={() => void projectList.refetch()}>Try again</button>
+    </span>
+  ) : null
+
   const rowPiece = (row: Row, index: number): { readonly mark: Mark; readonly body: ReactNode } => {
     const project = questions.find((q): q is Extract<Question, { kind: 'project' }> => q.kind === 'project' && q.index === index)
-    if (row.state === 'missing' && project)
+    if (row.state === 'missing' && project) {
+      if (pendingTicket && projectStatus) return { mark: 'ask', body: projectStatus }
       return { mark: 'ask', body: asked(project.words, <KeyAsk labelId={`${id}-q-project`} kind="jira_project" picks={projectPicks(project.choices)} other="Another project" boxLabel={PROJECT_BOX} onChoose={chooseJira} />, 'q-project') }
-    if (isChosenProject(row, form))
-      return {
-        mark: 'ok',
-        body: (
-          <>
-            <span>{`Create 1 Jira ticket in ${form.typed[JIRA_CHOICE] ?? ''}`}</span>
-            <button type="button" className={styles['link']} onClick={reopenProject}>
-              Change<span className="visually-hidden"> the Jira project</span>
-            </button>
-            {isDefaultProject(form) ? <span className={styles['pnote']}>{FROM_TEAM_DEFAULT}</span> : null}
-          </>
-        ),
-      }
+    }
+    const chosen = isChosenProject(row, form) ? (
+      <>
+        <span>{`Create 1 Jira ticket in ${form.typed[JIRA_CHOICE] ?? ''}`}</span>
+        <button type="button" className={styles['link']} onClick={reopenProject}>
+          Change<span className="visually-hidden"> the Jira project</span>
+        </button>
+        {isDefaultProject(form) ? <span className={styles['pnote']}>{FROM_TEAM_DEFAULT}</span> : null}
+      </>
+    ) : null
+    if (chosen && !conflict) return { mark: 'ok', body: chosen }
     if (row.state === 'missing') {
       const row_ = askedRow(index)
       return row_ ? { mark: 'ask', body: asked(row_.words, <>{chipOf(row, index)}{editorOf(index)}</>, `q-row-${String(index)}`) } : { mark: 'later', body: <span className="muted">{ASKED_NEXT}</span> }
     }
     const note = noteOf(row)
+    const search = row === summary?.row
+    const both = row.kind === 'where' && conflict ? conflict.filter(key => projects.includes(key)) : null
+    const choosing = (search && checkSource) || !!both
     return {
-      mark: row.state === 'cant_do' ? 'no' : row.state === 'checking' ? 'later' : 'ok',
+      mark: row.state === 'cant_do' ? 'no' : row.state === 'checking' ? 'later' : choosing ? 'ask' : 'ok',
       body: (
         <>
-          {chipOf(row, index)}
+          {chosen ?? chipOf(row, index)}
           {row.state === 'changed' ? <Pill tone="quiet">I guessed</Pill> : null}
           {note ? <span className={styles['pnote']}>{note}</span> : null}
+          {!plan && stepRemovedByWords(form) && row.kind === 'do' && row.state === 'understood' && row.text === 'Create 1 Jira ticket' ? (
+            <span className={styles['pnote']}>Each run would create a ticket without asking an Approver. Your team’s rules for going live still apply.</span>
+          ) : null}
           {row.state === 'cant_do' && canDrop(form.rows, index) ? (
             <button type="button" className={styles['link']} onClick={() => leaveOut(index)}>
               Leave it out
             </button>
           ) : null}
           {editorOf(index)}
+          {search || both ? projectStatus : null}
+          {search && availableProjects?.length === 0 ? <span className={styles['pnote']}>No Jira projects are listed. You can change the search above.</span> : null}
+          {both && projectList.isSuccess && editing !== index ? (
+            <>
+              <span className={styles['pnote']}>
+                This agent needs one Jira project for the search and the new ticket.
+                {both.length === 1 ? ` Of these two, only ${both[0]} is on the team’s list for new tickets.` : ''}
+              </span>
+              {both.length > 0 ? asked(
+                'Which project should I use for both steps?',
+                <span className={styles['pick']} role="group" aria-labelledby={`${id}-q-both`}>
+                  {both.map(key => <button type="button" key={key} className={styles['choice']} onClick={() => chooseForBoth(key)}>Use {key} for both</button>)}
+                </span>,
+                'q-both',
+              ) : <span className={styles['pnote']}>Neither project is on the team’s list. Change the search or the ticket project.</span>}
+            </>
+          ) : null}
+          {search && checkSource && editing !== index ? (
+            <>
+              {source ? <span className={styles['pnote']}>{source} isn’t on the team’s list. You can keep it if Jira can read it.</span> : null}
+              {asked(
+                READ_PROJECT_QUESTION,
+                <span className={styles['pick']} role="group" aria-labelledby={`${id}-q-source`}>
+                  {projects.map(key => <button type="button" key={key} className={styles['choice']} onClick={() => readInstead(index, row, key)}>{key}</button>)}
+                  {source ? <button type="button" className={styles['choice']} onClick={() => { focusNext.current = true; setKeptSource(source) }}>Keep {source}</button> : null}
+                </span>,
+                'q-source',
+              )}
+            </>
+          ) : null}
         </>
       ),
     }
