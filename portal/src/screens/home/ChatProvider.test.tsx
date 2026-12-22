@@ -6,7 +6,7 @@ import { ApiProvider } from '../../api/context'
 import { createDevSession } from '../../api/session'
 import type { PlannerReply } from '../../api/types'
 import { EMPTY_FORM } from './card'
-import { ChatProvider, clearAfterSaves, DRAFT_NOT_SAVED, DRAFT_SAVED, newWorkflowOf, OUTCOME_UNKNOWN, SEND_FAILED, sendProblem, useChat, type Chat } from './ChatProvider'
+import { ChatProvider, clearAfterSaves, DRAFT_NOT_SAVED, DRAFT_SAVED, newWorkflowOf, OUTCOME_UNKNOWN, RATE_LIMITED, SEND_FAILED, sendProblem, useChat, type Chat } from './ChatProvider'
 import { newCardMemory } from './cardMemory'
 import { desksReducer, type Desks } from './chatState'
 
@@ -156,7 +156,7 @@ describe('New workflow from Workflows (review F05)', () => {
 
 describe('what a failed send says (C11)', () => {
   it('says nothing happened only when the platform refused it, and otherwise that it may have gone through', () => {
-    expect(sendProblem(new ApiError(429, { detail: 'Too many' }))).toBe(SEND_FAILED)
+    expect(sendProblem(new ApiError(429, { detail: 'Too many' }))).toBe(RATE_LIMITED)
     expect(sendProblem(new ApiError(404, null))).toBe(SEND_FAILED)
     expect(sendProblem(new ApiError(500, null))).toBe(OUTCOME_UNKNOWN)
     expect(sendProblem(new ApiError(504, null))).toBe(OUTCOME_UNKNOWN)

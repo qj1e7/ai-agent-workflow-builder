@@ -11,6 +11,7 @@ import type {
   RowKind,
   RowState,
   ScheduleIn,
+  SetupCardReply,
   ToolId,
   UseCaseCreated,
 } from '../../api/types'
@@ -60,6 +61,8 @@ export interface Form {
   readonly carriedOn: boolean
   /** Each part of their request the Planner marked with a cross or a question (spec 6.5). A tick needs no keeping, since the rows hold what it will do. */
   readonly marked: readonly PartView[]
+  /** Stated restrictions travel with the saved plan. A Teams exception is never preselected. */
+  readonly constraints?: SetupCardReply['constraints']
 }
 
 export const EMPTY_WHEN: When = { often: '', day: '', at: '', filledFrom: null }
@@ -907,12 +910,19 @@ function isRow(value: unknown): value is Row {
   return isRecord(value) && KINDS.includes(value['kind'] as RowKind) && isString(value['text']) && ROW_STATES.includes(value['state'])
 }
 
+function validConstraints(value: unknown): boolean {
+  return value === undefined || (Array.isArray(value) && value.length <= 8 && value.every((item: unknown) =>
+    isRecord(item) && isString(item['text']) && item['text'].length <= 200 &&
+    (item['note'] === null || (isString(item['note']) && item['note'].length <= 300))))
+}
+
 function isForm(value: unknown): value is Form {
   if (!isRecord(value) || !STEPS.includes(value['step']) || !isString(value['text']) || !isString(value['name'])) return false
   const when = value['when']
   return (
     Array.isArray(value['rows']) &&
     value['rows'].every(isRow) &&
+    validConstraints(value['constraints']) &&
     isRecord(value['typed']) &&
     Object.values(value['typed']).every(isString) &&
     isRecord(when) &&

@@ -89,7 +89,7 @@ import { useHandOver } from './handOver'
 import { ASKED_NEXT, partMark, type Mark } from './parts'
 import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP, stepWords } from './approvalStep'
 import { crossParts, PartsList, type Part } from './PartsList'
-import { CardLive, useMainButton } from './primary'
+import { CardLive, CardUpdated, useMainButton } from './primary'
 import { SAVED_DRAFTS } from './SavedDrafts'
 import styles from './SetupCard.module.css'
 import { teamPlace, teamTime } from '../workflows/times'
@@ -115,6 +115,7 @@ const picked = (before: Keeping): Keeping => (before === 'handed_over' ? before 
 export const SETTLED_KEEPS = `Saved as a draft. Open it from ${SAVED_DRAFTS} on Home to carry on.`
 const SETTLED: Readonly<Record<Keeping, string>> = {
   keeps: SETTLED_KEEPS,
+  updated: 'The updated plan is below.',
   unpicked: 'You didn’t pick this, so it wasn’t saved.',
   handed_over: 'Building it with any n8n block instead, so this card isn’t saved.',
 }
@@ -442,10 +443,33 @@ export type Phase = CardPhase
  */
 /** `anyBlock` sits under the card while it is open, and goes with it once it is set up, dropped or no longer the live card. */
 const NO_PROJECTS: readonly string[] = []
+/** Put restrictions ahead of the card, including on a reopened draft. */
+function KeptAsSaid({ constraints }: Pick<Form, 'constraints'>) {
+  if (!constraints?.length) return null
+  return (
+    <div className={styles['instructions']}>
+      <p>Your instructions</p>
+      <ul>
+        {constraints.map((constraint, index) => (
+          <li key={`${String(index)}-${constraint.text}`}>
+            {constraint.text}
+            {constraint.note ? <p className="muted">{constraint.note}</p> : null}
+          </li>
+        ))}
+      </ul>
+    </div>
+  )
+}
 
 export function SetupCard({ start, anyBlock = null }: { start: CardStart; anyBlock?: ReactNode }) {
-  if (start.similar) return <AlreadyHave similar={start.similar} card={<SettingUp start={start} anyBlock={anyBlock} />} />
-  return <SettingUp start={start} anyBlock={anyBlock} />
+  const live = useContext(CardLive)
+  const card = <SettingUp start={start} anyBlock={anyBlock} />
+  return (
+    <>
+      {live ? <KeptAsSaid constraints={start.form.constraints} /> : null}
+      {start.similar ? <AlreadyHave similar={start.similar} card={card} /> : card}
+    </>
+  )
 }
 
 const LOOK_LIMIT_MS = 15_000
@@ -477,7 +501,11 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const [owner] = useState(session.cacheScope)
   const [kept] = useState(memory.kept)
   const [form, setForm] = useState(kept?.form ?? start.form)
-  const [keeping, setKeeping] = useState<Keeping>(kept?.keeping ?? (start.offered === true ? 'unpicked' : 'keeps'))
+  const updated = useContext(CardUpdated)
+  const [dirty, setDirty] = useState(false)
+  const [saving, setKeeping] = useState<Keeping>(kept?.keeping ?? (start.offered === true ? 'unpicked' : 'keeps'))
+  // A correction needs one draft, but a manual edit or a previously saved draft belongs to the person.
+  const keeping = updated && !dirty && !kept?.draft && !start.draftId && saving === 'keeps' ? 'updated' : saving
   const handOver = useHandOver()
   // A save names the draft before React draws the card again, so Set up and Never mind read the id here, not from the last drawing (#190).
   const draft = useRef(kept ? kept.draft : start.draftId)
@@ -538,21 +566,24 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const planning = rowsReady && phase.kind === 'open' && planQuery.isPending
   const questions = questionsOf(form, plan, projects, repos, planning)
   // One count for the lead above the card and the footer: the form, the plan and what the finder said.
-  const openCount = openPartsFor(form, plan, matches)
+  const writes = writesOf(plan, kinds)
+  const hasStep = plan?.kind === 'agents' && writes !== false
+  const removed = hasStep && stepRemoved(form)
+  const notice = hasStep && !removed && form.constraints?.some(item => item.note) === true
+  // Only the person's explicit choice here can make an exception. It never approves a run,
+  // removes the step, or travels to another card or a reopened draft.
+  const [allowsNotice, allowNotice] = useState(false)
+  const needsNotice = notice && !allowsNotice
+  const openCount = openPartsFor(form, plan, matches) + (needsNotice ? 1 : 0)
   useEffect(() => {
     memory.open.set(openCount)
   }, [memory, openCount])
   const problems = whenProblems(form.when)
   const timeText = whenSaid(form.when)
-  const writes = writesOf(plan, kinds)
-  // The Approval step row stands wherever the Then row says each write waits, and only once there is a plan to lay it out.
-  const hasStep = plan?.kind === 'agents' && writes !== false
-  const removed = hasStep && stepRemoved(form)
   const repo = plan?.kind === 'agents' ? plan.agents.flatMap((agent) => agent.inputs.filter((input) => input.kind === 'github_repo').map((input) => valueOf(form, agent, input.name)))[0] : undefined
   const watched = useWatchlist({ enabled: repo !== undefined })
   const youRun = (repo && watched.data?.software.find((row) => row.source.ref.toLowerCase() === repo.toLowerCase())?.our_version) ?? null
 
-  const dirty = useRef(false)
   const settingUp = useRef(false)
   const alive = useRef(true)
   // The finder's one clear match fills the repository, so the agent reads it and nobody looks it up. Change clears it, and it stays cleared.
@@ -615,7 +646,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   }, [made])
 
   useEffect(() => {
-    if (phase.kind !== 'open' || !dirty.current) return
+    if (phase.kind !== 'open' || !dirty) return
     const timer = setTimeout(
       () =>
         persist((saved) => {
@@ -628,7 +659,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     return () => clearTimeout(timer)
     // The pause restarts on every change to the card or its plan.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, planQuery.data])
+  }, [form, planQuery.data, dirty])
 
   useEffect(() => {
     alive.current = true
@@ -675,7 +706,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   }, [editing])
 
   const edit = (next: (before: Form) => Form) => {
-    dirty.current = true
+    setDirty(true)
     setKeeping(picked)
     setForm(next)
   }
@@ -722,7 +753,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
 
   const changePart = (index: number, text: string) => {
     const next = changeRow(form, index, text)
-    dirty.current = true
+    setDirty(true)
     setKeeping(picked)
     setForm(next)
     back.current = `${id}-chip-${index}`
@@ -734,7 +765,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
   const open = (target: number | 'when') => setEditing((now) => (now === target ? null : target))
 
   const pressSetUp = () => {
-    if (plan?.kind !== 'agents') return
+    if (plan?.kind !== 'agents' || needsNotice) return
     const problem = nameProblem(nameOf(form, plan))
     if (problem) {
       setRefused([problem])
@@ -959,6 +990,7 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     edit((before) => chooseRepo(before, ''))
   }
   const changeStep = () => {
+    allowNotice(false)
     focusStep.current = true
     edit((before) => removeStep(before, !stepRemoved(before)))
   }
@@ -1190,6 +1222,15 @@ function SettingUp({ start, anyBlock }: { start: CardStart; anyBlock: ReactNode 
     ...keyed('When', [whenPiece]),
     ...keyed('Then', [...rowPieces('Then'), ...projectPiece, ...inputPieces('Then'), ...(writes === false || stepRemoved(form) ? [] : [{ mark: 'ok' as const, body: <span className={styles['after']}>{EACH_TICKET_WAITS}</span> }])]),
     ...stepRows,
+    ...(notice ? [{
+      key: 'teams-notice',
+      label: 'Teams',
+      mark: needsNotice ? 'ask' as const : 'ok' as const,
+      body: <label className={styles['notice']}>
+        <input type="checkbox" checked={allowsNotice} onChange={event => allowNotice(event.target.checked)} />
+        Allow only the approval notice in Teams for this step
+      </label>,
+    }] : []),
     ...crosses,
   ]
   const asks = left.choices.length > 0

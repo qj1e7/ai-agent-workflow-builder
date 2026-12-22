@@ -9,7 +9,7 @@ import type { ChangeFeedback } from '../software/removal'
  * they changed something on it. A card whose request Build it with any n8n block handed to the drafter never does, since the drafted
  * workflow carries the request.
  */
-export type Keeping = 'keeps' | 'unpicked' | 'handed_over'
+export type Keeping = 'keeps' | 'unpicked' | 'handed_over' | 'updated'
 
 /** Where a set-up card is when its page is left: what is on it, the draft it keeps, and whether it is still open. */
 export interface CardKept {

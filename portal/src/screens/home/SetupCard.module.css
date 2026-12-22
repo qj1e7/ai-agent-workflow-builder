@@ -280,3 +280,31 @@ button.chip:hover {
   font-size: var(--fs-small);
   font-weight: var(--fw-semi);
 }
+
+.instructions {
+  max-width: 64ch;
+  overflow-wrap: anywhere;
+}
+
+.instructions > p {
+  font-weight: var(--fw-semi);
+}
+
+.instructions ul {
+  list-style: disc;
+  margin-block: var(--space-1);
+  padding-inline-start: var(--space-5);
+}
+
+.instructions li + li,
+.instructions li p {
+  margin-top: var(--space-1);
+}
+
+.notice {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 44px;
+  cursor: pointer;
+}

@@ -565,3 +565,52 @@ describe('C16: a task read fails', () => {
     }
   })
 })
+
+
+describe('questions and a time change after a draft appears in chat', () => {
+  const draft_focus = { drafted_id: DRAFTED_ID, revision: READY.revision }
+  const saved = { ...DRAFT_STARTED, draft_focus }
+  const reply: PlannerReply = { answer: 'question', text: 'An Approver.', looked_at: ['workflows'], about_software: [], parts: [], trace_id: null, draft_focus }
+  const afterDraft = (text: string) => ({ ...EMPTY_DESK, thread: answeredIn(EMPTY, TASK, saved), text })
+  const afterQuestion = (text: string) => ({ ...EMPTY_DESK, thread: answeredIn(afterDraft('').thread, 'Who approves this?', reply), text })
+
+  it('uses the draft shown for a read, then sends an explicit hour correction to that revision only', async () => {
+    const h = harness({ [ALICE]: afterDraft('Who approves this?') }, request => isPlanner(pathOf(request)) ? json(reply) : json(REVISION_3, 202))
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isPlanner)[0]?.body).toMatchObject({ drafted_id: DRAFTED_ID })
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+    h.act(ALICE, { type: 'typed', text: CHANGE })
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isChange).map(s => s.body)).toEqual([{ words: CHANGE, revision: READY.revision, from_chat: CHAT_A }])
+    expect(h.seen.find(isChange)?.key).toBeTruthy()
+    expect(h.desk(ALICE).changing).toBeNull()
+    expect(h.desk(ALICE).thread.messages.at(-1)).toMatchObject({ kind: 'reply', reply: { answer: 'question', draft_focus: { revision: 3 } } })
+  })
+
+  it.each(['Show me what would happen. Don’t run it.', 'Thanks', 'Can we skip approval?', 'yes', 'Does that create a ticket now?', 'What if we moved it to 10 am instead?'])('keeps “%s” a read', async text => {
+    const h = harness({ [ALICE]: afterQuestion(text) }, () => json(reply))
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+    expect(h.seen.filter(isPlanner)[0]?.body).toMatchObject({ drafted_id: DRAFTED_ID })
+  })
+
+  it.each(['Which workflows have stopped?', 'Draft a second Jira workflow for OPS.', 'Start over.', 'What about my watchlist?'])('leaves the target out of “%s”', async text => {
+    const h = harness({ [ALICE]: afterQuestion(text) }, () => json(ANSWER))
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+    expect(h.seen.filter(isPlanner)[0]?.body).not.toHaveProperty('drafted_id')
+  })
+
+  it('cannot change the last draft after New chat', async () => {
+    const h = harness({ [ALICE]: afterQuestion(CHANGE) }, () => json(ANSWER))
+    h.act(ALICE, { type: 'new_chat' })
+    h.act(ALICE, { type: 'typed', text: CHANGE })
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+  })
+})

@@ -16,5 +16,8 @@ export function useMainButton(): 'primary' | 'secondary' {
  */
 export const CardLive = createContext(true)
 
+/** A newer version of this tentative plan is already in the conversation. */
+export const CardUpdated = createContext(false)
+
 /** Sends words to the Planner as a new question. A cross's next step uses it, wherever the cross is drawn. Outside the thread there is none, so no such button is drawn. */
 export const AskPlanner = createContext<((text: string) => void) | null>(null)

@@ -312,12 +312,13 @@ function leadWords(lead: string, reply: { readonly name: string; readonly rows: 
  * who makes changes and the edit card are filled in from the platform as it is now. `again` marks a second failed read in a row of the
  * same words (failedAgain in threadState).
  */
-export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: CardState, again = false): string | null {
+export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: CardState, again = false, update: string | null = null): string | null {
   switch (reply.answer) {
     case 'setup_card':
       // Once Set up another draws the set-up card, the lead follows the card.
       if (reply.similar && card === undefined) return SAY.alreadyHave
-      return leadWords(reply.parts.some((part) => part.mark === 'cant') ? SAY.setupCrossed : SAY.setup_card, reply, card)
+      if (reply.parts.some((part) => part.mark === 'cant')) return leadWords(SAY.setupCrossed, reply, card)
+      return update ?? leadWords(SAY.setup_card, reply, card)
     case 'part':
       return leadWords(SAY.part, reply, card)
     case 'cant':
