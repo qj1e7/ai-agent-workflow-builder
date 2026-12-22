@@ -160,10 +160,7 @@ export function needsSummaryDestination(rows: readonly Row[]): boolean {
 
 /** The search that can take one project choice. A plain report filter may have no key yet. */
 export function summarySearch(rows: readonly Row[]): { readonly row: Row; readonly key: string | null } | null {
-  return needsSummaryDestination(rows) ? ticketSearch(rows) : null
-}
-
-function ticketSearch(rows: readonly Row[]) {
+  if (!needsSummaryDestination(rows)) return null
   const row = rows.find(item => item.kind === 'look_for')
   if (row?.state !== 'understood') return null
   const match = /\btickets(?: in ([A-Z][A-Z0-9_]{1,9}))?$/.exec(row.text)
@@ -171,15 +168,27 @@ function ticketSearch(rows: readonly Row[]) {
   return { row, key: match[1] ?? null }
 }
 
-/** A composed ticket summary uses one Jira agent. Offer the same two corrections as
- * the chat only for an unambiguous pair of projects on that specific kind of card. */
-export function conflictingReportProjects(rows: readonly Row[]): readonly [string, string] | null {
+/** A single Jira agent can only read and create in one project. Keep this in sync with
+ * render_search and composed.py, including the optional assignee and date filters. */
+function ticketSearchProject(rows: readonly Row[]): string | null {
   if (rows.length !== 4 || !rows.some(row => row.kind === 'schedule')) return null
-  if (!rows.some(row => row.kind === 'do' && row.state === 'understood' && row.text === 'Create one ticket that sums them up')) return null
-  const place = rows.find(row => row.kind === 'where' && row.state === 'understood')
-  const source = ticketSearch(rows)?.key
-  const target = place && /^Jira project ([A-Z][A-Z0-9]{1,9})$/.exec(place.text)?.[1]
-  return source && target && !source.includes('_') && source !== target ? [source, target] : null
+  if (!rows.some(row => row.kind === 'do' && row.state === 'understood' && row.text.startsWith('Create one ticket that '))) return null
+  const search = rows.find(row => row.kind === 'look_for' && (row.state === 'understood' || row.state === 'edited'))
+  if (search?.text.match(/\btickets in /gi)?.length !== 1) return null
+  return /\b[Tt]ickets in ([A-Z][A-Z0-9]{1,9})(?=$| assigned to | with no assignee|, (?:with|created|updated|finished) )/.exec(search.text)?.[1] ?? null
+}
+
+export function needsTicketProject(rows: readonly Row[]): boolean {
+  return rows.some(row => row.kind === 'where' && row.state === 'missing') && ticketSearchProject(rows) !== null
+}
+
+export function conflictingReportProjects(rows: readonly Row[]): readonly [string, string] | null {
+  const source = ticketSearchProject(rows)
+  const place = rows.find(row => row.kind === 'where' && (row.state === 'understood' || row.state === 'edited'))
+  if (!source || !place) return null
+  const target = /^Jira project ([A-Z][A-Z0-9]{1,9})$/.exec(place.text)?.[1]
+    ?? (place.state === 'edited' ? /^In the ([A-Z][A-Z0-9_]{1,254}) project$/.exec(place.text)?.[1] : undefined)
+  return target && source !== target ? [source, target] : null
 }
 
 export function taskWithoutSchedule(rows: readonly Row[]): string {
@@ -644,7 +653,7 @@ function inputQuestions(form: Form, plan: PlanView | null, projects: readonly st
   )
 }
 
-/** Whether the plan makes a Jira ticket. Only a plan that does asks which project the ticket goes in. */
+/** Whether the plan makes a Jira ticket. */
 export function hasTicketWrite(plan: PlanView | null): boolean {
   return plan?.kind === 'agents' && plan.agents.some((agent) => agent.blocks.some((block) => block.tool === 'jira.create_ticket'))
 }
@@ -653,9 +662,9 @@ function rowQuestion(form: Form, kind: RowKind, plan: PlanView | null, projects:
   const index = form.rows.findIndex((row) => row.kind === kind && row.state === 'missing')
   if (index < 0) return null
   if (kind !== 'where') return { kind: 'row', index, words: ASK_ROW[kind] }
-  // Where the result goes waits for the plan, which says whether a ticket is written, so no empty chip is drawn and then swapped.
+  // Explicit Jira ticket reports need the project before they can be planned. For other tasks the plan tells us what to ask.
   if (planning) return null
-  return hasTicketWrite(plan) ? { kind: 'project', index, words: ASK_PROJECT, choices: projects } : { kind: 'row', index, words: ASK_ROW[kind] }
+  return hasTicketWrite(plan) || needsTicketProject(form.rows) ? { kind: 'project', index, words: ASK_PROJECT, choices: projects } : { kind: 'row', index, words: ASK_ROW[kind] }
 }
 
 /** The where part a picked project filled in, which is the project and not words the person typed. */

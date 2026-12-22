@@ -23,6 +23,7 @@ import {
   isDefaultProject,
   cardBlockers,
   needsSummaryDestination,
+  needsTicketProject,
   summarySearch,
   conflictingReportProjects,
   nextQuestion,
@@ -765,11 +766,33 @@ describe('the Planner’s set-up card', () => {
       expect(needsSummaryDestination(ticket().rows)).toBe(false)
     })
 
+    it('keeps a Jira report waiting for an explicit destination and detects a conflicting picker choice', () => {
+      const rows = [missing('schedule', 'Every weekday at 3 pm'), missing('look_for', 'Bug tickets in MOCK, with no update for 10 days'), missing('do', 'Create one ticket that lists them'), missing('where')]
+      const form = cardFrom('Stale bug list', rows, '')
+      expect(needsTicketProject(form.rows)).toBe(true)
+      expect(questionsOf(form, null, ['MOCK', 'OPS'])).toContainEqual({ kind: 'project', index: 3, words: 'Create 1 Jira ticket in which project?', choices: ['MOCK', 'OPS'] })
+      expect(needsTicketProject(ticket().rows)).toBe(false)
+      expect(conflictingReportProjects(form.rows)).toBeNull()
+      const picked = chooseProject(form, 'OPS')
+      expect(needsTicketProject(picked.rows)).toBe(false)
+      expect(conflictingReportProjects(picked.rows)).toEqual(['MOCK', 'OPS'])
+      expect(conflictingReportProjects(chooseProject(form, 'OPS_DEV').rows)).toEqual(['MOCK', 'OPS_DEV'])
+      expect(needsTicketProject(clearProject(picked).rows)).toBe(true)
+      expect(conflictingReportProjects(chooseProject(clearProject(picked), 'MOCK').rows)).toBeNull()
+    })
+
     it('only asks to reconcile two clear project keys on a single ticket summary', () => {
       const rows = (source: string, target: string, step = 'Create one ticket that sums them up') =>
         cardFrom('Bug report', [missing('schedule'), missing('look_for', source), missing('do', step), missing('where', target)], '').rows
       const pair = rows('Open bug tickets in MOCK', 'Jira project OPS')
       expect(conflictingReportProjects(pair)).toEqual(['MOCK', 'OPS'])
+      const list = rows('Bug tickets in MOCK, with no update for 10 days', 'Jira project OPS', 'Create one ticket that lists them')
+      expect(conflictingReportProjects(list)).toEqual(['MOCK', 'OPS'])
+      for (const filter of ['', ' assigned to you', ' with no assignee']) {
+        expect(conflictingReportProjects(rows('Tickets in MOCK' + filter, 'Jira project OPS'))).toEqual(['MOCK', 'OPS'])
+      }
+      expect(conflictingReportProjects(rows('Open bug tickets in MOCK and OPS', 'Jira project OPS'))).toBeNull()
+      expect(conflictingReportProjects(rows('Open bug tickets in MOCK, OPS', 'Jira project OPS'))).toBeNull()
       expect(conflictingReportProjects(rows('Open bug tickets in MOCK', 'Jira project MOCK'))).toBeNull()
       expect(conflictingReportProjects(rows('Open bug tickets in MOCK', 'Jira project OPS', 'Sum them up'))).toBeNull()
       expect(conflictingReportProjects(rows('Open bug tickets in MOCK-23', 'Jira project OPS'))).toBeNull()

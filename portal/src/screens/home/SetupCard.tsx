@@ -53,6 +53,7 @@ import {
   stepRemovedByWords,
   isChosenProject,
   needsSummaryDestination,
+  needsTicketProject,
   summarySearch,
   conflictingReportProjects,
   READ_PROJECT_QUESTION,
@@ -561,8 +562,9 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   // A project picked on the card is not part of the request the plan answers, so picking it never asks the Planner again.
   const planRows = form.rows.filter((row) => !isChosenProject(row, form))
   // An empty task also keeps a cached failure for an unfinished summary out of this card.
-  const conflict = correctProject && !edited ? conflictingReportProjects(planRows) : null
-  const task = conflict || needsSummaryDestination(planRows) ? '' : taskWithoutSchedule(planRows)
+  const conflict = conflictingReportProjects(form.rows)
+  const pendingTicket = needsTicketProject(form.rows)
+  const task = conflict || pendingTicket || needsSummaryDestination(planRows) ? '' : taskWithoutSchedule(planRows)
   // The list names write destinations. A read can use another project that Jira can see.
   const summary = summarySearch(planRows)
   const source = summary?.key ?? null
@@ -986,7 +988,7 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
           mark: 'ask' as const,
           body: (
             <>
-              {repeat && whenQs.length === 1 && whenQs[0]?.field === 'at' ? <span>{repeat}, {teamTime()}</span> : null}
+              {repeat && whenQs.length === 1 && whenQs[0]?.field === 'at' ? <span>{repeat}</span> : null}
               {whenQs.map((q) => (
                 <span key={q.field} className={styles['piece']}>
                   {asked(
@@ -1064,23 +1066,48 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
     changePart(index, source ? row.text.slice(0, -source.length) + key : `${row.text} in ${key}`)
   }
 
+  const chooseForBoth = (key: string) => {
+    if (!conflict || !conflict.includes(key) || !projects.includes(key)) return
+    // A card with local edits must keep them. A chat correction would rebuild it from the previous turn.
+    const pickedHere = form.rows.some(row => isChosenProject(row, form))
+    if (correctProject && !edited && !pickedHere) {
+      correctProject(`Use ${key} for both.`)
+      return
+    }
+    if (key === conflict[1]) {
+      const index = form.rows.findIndex(row => row.kind === 'look_for')
+      const search = form.rows[index]
+      if (search) changePart(index, search.text.replace(` in ${conflict[0]}`, ` in ${key}`))
+    } else if (pickedHere) {
+      focusNext.current = true
+      edit(before => chooseProject(clearProject(before), key))
+    } else {
+      changePart(form.rows.findIndex(row => row.kind === 'where'), `Jira project ${key}`)
+    }
+  }
+
+  const projectStatus = projectList.isPending ? <span className={styles['pnote']} role="status">Checking the team’s Jira projects…</span> : projectList.isError ? (
+    <span className={styles['pnote']} role="alert">
+      I couldn’t check the team’s projects. <button type="button" className={styles['link']} disabled={projectList.isFetching} onClick={() => void projectList.refetch()}>Try again</button>
+    </span>
+  ) : null
+
   const rowPiece = (row: Row, index: number): { readonly mark: Mark; readonly body: ReactNode } => {
     const project = questions.find((q): q is Extract<Question, { kind: 'project' }> => q.kind === 'project' && q.index === index)
-    if (row.state === 'missing' && project)
+    if (row.state === 'missing' && project) {
+      if (pendingTicket && projectStatus) return { mark: 'ask', body: projectStatus }
       return { mark: 'ask', body: asked(project.words, <KeyAsk labelId={`${id}-q-project`} kind="jira_project" picks={projectPicks(project.choices)} other="Another project" boxLabel={PROJECT_BOX} onChoose={chooseJira} />, 'q-project') }
-    if (isChosenProject(row, form))
-      return {
-        mark: 'ok',
-        body: (
-          <>
-            <span>{`Create 1 Jira ticket in ${form.typed[JIRA_CHOICE] ?? ''}`}</span>
-            <button type="button" className={styles['link']} onClick={reopenProject}>
-              Change<span className="visually-hidden"> the Jira project</span>
-            </button>
-            {isDefaultProject(form) ? <span className={styles['pnote']}>{FROM_TEAM_DEFAULT}</span> : null}
-          </>
-        ),
-      }
+    }
+    const chosen = isChosenProject(row, form) ? (
+      <>
+        <span>{`Create 1 Jira ticket in ${form.typed[JIRA_CHOICE] ?? ''}`}</span>
+        <button type="button" className={styles['link']} onClick={reopenProject}>
+          Change<span className="visually-hidden"> the Jira project</span>
+        </button>
+        {isDefaultProject(form) ? <span className={styles['pnote']}>{FROM_TEAM_DEFAULT}</span> : null}
+      </>
+    ) : null
+    if (chosen && !conflict) return { mark: 'ok', body: chosen }
     if (row.state === 'missing') {
       const row_ = askedRow(index)
       return row_ ? { mark: 'ask', body: asked(row_.words, <>{chipOf(row, index)}{editorOf(index)}</>, `q-row-${String(index)}`) } : { mark: 'later', body: <span className="muted">{ASKED_NEXT}</span> }
@@ -1093,7 +1120,7 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
       mark: row.state === 'cant_do' ? 'no' : row.state === 'checking' ? 'later' : choosing ? 'ask' : 'ok',
       body: (
         <>
-          {chipOf(row, index)}
+          {chosen ?? chipOf(row, index)}
           {row.state === 'changed' ? <Pill tone="quiet">I guessed</Pill> : null}
           {note ? <span className={styles['pnote']}>{note}</span> : null}
           {!plan && stepRemovedByWords(form) && row.kind === 'do' && row.state === 'understood' && row.text === 'Create 1 Jira ticket' ? (
@@ -1105,14 +1132,9 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
             </button>
           ) : null}
           {editorOf(index)}
-          {(search || both) && projectList.isPending ? <span className={styles['pnote']} role="status">Checking the team’s Jira projects…</span> : null}
-          {(search || both) && projectList.isError ? (
-            <span className={styles['pnote']} role="alert">
-              I couldn’t check the team’s projects. <button type="button" className={styles['link']} disabled={projectList.isFetching} onClick={() => void projectList.refetch()}>Try again</button>
-            </span>
-          ) : null}
+          {search || both ? projectStatus : null}
           {search && availableProjects?.length === 0 ? <span className={styles['pnote']}>No Jira projects are listed. You can change the search above.</span> : null}
-          {both && correctProject && projectList.isSuccess && editing !== index ? (
+          {both && projectList.isSuccess && editing !== index ? (
             <>
               <span className={styles['pnote']}>
                 This agent needs one Jira project for the search and the new ticket.
@@ -1121,7 +1143,7 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
               {both.length > 0 ? asked(
                 'Which project should I use for both steps?',
                 <span className={styles['pick']} role="group" aria-labelledby={`${id}-q-both`}>
-                  {both.map(key => <button type="button" key={key} className={styles['choice']} onClick={() => correctProject(`Use ${key} for both.`)}>Use {key} for both</button>)}
+                  {both.map(key => <button type="button" key={key} className={styles['choice']} onClick={() => chooseForBoth(key)}>Use {key} for both</button>)}
                 </span>,
                 'q-both',
               ) : <span className={styles['pnote']}>Neither project is on the team’s list. Change the search or the ticket project.</span>}

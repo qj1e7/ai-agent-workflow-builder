@@ -283,6 +283,7 @@ describe('the Jira step of the set-up card', () => {
       const start = { form, plan: null, draftId: null, similar: null }
       const html = render(<SetupCard start={{ ...start, form: removeStep(form, true, true) }} />)
       expect(partText(html, 'When')).toContain('Every Friday')
+      expect(partText(html, 'When')).not.toContain('Singapore time')
       expect(partText(html, 'When')).toContain('At what time?')
       expect(partText(html, 'Then')).toContain('without asking an Approver')
       expect(partText(html, 'Then')).toContain('going live')
