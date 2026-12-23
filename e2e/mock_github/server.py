@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlparse
 
 REPO = "langchain-ai/langgraph"
 REDIS = "redis/redis"
+KUBERNETES = "kubernetes/kubernetes"
 FASTAPI = "fastapi/fastapi"
 N8N = "n8n-io/n8n"
 TERRAFORM = "hashicorp/terraform"
@@ -131,6 +132,7 @@ RELEASES_BY_REPO: dict[str, list[dict[str, Any]]] = {
     N8N: build_releases(N8N, N8N_TAGS, LATEST_PUBLISHED - timedelta(days=3)),
     TERRAFORM: build_releases(TERRAFORM, TERRAFORM_TAGS, LATEST_PUBLISHED - timedelta(days=4)),
     OPENTOFU: build_releases(OPENTOFU, OPENTOFU_TAGS, LATEST_PUBLISHED - timedelta(days=5)),
+    KUBERNETES: build_releases(KUBERNETES, ["v1.34.1", "v1.34.0"], LATEST_PUBLISHED),
     CPYTHON: [],
     PLANTED: planted_releases(),
     HTTPX: build_releases(HTTPX, HTTPX_TAGS, LATEST_PUBLISHED - timedelta(days=6)),

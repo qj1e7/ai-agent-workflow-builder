@@ -389,6 +389,9 @@ services:
       SIMULATION_MODEL: ${SIMULATION_MODEL:-off}
       # After two hours of inactivity the next turn starts a fresh task (ADR 0083).
       PLANNER_TASK_STATE: ${PLANNER_TASK_STATE:-on}
+      # Review a conversational plan before creating a draft (ADR 0086).
+      PLANNER_DISCOVERY: ${PLANNER_DISCOVERY:-on}
+      PLANNER_DISCOVERY_OPERATORS: ${PLANNER_DISCOVERY_OPERATORS:-}
       DATABASE_URL_BUILDER: postgresql://wab_builder:${WAB_BUILDER_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
       DATABASE_URL_ORCHESTRATION: postgresql://wab_orchestration:${WAB_ORCHESTRATION_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
       DATABASE_URL_MONITORING: postgresql://wab_monitoring:${WAB_MONITORING_PASSWORD:?run deploy/make-env.sh}@postgres:5432/platform
