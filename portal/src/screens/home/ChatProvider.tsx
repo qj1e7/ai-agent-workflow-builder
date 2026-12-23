@@ -167,7 +167,7 @@ export function ChatProvider({ children, initial = {}, discovery = false }: { ch
       // The reply and a failure both name the chat, so one that comes back after New chat never lands in the next chat.
       const turn = keyForTurn(desk.lost && 'chat' in desk.lost ? desk.lost : null, chat, ask.text ?? shown, newIdempotencyKey, ask.drafted_id ?? undefined, ask.answering, input)
       const leftDraft = !recent?.focus && !!recentDraft(thread, undefined)?.focus
-      const release = !plan && !ask.drafted_id && !ask.answering && (leftDraft || releasePlan(thread.messages, id => cards.current.get(`${user}:${String(id)}`)?.kept()))
+      const release = !input && !ask.drafted_id && !ask.answering && (leftDraft || releasePlan(thread.messages, id => cards.current.get(`${user}:${String(id)}`)?.kept()))
       const request = ask.text && release ? { text: ask.text, chat, release_plan: true } : { ...ask, chat }
       const body = input ? { ...request, discovery: input } : request
       void askPlanner({ body, key: turn.key, scope: user }).then(

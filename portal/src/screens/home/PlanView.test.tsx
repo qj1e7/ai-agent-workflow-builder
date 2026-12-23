@@ -111,6 +111,19 @@ describe('planning from the conversation', () => {
     expect(draw([{ ...ready, allow_notice: true }])).toContain('checked=""')
   })
 
+  it('keeps derived effects and limits read-only while a conflict can be corrected in chat', () => {
+    const facts = [
+      { field: 'quiet', label: 'Without a release', value: 'No ticket', note: null },
+      { field: 'limits', label: 'Draft limits', value: 'A draft cannot run', note: null },
+      { field: 'issue_channel', label: 'Destination', value: 'Choose another destination', note: null },
+    ]
+    const html = draw([{ ...plan, facts, blocked: true }])
+    expect(html).toContain('No ticket')
+    expect(html).toContain('A draft cannot run')
+    expect(html).toContain('aria-label="Change Destination"')
+    expect(html).not.toMatch(/Change Without a release|Change Draft limits/)
+  })
+
   it('sends legacy draft offers through review without mounting the old setup or agent editor', () => {
     const html = draw([setup as PlannerReply])
     expect(html).toContain('Review this request')

@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import type { DiscoveryReply } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { ConfirmLine } from '../../ui/ConfirmLine'
@@ -18,10 +18,13 @@ const ICONS: Readonly<Record<string, Icon>> = {
 const focusBox = () => requestAnimationFrame(() => document.getElementById('planner-box')?.focus())
 
 function Notice({ plan, planner }: { plan: DiscoveryReply; planner: Planner }) {
+  const id = useId()
   if (plan.field !== 'notice' && !plan.allow_notice) return null
   return (
-    <label className={styles['notice']}>
+    <div className={styles['notice']}>
       <input
+        id={id}
+        aria-describedby={`${id}-scope`}
         type="checkbox"
         checked={plan.allow_notice}
         onChange={event => event.target.checked
@@ -29,10 +32,10 @@ function Notice({ plan, planner }: { plan: DiscoveryReply; planner: Planner }) {
           : planner.tell('remove_notice', 'Remove permission for the approval notice in Teams.')}
       />
       <span>
-        <strong>Allow only the approval notice in Teams</strong>
-        <span>Other posts stay blocked. Changing the plan clears this permission.</span>
+        <label htmlFor={id}>Allow only the approval notice in Teams</label>
+        <span id={`${id}-scope`}>Other posts stay blocked. Changing the plan clears this permission.</span>
       </span>
-    </label>
+    </div>
   )
 }
 
@@ -40,7 +43,7 @@ export function PlanQuestion({ plan, active }: { plan: DiscoveryReply; active: b
   const planner = usePlanner()
   const beside = useShownInPanel({ kind: 'plan', id: plan.plan_id })
   const [explain, setExplain] = useState(false)
-  const current = active && planner?.plan === plan && (!planner.review || planner.review.kind === 'editing')
+  const current = active && planner?.plan === plan && !planner.review
   return (
     <>
       {plan.question ? <p><strong>{plan.question}</strong></p> : null}
@@ -66,7 +69,7 @@ export function PlanStatus({ planner, busy }: { planner: Planner; busy: boolean 
     case 'unknown':
       return (
         <div className={styles['recovery']}>
-          <p role="alert">I didn’t get a confirmation. Check this request to find your draft.</p>
+          <p role="alert">I didn’t get confirmation. You can check again without creating a second draft.</p>
           <Button variant="primary" onClick={planner.create}>Check draft status</Button>
         </div>
       )
@@ -105,10 +108,12 @@ export function DiscardPlan({ planner }: { planner: Planner }) {
   )
 }
 
-export function planTitle(planner: Planner | null): string {
-  if (planner?.review?.kind === 'unknown') return 'Draft status'
-  if (planner?.review?.kind === 'stale') return 'Plan needs a refresh'
-  return planner?.plan && readyForReview(planner.plan) ? 'Review your plan' : 'Plan so far'
+export function planHeading(planner: Planner | null) {
+  const ready = planner?.plan && readyForReview(planner.plan)
+  const tab = ready ? 'Review' : 'Plan'
+  if (planner?.review?.kind === 'unknown') return { title: 'Draft status', tab }
+  if (planner?.review?.kind === 'stale') return { title: 'Plan needs a refresh', tab }
+  return { title: ready ? 'Review your plan' : 'Plan so far', tab }
 }
 
 export function PlanPanel({ narrow }: { narrow: boolean }) {
@@ -119,6 +124,8 @@ export function PlanPanel({ narrow }: { narrow: boolean }) {
   const changed = changedFacts(thread, plan)
   const editing = planner.review?.kind === 'editing'
   const locked = !!planner.review && !editing
+  const issue = text.trim() ? 'Send or clear your message before creating a draft.'
+    : editing ? 'Finish or cancel your change in chat.' : 'Retry your last message in chat.'
   const edit = (label: string, field?: string) => {
     planner.edit(label, field)
     if (narrow) closePanel()
@@ -144,7 +151,7 @@ export function PlanPanel({ narrow }: { narrow: boolean }) {
                 <strong>{fact.value}</strong>
                 {fact.note ? <span>{fact.note}</span> : null}
               </div>
-              {!locked && !busy ? (
+              {!locked && !busy && fact.field !== 'quiet' && fact.field !== 'limits' ? (
                 <button type="button" aria-label={`Change ${fact.label}`} className={styles['pencil']} onClick={() => edit(fact.label, fact.field)}>
                   <IconPencil size={19} />
                 </button>
@@ -157,11 +164,11 @@ export function PlanPanel({ narrow }: { narrow: boolean }) {
         {locked ? <PlanStatus planner={planner} busy={busy} /> : busy ? <p role="status">Checking your reply…</p> : (
           <>
             {plan.blocked && plan.message ? <p className={styles['warning']}>{plan.message}</p> : null}
-            <Notice plan={plan} planner={planner} />
+            {!editing ? <Notice plan={plan} planner={planner} /> : null}
             {ready ? (
               <>
                 <p className={styles['safety']}><IconLock size={17} /> The draft stays off. Going live is a separate step.</p>
-                {!planner.canCreate ? <p className={styles['warning']}>{problem ?? (text.trim() ? 'Send or clear your message before creating a draft.' : 'Finish or cancel your change in chat.')}</p> : null}
+                {!planner.canCreate ? <p className={styles['warning']}>{problem ?? issue}</p> : null}
                 <div className={styles['actions']}>
                   <Button onClick={() => edit('Plan')}>Change in chat</Button>
                   <Button variant="primary" icon={IconCheck} disabled={!planner.canCreate} onClick={planner.create}>Create draft</Button>

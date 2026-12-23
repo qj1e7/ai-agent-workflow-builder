@@ -248,6 +248,7 @@
 
 .composer textarea::placeholder {
   overflow: hidden;
+  color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
 }

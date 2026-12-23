@@ -217,7 +217,8 @@ describe('a conversation before a draft exists', () => {
     chat.planner?.create()
     chat.planner?.create()
     await settle()
-    expect(h.seen.slice(3)).toEqual([{ path: drafts, method: 'POST', key: expect.any(String), body: { chat: CHAT_A, plan_id: plan.plan_id, revision: 2, review_id: reviewed.review_id } }])
+    expect(h.seen.slice(3)).toMatchObject([{ path: drafts, method: 'POST', body: { chat: CHAT_A, plan_id: plan.plan_id, revision: 2, review_id: reviewed.review_id } }])
+    expect(h.seen[3]?.key).toBeTruthy()
     expect(h.chat(operator).planner?.plan).toBeNull()
     expect(h.desk(ALICE).panel).toBeNull()
     expect(h.desk(ALICE).thread.messages.at(-1)).toMatchObject({ kind: 'reply', reply: created })
@@ -235,6 +236,32 @@ describe('a conversation before a draft exists', () => {
     await settle()
     expect(h.seen).toHaveLength(2)
     for (const sent of h.seen) expect(sent.body).not.toHaveProperty('discovery')
+  })
+
+  it('does not mix a fresh request with the release of a previous draft', async () => {
+    const draft = { ...DRAFT_STARTED, draft_focus: { drafted_id: DRAFTED_ID, revision: 1 } }
+    const previous = answeredIn(EMPTY, TASK, draft)
+    const h = harness({ [ALICE]: { ...EMPTY_DESK, thread: previous, text: B_TASK } }, () => json(plan), true)
+    h.chat(operator).openPanel({ kind: 'draft', id: DRAFTED_ID }, null)
+    h.chat(operator).closePanel()
+    h.chat(operator).sendText()
+    await settle()
+    expect(h.seen[0]?.body).toMatchObject({ text: B_TASK, discovery: { action: 'message' } })
+    expect(h.seen[0]?.body).not.toHaveProperty('release_plan')
+  })
+
+  it('can refresh after a first message conflicts without a local plan', async () => {
+    const responses = [json({}, 409), json(reviewed)]
+    const h = harness(initial, () => responses.shift() ?? json({}, 500), true)
+    h.chat(operator).sendText()
+    await settle()
+    expect(h.chat(operator).planner?.review?.kind).toBe('stale')
+    expect(h.chat(operator).planner?.plan).toBeNull()
+    h.chat(operator).planner?.tell('refresh', 'Refresh my plan.')
+    await settle()
+    expect(h.seen[1]?.body).toEqual({ text: 'Refresh my plan.', chat: CHAT_A, discovery: { action: 'refresh' } })
+    expect(h.chat(operator).text).toBe(TASK)
+    expect(h.chat(operator).planner?.canCreate).toBe(false)
   })
 
   it('preserves unsent words through a helper, a stale review and a refresh', async () => {

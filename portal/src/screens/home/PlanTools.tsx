@@ -30,6 +30,17 @@ export function replyHint(plan: DiscoveryReply): string {
   return 'Reply in your own words…'
 }
 
+export function editPrompt(field: string, label: string): string {
+  switch (field) {
+    case '': return 'Tell me what to change and what to use instead.'
+    case 'project': return 'Try “Change the project to …” with the Jira key.'
+    case 'source': return 'Try “Watch … instead” with the repository name.'
+    case 'title': return 'Try “Change the ticket title to …” with the new title.'
+    case 'schedule': return 'Describe when it should run or choose Set schedule.'
+    default: return `What should change in “${label}”?`
+  }
+}
+
 function helper(plan: DiscoveryReply, planner: Planner): Tool | null {
   const field = planner.review?.kind === 'editing' ? planner.review.field : plan.field
   if (field === 'schedule' || field === 'half') return 'schedule'
@@ -84,10 +95,10 @@ function Finder({ plan, pick, repository }: Omit<ToolBody, 'close'> & { reposito
 }
 
 function Schedule({ plan, pick, close }: ToolBody) {
-  const [day, setDay] = useState(plan.day ?? '')
+  const needsTime = plan.facts.some(fact => fact.field === 'title')
+  const [day, setDay] = useState(needsTime && plan.day === 'manual' ? '' : plan.day ?? '')
   const [at, setAt] = useState(plan.at ?? '')
   const manual = day === 'manual'
-  const needsTime = plan.facts.some(fact => fact.field === 'title')
   const submit = () => {
     const selected = DAYS.find(([id]) => id === day)
     if (selected && (manual || at)) pick(manual ? selected[1] : `${selected[1]} at ${at}`)
@@ -104,7 +115,7 @@ function Schedule({ plan, pick, close }: ToolBody) {
       {!manual ? (
         <label className={styles['input']}>
           Time ({plan.zone})
-          <input type="time" value={at} required step={300} onChange={event => setAt(event.target.value)} />
+          <input type="time" value={at} required min="00:00" step={300} onChange={event => setAt(event.target.value)} />
           <span>Use a five-minute interval, such as 9:05 am.</span>
         </label>
       ) : null}

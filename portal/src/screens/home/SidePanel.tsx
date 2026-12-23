@@ -16,7 +16,7 @@ import { workflowPath } from '../workflows/workflow'
 import { WorkflowPanel } from '../workflows/WorkflowPanel'
 import { BuildPanel } from './BuildPanel'
 import { usePlanner } from './ChatProvider'
-import { PlanPanel, planTitle } from './PlanView'
+import { PlanPanel, planHeading } from './PlanView'
 import { connectionPath } from './home'
 import { ConnectionPanel, connectionTitle } from './panels/ConnectionPanel'
 import { WatchlistPanel, WorkflowsPanel } from './panels/ListPanel'
@@ -39,7 +39,7 @@ const ApprovalPanel = lazy(() => import('../run/RunPanel').then((module) => ({ d
  * The bar's title and More details, from the same queries the view reads. The bar is drawn once, so the heading that has focus
  * stays put while the view loads, and the title follows the item.
  */
-function useHead(item: PanelItem): PanelHead {
+function useHead(item: PanelItem): PanelHead & { readonly tab?: string } {
   const planner = usePlanner()
   const useCase = useUseCase(item.kind === 'workflow' || item.kind === 'build' ? item.id : '')
   const approval = useApproval(item.kind === 'approval' ? item.id : '', { enabled: item.kind === 'approval' })
@@ -49,7 +49,7 @@ function useHead(item: PanelItem): PanelHead {
   const draft = useDrafted(item.kind === 'draft' ? item.id : '')
   switch (item.kind) {
     case 'plan':
-      return { title: planTitle(planner), page: null }
+      return { ...planHeading(planner), page: null }
     case 'needs':
       return { title: 'Needs you', page: null }
     case 'workflows':
@@ -158,7 +158,7 @@ export function SidePanel({ item, back = null, now, narrow, onClose, onBack, onO
               }}
               options={[
                 { value: 'chat', label: CHAT },
-                { value: 'workflow', label: item.kind === 'plan' ? (head.title === 'Review your plan' ? 'Review' : 'Plan') : WORKFLOW },
+                { value: 'workflow', label: head.tab ?? WORKFLOW },
               ]}
             />
           ) : (
