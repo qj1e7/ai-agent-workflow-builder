@@ -84,10 +84,33 @@ def test_side_question_preserves_ambiguous_time_and_pm_resolves_it():
     assert answer.at == "21:00" and answer.ambiguous_time is None
 
 
-@pytest.mark.parametrize("text", ["yes", "Looks good", "Create draft", "Approve", "Go ahead"])
+@pytest.mark.parametrize(
+    "text",
+    [
+        "yes",
+        "Looks good",
+        "Create draft",
+        "Approve",
+        "Go ahead",
+        "Yes, go ahead.",
+        "Yes, create the draft.",
+        "Looks good, please proceed.",
+        "Go ahead and create the draft.",
+    ],
+)
 def test_confirmation_in_chat_has_no_effect(text: str):
     answer = turn(text, REVIEW)
     assert answer.side and answer.plan == REVIEW and "draft" in (answer.message or "").lower()
+
+
+def test_an_acknowledgement_cannot_hide_a_correction():
+    answer = turn("Yes, but Mondays instead.", REVIEW)
+    assert not answer.side and answer.plan == REVIEW.model_copy(update={"day": "monday"})
+
+
+def test_try_again_rechecks_the_connection_without_changing_the_plan():
+    answer = turn("Try again", REVIEW, "connection")
+    assert answer == DiscoveryReading(plan=REVIEW)
 
 
 def test_corrections_only_change_the_named_field():

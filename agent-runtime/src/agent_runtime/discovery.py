@@ -60,10 +60,12 @@ _UNSURE = re.compile(
     r"(?: (?:the )?(?:project|time|name|channel|answer|repository))?",
     re.I,
 )
+_AGREEMENT = r"(?:yes|yep|ok(?:ay)?|sure|go ahead|looks good|sounds good)"
 _ACK = re.compile(
-    r"yes|yep|ok(?:ay)?|sure|go ahead|confirm(?:ed)?|approve(?:d)?|looks good|please do|"
-    r"do it|make it so|draft it|create (?:the |a |this )?draft|yes please|sounds good|"
-    r"endorse(?:d)?|submit|proceed|lgtm|i agree|thanks|thank you",
+    rf"(?:{_AGREEMENT}[,.! ]+(?:and )?)?(?:please )?"
+    rf"(?:{_AGREEMENT}|confirm(?:ed)?|approve(?:d)?|please do|do it|make it so|draft it|"
+    r"create (?:the |a |this )?draft|yes please|endorse(?:d)?|submit|proceed|lgtm|"
+    r"i agree|thanks|thank you)",
     re.I,
 )
 _EXTRA = re.compile(
@@ -358,6 +360,8 @@ def _reading(
     chat_for: ChatFor,
 ) -> DiscoveryReading:
     field = context.field
+    if re.fullmatch(r"(?:please )?(?:try again|retry)(?: please)?[.!]?", text, re.I):
+        return DiscoveryReading(plan=plan)
     if field in ("extra", "unread", "filter") and re.fullmatch(
         r"(?:leave (?:that|this)(?: part)? out|drop (?:that|it)|remove that part)[.!]?", text, re.I
     ):
