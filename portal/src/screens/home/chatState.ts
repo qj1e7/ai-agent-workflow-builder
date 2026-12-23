@@ -1,6 +1,7 @@
 import type { PanelItem } from '../../ui/sidePanel'
 import { panelKey } from '../../ui/sidePanel'
 import type { PlannerReply } from '../../api/types'
+import type { PlanReference } from '../../api/plannerSession'
 import { currentPlan, readyForReview, type Review } from './discovery'
 import { recentDraft } from './recentDraft'
 import { draftedIn, EMPTY, sameChat, showsRevision, threadReducer, type LostRequest, type Thread, type ThreadAction } from './threadState'
@@ -48,6 +49,7 @@ export type Desks = Readonly<Record<string, Desk>>
 
 export type DeskAction =
   | ThreadAction
+  | { readonly type: 'recover_plan'; readonly reference: PlanReference }
   | { readonly type: 'review'; readonly chat: string; readonly review: Review | null }
   | { readonly type: 'draft_result'; readonly key: string; readonly reply: PlannerReply }
   | { readonly type: 'draft_failed'; readonly key: string; readonly stale: boolean }
@@ -94,7 +96,7 @@ function withPanel(desk: Desk, panel: PanelState | null): Desk {
   const changedTarget = after?.kind === 'draft' && desk.changing && after.id !== desk.changing.draftedId
   const focus = recentDraft(desk.thread, undefined, desk.leftDraftAt)?.focus
   const plan = currentPlan(desk.thread, desk.leftDraftAt)
-  const switched = (focus || plan) && (after?.kind === 'workflow' || after?.kind === 'build' || (after?.kind === 'draft' && after.id !== focus?.drafted_id))
+  const switched = (focus || plan || desk.review) && (after?.kind === 'workflow' || after?.kind === 'build' || (after?.kind === 'draft' && after.id !== focus?.drafted_id))
   if (!left && !changedTarget && !switched) return { ...desk, panel }
   return { ...desk, panel, changing: null, review: null, leftDraftAt: desk.thread.last }
 }
@@ -110,6 +112,12 @@ function withReply(desk: Desk, thread: Thread, reply: PlannerReply): Desk {
 
 function deskReducer(desk: Desk, action: DeskAction): Desk {
   switch (action.type) {
+    case 'recover_plan': {
+      if (desk.thread.chat || desk.thread.messages.length || desk.changing || desk.panel || desk.text) return desk
+      const { chat, press } = action.reference
+      const review: Review = press ? { kind: 'unknown', press } : { kind: 'resume' }
+      return { ...desk, thread: { ...desk.thread, chat }, review }
+    }
     case 'review':
       return sameChat(desk.thread, action.chat) ? { ...desk, review: action.review } : desk
     case 'draft_failed': {
@@ -137,7 +145,7 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
     case 'change_start': {
       const focus = recentDraft(desk.thread, undefined, desk.leftDraftAt)?.focus
       const switched = focus && (focus.drafted_id !== action.changing.draftedId || focus.revision !== action.changing.revision)
-      const plan = currentPlan(desk.thread, desk.leftDraftAt)
+      const plan = currentPlan(desk.thread, desk.leftDraftAt) ?? desk.review
       return { ...desk, changing: action.changing, problem: null, ...(switched || plan ? { leftDraftAt: desk.thread.last } : {}), ...(plan ? { review: null, panel: null } : {}) }
     }
     case 'change_cancel':
@@ -187,7 +195,7 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
     case 'draft_card':
     case 'asked_behind': {
       const thread = threadReducer(desk.thread, action)
-      if (thread === desk.thread || !currentPlan(desk.thread, desk.leftDraftAt)) return { ...desk, thread }
+      if (thread === desk.thread || (!desk.review && !currentPlan(desk.thread, desk.leftDraftAt))) return { ...desk, thread }
       return { ...desk, thread, panel: null, review: null, leftDraftAt: desk.thread.last }
     }
     default:

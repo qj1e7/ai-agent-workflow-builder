@@ -63,7 +63,15 @@ export function PlanQuestion({ plan, active }: { plan: DiscoveryReply; active: b
 }
 
 export function PlanStatus({ planner, busy }: { planner: Planner; busy: boolean }) {
+  const refresh = () => planner.tell('refresh', 'Refresh my plan.')
   switch (planner.review?.kind) {
+    case 'resume':
+      return (
+        <div className={styles['recovery']}>
+          <p role="status">You were planning in this tab. Resume to check the latest details.</p>
+          <Button variant="primary" loading={busy} onClick={refresh}>{busy ? 'Resuming…' : 'Resume planning'}</Button>
+        </div>
+      )
     case 'creating':
       return <p role="status">Creating your draft…</p>
     case 'unknown':
@@ -77,7 +85,7 @@ export function PlanStatus({ planner, busy }: { planner: Planner; busy: boolean 
       return (
         <div className={styles['recovery']}>
           <p role="alert">This plan changed or expired. Refresh it before sending any changes.</p>
-          <Button variant="primary" loading={busy} onClick={() => planner.tell('refresh', 'Refresh my plan.')}>{busy ? 'Refreshing…' : 'Refresh plan'}</Button>
+          <Button variant="primary" loading={busy} onClick={refresh}>{busy ? 'Refreshing…' : 'Refresh plan'}</Button>
         </div>
       )
     case 'paused':

@@ -7,6 +7,7 @@ export type PlanAction = NonNullable<DiscoveryInput['action']>
 export type Review =
   | { readonly kind: 'editing'; readonly label: string; readonly field: string }
   | { readonly kind: 'paused' }
+  | { readonly kind: 'resume' }
   | { readonly kind: 'stale' }
   | { readonly kind: 'creating' | 'unknown'; readonly press: DraftPress }
 

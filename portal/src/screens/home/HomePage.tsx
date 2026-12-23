@@ -381,9 +381,20 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   const plan = planner?.plan
   const review = planner?.review
   const locked = !!review && review.kind !== 'editing'
+  const newChat = () => {
+    chat.newChat()
+    if (wanted !== null || draftedId !== null) setParams({}, { replace: true })
+    setTimeout(() => boxRef.current?.focus(), 0)
+  }
+  const recovery = empty && planner && locked ? (
+    <div className={styles['returnToPlan']}>
+      <PlanStatus planner={planner} busy={busy} />
+      {!busy ? <button type="button" className={styles['linkButton']} onClick={newChat}>New chat</button> : null}
+    </div>
+  ) : null
   const box = (bot?: ReactNode) => (
     <>
-      {planner && locked && chat.panel?.item.kind !== 'plan' ? <PlanStatus planner={planner} busy={busy} /> : null}
+      {!empty && planner && locked && chat.panel?.item.kind !== 'plan' ? <PlanStatus planner={planner} busy={busy} /> : null}
       {planner && review?.kind === 'editing' ? (
         <p className={styles['changing']} role="status">
           <span>{editPrompt(review.field, review.label)}</span>
@@ -445,11 +456,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
             </>
           }
           toast={toast}
-          onNewChat={() => {
-            chat.newChat()
-            if (wanted !== null || draftedId !== null) setParams({}, { replace: true })
-            setTimeout(() => boxRef.current?.focus(), 0)
-          }}
+          onNewChat={newChat}
         />
       </>
     )
@@ -464,7 +471,8 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
         <div className={styles['dock']}>
           {toast}
           {draftNote}
-          {box()}
+          {recovery}
+          {!recovery || text ? box() : problem ? <p role="alert">{problem}</p> : null}
           {examplesList}
         </div>
         {operator ? <SavedDrafts now={now} /> : null}

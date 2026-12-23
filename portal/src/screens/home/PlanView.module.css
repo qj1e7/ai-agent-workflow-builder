@@ -170,7 +170,7 @@
   display: block;
   margin-bottom: 3px;
   color: var(--ink);
-  font-weight: 700;
+  font-weight: var(--fw-bold);
   cursor: pointer;
 }
 

@@ -325,6 +325,38 @@ describe('a conversation before a draft exists', () => {
     expect(h.desk(ALICE).thread.messages.filter(m => m.kind === 'reply' && m.reply.answer === 'discovery_created')).toHaveLength(1)
   })
 
+  it('offers to resume after reload, then refreshes by chat only when asked', async () => {
+    const h = harness({}, () => json(reviewed), true)
+    h.act(ALICE, { type: 'recover_plan', reference: { chat: CHAT_A, press: null } })
+    expect(h.chat(operator).planner?.review?.kind).toBe('resume')
+    h.chat(operator).planner?.create()
+    await settle()
+    expect(h.seen).toHaveLength(0)
+    h.chat(operator).planner?.tell('refresh', 'Refresh my plan.')
+    await settle()
+    expect(h.seen[0]?.body).toEqual({ chat: CHAT_A, text: 'Refresh my plan.', discovery: { action: 'refresh' } })
+    expect(h.chat(operator).planner?.plan?.revision).toBe(2)
+    expect(h.chat(operator).planner?.canCreate).toBe(true)
+  })
+
+  it('checks a lost receipt after reload with the original operation, never automatically', async () => {
+    const h = harness({}, () => json(created), true)
+    const press = {
+      scope: ALICE, key: 'original-press',
+      body: { chat: CHAT_A, plan_id: plan.plan_id, revision: 2, review_id: reviewed.review_id },
+    }
+    h.act(ALICE, { type: 'recover_plan', reference: { chat: CHAT_A, press } })
+    expect(h.chat(operator).planner?.review?.kind).toBe('unknown')
+    h.chat(operator).planner?.tell('refresh', 'Refresh my plan.')
+    await settle()
+    expect(h.seen).toHaveLength(0)
+    h.chat(operator).planner?.create()
+    await settle()
+    expect(h.seen).toEqual([{ path: drafts, method: 'POST', key: press.key, body: press.body }])
+    expect(h.chat(operator).planner?.review).toBeNull()
+    expect(h.chat(operator).thread.messages.at(-1)).toMatchObject({ kind: 'reply', reply: created })
+  })
+
   it('reopens a changed prerequisite without endorsing the previous version again', async () => {
     const h = harness(initial, request => json(pathOf(request).path === drafts ? { ...plan, revision: 3, field: 'project', blocked: true } : reviewed), true)
     h.chat(operator).sendText()

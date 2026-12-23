@@ -1,10 +1,11 @@
-import { createContext, useCallback, useContext, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useContext, useEffect, useMemo, useReducer, useRef, useState, type ReactNode } from 'react'
 import { useQueryClient } from '@tanstack/react-query'
 import { ApiError } from '../../api/client'
 import { useCacheScope, useErrorWords } from '../../api/context'
 import { draftedKey, keyForChange, newestRevisionOf, useChangeDrafted, useReadDrafted } from '../../api/draftedQueries'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { useCreatePlannerDraft, usePlannerAnswer } from '../../api/plannerQueries'
+import { forgetPlan, planReference, rememberPlan } from '../../api/plannerSession'
 import type { DraftedWorkflowView, EditReply, PlannerAnswerIn } from '../../api/types'
 import type { PanelItem } from '../../ui/sidePanel'
 import { revisionWords } from '../drafted/drafted'
@@ -146,10 +147,22 @@ export function ChatProvider({ children, initial = {}, discovery = false }: { ch
   const plan = discovery && !desk.changing ? currentPlan(thread, desk.leftDraftAt) : null
   const review = discovery ? desk.review ?? null : null
   const busy = isThinking(thread) || savingDrafts || review?.kind === 'creating'
-  const locked = review?.kind === 'unknown' || review?.kind === 'stale' || review?.kind === 'paused'
+  const locked = review?.kind === 'unknown' || review?.kind === 'stale' || review?.kind === 'resume' || review?.kind === 'paused'
   const owner = `${user}:${thread.chat ?? ''}`
 
   const act = useCallback((owner: string) => (action: DeskAction) => dispatch({ user: owner, action }), [])
+  useEffect(() => {
+    if (!discovery) return
+    if (thread.chat === null) {
+      const reference = planReference(user)
+      if (reference) act(user)({ type: 'recover_plan', reference })
+      return
+    }
+    if (isThinking(thread) || review?.kind === 'unknown' || review?.kind === 'creating') return
+    if (plan || review || (desk.lost && 'discovery' in desk.lost && desk.lost.discovery)) rememberPlan(user, thread.chat)
+    else forgetPlan(user)
+  }, [act, desk.lost, discovery, plan, review, thread, user])
+
   const openPanel = useCallback((item: PanelItem, from: number | null) => act(user)({ type: 'panel_open', item, from }), [act, user])
   const pushPanel = useCallback((item: PanelItem) => act(user)({ type: 'panel_push', item }), [act, user])
   const backPanel = useCallback(() => act(user)({ type: 'panel_back' }), [act, user])
@@ -157,11 +170,15 @@ export function ChatProvider({ children, initial = {}, discovery = false }: { ch
 
   const send = useCallback(
     (ask: PlannerAnswerIn, shown: string, restore: string | null) => {
-      if (busy || pending.current.has(owner) || (locked && ask.discovery?.action !== 'refresh')) return
+      const refreshing = ask.discovery?.action === 'refresh' && (review?.kind === 'stale' || review?.kind === 'resume')
+      if (busy || pending.current.has(owner) || (locked && !refreshing)) return
       const to = act(user)
       const chat = chatOf(thread)
       const input = discovery ? discoveryFor(ask, plan) : null
-      if (input) pending.current.add(owner)
+      if (input) {
+        pending.current.add(owner)
+        rememberPlan(user, chat)
+      }
       // Words from a chip or an example leave what they typed in the box, so a failed send never loses it.
       to({ type: 'sent', text: shown, chat, at: Date.now(), keepsBox: restore === null })
       // The reply and a failure both name the chat, so one that comes back after New chat never lands in the next chat.
@@ -191,7 +208,7 @@ export function ChatProvider({ children, initial = {}, discovery = false }: { ch
         },
       ).finally(() => pending.current.delete(owner))
     },
-    [act, askPlanner, busy, desk.lost, discovery, locked, owner, plan, recent, thread, user],
+    [act, askPlanner, busy, desk.lost, discovery, locked, owner, plan, recent, review, thread, user],
   )
 
   const scroll = useMemo(() => ({ get: () => scrolls.current.get(user) ?? 0, set: (top: number) => void scrolls.current.set(user, top) }), [user])
@@ -271,12 +288,13 @@ export function ChatProvider({ children, initial = {}, discovery = false }: { ch
       },
       create: () => {
         const chat = thread.chat
-        if (!chat || !plan?.review_id || busy || pending.current.has(owner)) return
-        if (!canCreate && review?.kind !== 'unknown') return
-        const { plan_id, revision, review_id } = plan
-        // A lost receipt belongs to the original press, even if the panel was closed and opened again.
-        const press = review?.kind === 'unknown' ? review.press : { scope: user, key: newIdempotencyKey(), body: { chat, plan_id, revision, review_id } }
+        if (!chat || busy || pending.current.has(owner)) return
+        const press = review?.kind === 'unknown' ? review.press : canCreate && plan?.review_id ? {
+          scope: user, key: newIdempotencyKey(), body: { chat, plan_id: plan.plan_id, revision: plan.revision, review_id: plan.review_id },
+        } : null
+        if (!press || press.scope !== user || press.body.chat !== chat) return
         pending.current.add(owner)
+        rememberPlan(user, chat, press)
         here({ type: 'review', chat, review: { kind: 'creating', press } })
         void createDraft(press).then(
           reply => here({ type: 'draft_result', key: press.key, reply }),
@@ -404,6 +422,7 @@ export function ChatProvider({ children, initial = {}, discovery = false }: { ch
           return memory && kept?.phase.kind === 'open' && kept.keeping === 'keeps' ? [memory] : []
         })
         const clear = () => {
+          if (discovery) forgetPlan(user)
           for (const key of [...cards.current.keys()]) if (key.startsWith(`${user}:`)) cards.current.delete(key)
           scrolls.current.delete(user)
           here({ type: 'new_chat', chat: newIdempotencyKey() })

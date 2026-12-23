@@ -242,6 +242,12 @@
   resize: none;
 }
 
+.returnToPlan {
+  display: grid;
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+}
+
 .composer textarea:read-only {
   color: var(--muted);
 }
