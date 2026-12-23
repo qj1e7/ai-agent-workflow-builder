@@ -8,6 +8,7 @@ import pytest
 
 from platform_api.builder import Builder, Watchlist
 from platform_api.builder.cards import VERSION_CHECKER
+from platform_api.builder.discovery_effects import ReviewedEffects
 from platform_api.builder.discovery_store import (
     DiscoveryConflict,
     DiscoveryStore,
@@ -21,7 +22,7 @@ from platform_api.builder.models import CreateAgentUseCase, UseCaseScheduleIn
 from platform_api.builder.n8n_draft import N8nNotReady
 from platform_api.builder.task_states import LASTS, DraftFocus, TaskStates
 from platform_api.db import Database
-from platform_api.orchestration import Schedule, ScheduleBook
+from platform_api.orchestration import DiscoveryPlan, Schedule, ScheduleBook
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
 from platform_api.shared import TEAM_TIME_ZONE, Principal, UseCaseId
@@ -284,10 +285,15 @@ async def test_general_drafting_claims_one_revision_and_chat_focus_without_a_leg
         TEAM_TIME_ZONE.key,
         task_states=states,
     )
+    effects = ReviewedEffects.of(
+        DiscoveryPlan(kind="general", request=WORDS, day="monday", at="09:00"),
+        TEAM_TIME_ZONE.key,
+        False,
+    )
     try:
         one, two = await asyncio.gather(
-            drafts.start_reviewed(ALICE, OWNER.chat, review, "one", checked, WORDS),
-            drafts.start_reviewed(ALICE, OWNER.chat, review, "two", checked, WORDS),
+            drafts.start_reviewed(ALICE, OWNER.chat, review, "one", checked, WORDS, effects),
+            drafts.start_reviewed(ALICE, OWNER.chat, review, "two", checked, WORDS, effects),
         )
     finally:
         await drafts.settle()
@@ -302,5 +308,8 @@ async def test_general_drafting_claims_one_revision_and_chat_focus_without_a_leg
     focus = (await states.read(OWNER)).state
     assert focus and focus.started_here and focus.request == WORDS
     assert focus.plan == DraftFocus(drafted_id=one.draft_id, revision=1)
-    assert await drafts.start_reviewed(ALICE, OWNER.chat, review, "one", checked, WORDS) == one
+    assert (
+        await drafts.start_reviewed(ALICE, OWNER.chat, review, "one", checked, WORDS, effects)
+        == one
+    )
     assert await DiscoveryStore(db).read(OWNER) is None

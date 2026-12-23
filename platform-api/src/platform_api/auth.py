@@ -470,6 +470,12 @@ class RealPerson(WireModel):
 
 
 class Me(WireModel):
+    planner_discovery: bool = Field(
+        default=False,
+        json_schema_extra=_without_default,
+        exclude_if=lambda enabled: not enabled,
+        description="The Operator can collect and review a plan in chat before creating a draft.",
+    )
     id: UserId
     display: str
     roles: list[Role]
@@ -556,6 +562,7 @@ async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
     control: ApprovalNow | None = getattr(request.app.state, "approval_control", None)
     off = None if control is None else await control.turned_off()
     real = principal.real
+    discovery = getattr(getattr(request.app.state, "planner_front", None), "discovery", None)
     return Me(
         id=principal.user_id,
         display=principal.display,
@@ -573,6 +580,7 @@ async def who_am_i(signed_in: CurrentSignIn, request: Request) -> Me:
         ),
         real_person=None if real is None else RealPerson(id=real.user_id, display=real.display),
         can_act_as=act_as_on(request) and may_act_as((real or principal).roles),
+        planner_discovery=discovery is not None and discovery.offered_to(principal),
         practice_jira=practice_jira,
     )
 

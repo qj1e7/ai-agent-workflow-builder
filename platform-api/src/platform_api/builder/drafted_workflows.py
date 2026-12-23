@@ -79,6 +79,7 @@ from platform_api.builder.deploys import (
     version_approved,
     write_words,
 )
+from platform_api.builder.discovery_effects import ReviewedEffects
 from platform_api.builder.discovery_store import (
     DiscoveryConflict,
     DiscoveryStore,
@@ -1392,6 +1393,7 @@ class DraftedWorkflows:
         key: str,
         checked: Snapshot,
         words: str,
+        effects: ReviewedEffects,
     ) -> Receipt | Refused:
         """Only the scoped receipt can replay this start. A legacy key must never recover it
         under another sign-in or chat, even with the same effective Operator."""
@@ -1405,7 +1407,7 @@ class DraftedWorkflows:
             raise DiscoveryUnavailable
         read = await self._task_states.read(owner)
         receipt = Receipt("general", new_id("dw"), "")
-        async with store.claim(owner, review, key, checked, receipt) as won:
+        async with store.claim(owner, review, key, checked, receipt, effects) as won:
             if isinstance(won, Receipt):
                 return won
             await _start_in(won, receipt.draft_id, viewer.user_id, words, None, ())
@@ -2895,6 +2897,7 @@ class DraftedWorkflows:
         """Drafts one revision: the drafter plans, and code lays it out and checks it."""
         async with self._db.connection("builder") as conn:
             kept = await _kept(conn, drafted_id)
+            effects = await DiscoveryStore.effects(conn, drafted_id) if number == 1 else None
         if kept is None:
             return
         revision = next(r for r in kept.revisions if r.number == number)
@@ -2915,6 +2918,13 @@ class DraftedWorkflows:
         match result:
             case WorkflowDrafted(plan=plan, catalogue=catalogue):
                 await report("validating")
+                if effects and (problem := effects.mismatch(plan, self._zone)):
+                    await self._not_made(
+                        drafted_id,
+                        number,
+                        f"{problem} Nothing ran. Review your request and try again.",
+                    )
+                    return
                 await self._lay_out(kept, number, plan, catalogue)
             case WorkflowNotDrafted(why="too_long") | ModelProblem(reason="too_slow"):
                 await self._not_made(drafted_id, number, DRAFT_TIMEOUT)

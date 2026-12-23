@@ -8,8 +8,9 @@ from hashlib import sha256
 from json import dumps
 from typing import Any, Final, Literal
 
+from platform_api.builder.discovery_effects import ReviewedEffects
 from platform_api.builder.task_states import LASTS, TaskOwner, owner_of
-from platform_api.db import Database, UnitOfWork, json
+from platform_api.db import Connection, Database, UnitOfWork, json
 from platform_api.orchestration import Schedule
 from platform_api.shared import Principal, Role
 
@@ -210,9 +211,26 @@ class DiscoveryStore:
         async with self._db.transaction("builder") as uow:
             return await _result(uow, owner, review, key)
 
+    @staticmethod
+    async def effects(conn: Connection, draft_id: str) -> ReviewedEffects | None:
+        row = await (
+            await conn.execute(
+                "SELECT reviewed_effects FROM builder.planner_receipts"
+                " WHERE draft_id = %s AND kind = 'general'",
+                (draft_id,),
+            )
+        ).fetchone()
+        return ReviewedEffects.model_validate(row["reviewed_effects"]) if row else None
+
     @asynccontextmanager
     async def claim(
-        self, owner: TaskOwner, review: Review, key: str, checked: Snapshot, receipt: Receipt
+        self,
+        owner: TaskOwner,
+        review: Review,
+        key: str,
+        checked: Snapshot,
+        receipt: Receipt,
+        effects: ReviewedEffects | None = None,
     ) -> AsyncGenerator[UnitOfWork | Receipt]:
         """A winner inserts the draft on this transaction. A retry gets its immutable pointer."""
         async with self._db.holding("builder", _lock(owner)) as locked:
@@ -232,8 +250,8 @@ class DiscoveryStore:
             await uow.conn.execute(
                 "INSERT INTO builder.planner_receipts"
                 " (person, acting_as, chat, plan_id, revision, review_id, request_key, fingerprint,"
-                " kind, draft_id, name, pending_schedule, created_at)"
-                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+                " kind, draft_id, name, pending_schedule, reviewed_effects, created_at)"
+                " VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
                 (
                     *_scope(owner),
                     review.plan_id,
@@ -245,6 +263,7 @@ class DiscoveryStore:
                     receipt.draft_id,
                     receipt.name,
                     json(asdict(receipt.pending_schedule)) if receipt.pending_schedule else None,
+                    json(effects.model_dump(mode="json")) if effects else None,
                     uow.now,
                 ),
             )

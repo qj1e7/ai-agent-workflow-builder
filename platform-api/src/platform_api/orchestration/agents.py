@@ -660,7 +660,60 @@ class CurrentPlan(WireModel):
     approval: Literal["always_ask", "ask_by_risk", "off"] | None = None
 
 
+class DiscoveryPlan(WireModel):
+    """The checked intent in a Planner conversation. No authority to create a draft."""
+
+    kind: Literal["release", "reminder", "general"]
+    request: str = Field(min_length=1, max_length=2000)
+    subject: str | None = Field(default=None, min_length=1, max_length=200)
+    outcome: Literal["ticket", "notify", "both"] | None = None
+    project: str | None = Field(default=None, min_length=1, max_length=80)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    details: str | None = Field(default=None, min_length=1, max_length=600)
+    day: (
+        Literal[
+            "manual",
+            "every_day",
+            "weekdays",
+            "weekly",
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday",
+        ]
+        | None
+    ) = None
+    at: str | None = Field(default=None, pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+    ambiguous_time: str | None = Field(default=None, pattern=r"^(?:[1-9]|1[0-2])(?::[0-5]\d)?$")
+    ask: bool | None = None
+    no_teams: bool = False
+    no_jira: bool = False
+    team_channel: bool = False
+    after_ticket: bool = False
+    issues: dict[
+        Annotated[str, Field(min_length=1, max_length=40)],
+        Annotated[str, Field(min_length=1, max_length=600)],
+    ] = Field(default_factory=dict[str, str], max_length=16)
+
+
+class DiscoveryContext(WireModel):
+    plan: DiscoveryPlan | None = None
+    field: str | None = Field(default=None, min_length=1, max_length=40)
+    zone: str = Field(min_length=1, max_length=100)
+
+
+class DiscoveryReading(WireModel):
+    plan: DiscoveryPlan
+    message: str | None = Field(default=None, min_length=1, max_length=600)
+    side: bool = False
+    uncertain: bool = False
+
+
 class PlannerFacts(WireModel):
+    discovery: DiscoveryContext | None = Field(default=None, exclude_if=lambda value: value is None)
     current_plan: CurrentPlan | None = Field(default=None, exclude_if=lambda plan: plan is None)
     watchlist: list[WatchedFact] | None = Field(default=None, max_length=100)
     workflows: list[WorkflowFact] | None = Field(default=None, max_length=WORKFLOW_FACTS)
@@ -1027,6 +1080,7 @@ type TaskField = Literal[
 
 
 class Answered(WireModel):
+    discovery: DiscoveryReading | None = Field(default=None, exclude_if=lambda value: value is None)
     status: Literal["answered"] = "answered"
     answer: PlannerAnswer
     parts: list[RequestPart] = Field(default_factory=list[RequestPart])

@@ -9,7 +9,12 @@ from zoneinfo import ZoneInfo, ZoneInfoNotFoundError
 
 from platform_api.auth import AuthConfig, ConfigError, auth_config
 from platform_api.company_certificates import CompanyCertificate, company_certificates_from_env
-from platform_api.shared import ANSWERS_PER_MINUTE, JIRA_PROJECT_PATTERN, TEAM_TIME_ZONE
+from platform_api.shared import (
+    ANSWERS_PER_MINUTE,
+    JIRA_PROJECT_PATTERN,
+    PERSON_ID_PATTERN,
+    TEAM_TIME_ZONE,
+)
 
 type Context = Literal["builder", "orchestration", "monitoring"]
 type ActivityReader = Literal["postgres", "cosmos"]
@@ -226,6 +231,10 @@ class Settings:
     planner_answers_per_minute: int = ANSWERS_PER_MINUTE
     """PLANNER_ANSWERS_PER_MINUTE: how many typed requests one person may send the Planner in a
     minute (ADR 0047). The end-to-end suite raises it, since it sends many as one person."""
+    planner_discovery: bool = False
+    """Offer the conversation and review to Operators where server-side task state is on."""
+    planner_discovery_operators: frozenset[str] = frozenset()
+    """Optional staged rollout by effective person ID. Empty offers it to all Operators."""
     planner_task_state: bool = True
     """Keep each chat's task on the server by default (ADR 0083). Both services must read
     the same PLANNER_TASK_STATE value. With off, the Portal supplies the previous turn."""
@@ -477,6 +486,16 @@ def act_as_from_env(env: Mapping[str, str], public_base_url: str) -> bool:
             return True
         case other:
             raise ConfigError(f"ACT_AS takes on or off, not {other!r}.")
+
+
+def discovery_operators(env: Mapping[str, str]) -> frozenset[str]:
+    raw = env.get("PLANNER_DISCOVERY_OPERATORS", "").strip()
+    if not raw:
+        return frozenset()
+    people = frozenset(person.strip() for person in raw.split(","))
+    if any(not PERSON_ID_PATTERN.fullmatch(person) for person in people):
+        raise ConfigError("PLANNER_DISCOVERY_OPERATORS takes comma-separated person IDs.")
+    return people
 
 
 def watchlist_jira_project_from_env(env: Mapping[str, str]) -> str:
@@ -761,6 +780,8 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         confluence=confluence_from_env(env, jira, test_environment=test_environment),
         team_time_zone=team_time_zone_from_env(env),
         planner_answers_per_minute=answers_per_minute_from_env(env),
+        planner_discovery=on_or_off(env, "PLANNER_DISCOVERY", default=False),
+        planner_discovery_operators=discovery_operators(env),
         planner_task_state=on_or_off(env, "PLANNER_TASK_STATE", default=True),
         node_key=env.get("WAB_NODE_KEY", "").strip() or None,
         start_secret=env.get("WAB_START_SECRET", "").strip() or None,

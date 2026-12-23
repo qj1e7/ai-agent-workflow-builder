@@ -49,6 +49,7 @@ def upgrade() -> None:
             draft_id text NOT NULL UNIQUE,
             name text NOT NULL,
             pending_schedule jsonb CHECK (pending_schedule IS NULL OR kind = 'structured'),
+            reviewed_effects jsonb CHECK ((reviewed_effects IS NOT NULL) = (kind = 'general')),
             created_at timestamptz NOT NULL,
             UNIQUE (person, acting_as, chat, request_key),
             UNIQUE (person, acting_as, chat, plan_id)

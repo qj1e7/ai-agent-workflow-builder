@@ -378,6 +378,18 @@ def test_fix_it_for_me_stays_off_unless_its_setting_is_on():
         settings_from_env({**LOCAL_ENV, "FIX_MODEL": "yes"})
 
 
+def test_plan_review_is_enabled_explicitly_with_an_optional_rollout_list():
+    assert not settings_from_env(LOCAL_ENV).planner_discovery
+    enabled = {**LOCAL_ENV, "PLANNER_DISCOVERY": "on"}
+    settings = settings_from_env(enabled)
+    assert settings.planner_discovery and not settings.planner_discovery_operators
+    scoped = settings_from_env({**enabled, "PLANNER_DISCOVERY_OPERATORS": "alice, carol"})
+    assert scoped.planner_discovery_operators == {"alice", "carol"}
+    assert not settings_from_env({**LOCAL_ENV, "PLANNER_DISCOVERY": "off"}).planner_discovery
+    with pytest.raises(ConfigError, match="PLANNER_DISCOVERY_OPERATORS"):
+        settings_from_env({**LOCAL_ENV, "PLANNER_DISCOVERY_OPERATORS": ",,, "})
+
+
 def test_the_planner_keeps_the_chat_task_by_default_and_can_be_switched_off():
     assert settings_from_env(LOCAL_ENV).planner_task_state is True
     for value in ("", "  ", " On "):
