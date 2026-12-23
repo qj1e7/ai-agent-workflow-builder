@@ -315,6 +315,10 @@ KEY_IN_N8N: Final = (
     "in n8n again. An Admin adds keys in Settings."
 )
 COULDNT_DRAFT: Final = "I couldn’t draft that."
+DRAFT_TIMEOUT: Final = f"{COULDNT_DRAFT} Drafting took too long. Try again in a moment."
+DRAFT_UNAVAILABLE: Final = (
+    f"{COULDNT_DRAFT} The drafting service didn’t return an answer. Try again in a moment."
+)
 NO_MODEL: Final = "I couldn’t draft that. No AI model is connected yet."
 MODEL_REFUSED_DRAFT: Final = f"I couldn’t draft that. {MODEL_REFUSED}."
 N8N_NOT_READY: Final = "I couldn’t draft that. n8n is not ready yet."
@@ -2793,6 +2797,8 @@ class DraftedWorkflows:
         match result:
             case WorkflowDrafted(plan=plan, catalogue=catalogue):
                 await self._lay_out(kept, number, plan, catalogue)
+            case WorkflowNotDrafted(why="too_long") | ModelProblem(reason="too_slow"):
+                await self._not_made(drafted_id, number, DRAFT_TIMEOUT)
             case WorkflowNotDrafted(message=message, instead=instead):
                 await self._not_made(drafted_id, number, message, instead)
             case KeyPasted(message=message):
@@ -2801,7 +2807,7 @@ class DraftedWorkflows:
                 await self._not_made(drafted_id, number, NO_MODEL)
             case RuntimeDown(detail=detail):
                 log.warning("the drafter did not answer for %s: %s", drafted_id, detail)
-                await self._not_made(drafted_id, number, COULDNT_DRAFT)
+                await self._not_made(drafted_id, number, DRAFT_UNAVAILABLE)
             case ModelProblem(reason=reason):
                 log.warning("the drafter's model failed for %s: %s", drafted_id, reason)
                 said = MODEL_REFUSED_DRAFT if reason in REFUSED_REASONS else COULDNT_DRAFT
@@ -2849,7 +2855,7 @@ class DraftedWorkflows:
             or _drafted_before(kept, newest.number) is None
         ):
             return kept
-        await self._not_made(kept.drafted_id, newest.number, COULDNT_DRAFT)
+        await self._not_made(kept.drafted_id, newest.number, DRAFT_TIMEOUT)
         async with self._db.connection("builder") as conn:
             return await _kept(conn, kept.drafted_id) or kept
 
@@ -3195,7 +3201,7 @@ class DraftedWorkflows:
             if self._drafting_now(newest):
                 return base
             return base.model_copy(
-                update={"state": "not_drafted", "said": COULDNT_DRAFT, "why_not_deploy": None}
+                update={"state": "not_drafted", "said": DRAFT_TIMEOUT, "why_not_deploy": None}
             )
         if newest.state == "not_drafted" or newest.plan is None or newest.document is None:
             return base.model_copy(

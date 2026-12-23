@@ -1432,7 +1432,7 @@ class CantAnswer(WireModel):
     alternative: Alternative | None = Field(
         default=None,
         description="The nearest thing the Planner can set up, with every part checked. None "
-        "when nothing comes close, so the only next step is Ask the team.",
+        "when nothing comes close. The person can request a feature from the team.",
     )
 
 
@@ -1621,7 +1621,7 @@ class FreeReplyAnswer(WireModel):
     )
     offer: ReplyOffer | None = Field(
         default=None,
-        description="For cant only. None on a can't means the button is Ask the team.",
+        description="For cant only. With no offer, the person can request a feature from the team.",
     )
     looked_at: list[FactSection] = Field(
         default_factory=list[FactSection],
@@ -2612,7 +2612,7 @@ class WorkflowDrafted(WireModel):
     )
 
 
-type NotDraftedWhy = Literal["gave_up", "no_tool_call", "too_long", "failed"]
+type NotDraftedWhy = Literal["gave_up", "no_tool_call", "too_long", "failed", "needs_input"]
 
 
 class WorkflowNotDrafted(WireModel):
@@ -2622,7 +2622,8 @@ class WorkflowNotDrafted(WireModel):
     why: NotDraftedWhy = Field(
         description="gave_up: no plan passed the check after it went back three times. "
         "no_tool_call: the model answered without a tool. too_long: it ran out of turns or time. "
-        "failed: the platform's own code failed while it answered a tool, so it stopped."
+        "failed: the platform's own code failed while it answered a tool, so it stopped. "
+        "needs_input: the drafter needs a missing detail before it can plan."
     )
     message: str = COULDNT_DRAFT
     instead: str | None = Field(

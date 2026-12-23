@@ -252,6 +252,11 @@ class TaskRead(BaseModel):
     name: str | None = Field(
         default=None, description="For a task: 2 to 5 plain words that say what it does."
     )
+    immediate_action: str | None = Field(
+        default=None,
+        description="For a personal action the person wants performed once in this chat, "
+        "quote the action and object exactly. Null for a workflow, trigger or recurring task.",
+    )
     schedule: str | None = Field(
         default=None,
         description="When the task runs, in the request's own words, such as \"Every weekday "

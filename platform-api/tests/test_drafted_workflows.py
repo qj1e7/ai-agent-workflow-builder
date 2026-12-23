@@ -817,8 +817,25 @@ async def test_a_draft_with_only_a_risk_note_can_be_deployed_and_counts_it(lab: 
             "I couldn’t draft that.",
         ),
         (NoModel(), "I couldn’t draft that. No AI model is connected yet."),
-        (RuntimeDown("503"), "I couldn’t draft that."),
-        (ModelProblem(reason="too_slow", message="slow"), "I couldn’t draft that."),
+        (
+            RuntimeDown("503"),
+            "I couldn’t draft that. The drafting service didn’t return an answer. "
+            "Try again in a moment.",
+        ),
+        (
+            ModelProblem(reason="too_slow", message="private provider details"),
+            "I couldn’t draft that. Drafting took too long. Try again in a moment.",
+        ),
+        (
+            WorkflowNotDrafted(
+                why="too_long",
+                message="I couldn’t draft that.",
+                catalogue="x",
+                sent_back=[],
+                turns=2,
+            ),
+            "I couldn’t draft that. Drafting took too long. Try again in a moment.",
+        ),
         (
             ModelProblem(reason="out_of_credit", message="used up"),
             "I couldn’t draft that. The AI model refused the call.",
@@ -1319,7 +1336,16 @@ async def test_a_deploy_or_an_answer_of_an_older_revision_names_the_newest(lab: 
 @pytest.mark.parametrize(
     ("answer", "not_changed"),
     [
-        (RuntimeDown("503"), "I couldn’t make that change. The draft is as it was."),
+        (
+            RuntimeDown("503"),
+            "I couldn’t make that change. The drafting service didn’t return an answer. "
+            "Try again in a moment. The draft is as it was.",
+        ),
+        (
+            ModelProblem(reason="too_slow", message="slow"),
+            "I couldn’t make that change. Drafting took too long. Try again in a moment. "
+            "The draft is as it was.",
+        ),
         (
             WorkflowNotDrafted(
                 why="gave_up",
@@ -1399,7 +1425,8 @@ async def test_a_first_draft_that_couldn_t_be_made_is_still_not_drafted(lab: Lab
 
     assert (view["state"], view["said"], view["not_changed"]) == (
         "not_drafted",
-        "I couldn’t draft that.",
+        "I couldn’t draft that. The drafting service didn’t return an answer. "
+        "Try again in a moment.",
         None,
     )
 
@@ -1423,7 +1450,8 @@ async def test_a_change_cut_off_by_a_restart_reads_as_not_made(lab: Lab):
     assert (after["revision"], after["state"], after["not_changed"]) == (
         3,
         "draft",
-        "I couldn’t make that change. The draft is as it was.",
+        "I couldn’t make that change. Drafting took too long. Try again in a moment. "
+        "The draft is as it was.",
     )
     assert after["blocks"] == view["blocks"]
 

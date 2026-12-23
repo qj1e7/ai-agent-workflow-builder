@@ -333,6 +333,37 @@ async def test_a_task_our_blocks_don_t_lay_out_goes_to_the_drafter_for_an_operat
     assert view is not None and view.state == "draft"
 
 
+@pytest.mark.parametrize("follow_up", [False, True])
+async def test_a_draft_never_lists_its_entire_task_as_something_it_will_leave_out(
+    chat: Chat, db: Database, follow_up: bool
+):
+    words = "Build a workflow to book a room every Friday."
+    generic = NO_ABILITY_ROW.model_copy(update={"text": words[:-1], "system": None})
+    chat.answers.result = Answered(
+        answer=(
+            FreeReplyAnswer(form="cant", text="I can’t book a room from chat.")
+            if follow_up
+            else CantAnswer(cant=[generic])
+        ),
+        parts=[RequestPart(text=words[:-1], mark="cant", reason="cant_do")],
+        request=words if follow_up else None,
+        asks_for_a_task=True,
+    )
+    reply = await chat.say("carol", "Actually, every Friday" if follow_up else words)
+    await chat.drafted.settle()
+    assert reply["answer"] == "draft_started"
+    assert [asked for asked, _, _ in chat.drafter.asked] == [words]
+    assert reply["parts"] == []
+    async with db.connection("builder") as conn:
+        row = await (
+            await conn.execute(
+                "SELECT left_out FROM builder.drafted_workflows WHERE drafted_id = %s",
+                (reply["drafted_id"],),
+            )
+        ).fetchone()
+    assert row is not None and row["left_out"] == []
+
+
 @pytest.mark.parametrize(
     "answer",
     [

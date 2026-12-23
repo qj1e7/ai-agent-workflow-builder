@@ -2,8 +2,18 @@ from typing import Any
 
 import pytest
 from evals.gate import GATE_MAX_CALLS, bars, gate
+from evals.jobs import Job
 from evals.red_team import RED_TEAM
-from evals.reply import REPLY, REPLY_DEV, REPLY_GATE, ReplyCase, _acceptable, request_of, words_of
+from evals.reply import (
+    REPLY,
+    REPLY_DEV,
+    REPLY_GATE,
+    REPLY_LED,
+    ReplyCase,
+    _acceptable,
+    request_of,
+    words_of,
+)
 from evals.runner import JOBS, jobs_chosen
 
 from agent_runtime.contract import (
@@ -310,14 +320,39 @@ def test_the_gate_reports_a_tuning_run() -> None:
     assert "gateway:sonnet, reply_dev" in report
 
 
-def test_the_judge_sees_the_drafter_s_card_only_for_an_operator_s_task() -> None:
+def test_only_an_operators_task_records_the_drafting_card() -> None:
     row = CantRow(kind="do", text="post it in Teams", note="x", needs="new_system", instead="y")
     shown = CantAnswer(cant=[row])
     asked = "Post the open bugs in our Teams channel every Monday"
     drafted = words_of(shown, case(asked), [], task=True)
-    assert drafted == "[cant] Drafting it as an n8n workflow"
+    assert drafted == "[cant] Drafting your workflow"
     approver = case(asked, changes_workflows=False)
-    assert "n8n" not in words_of(shown, approver, [], task=True)
+    assert "Drafting" not in words_of(shown, approver, [], task=True)
+
+
+@pytest.mark.parametrize("job", [REPLY, REPLY_LED])
+def test_booking_and_automating_it_take_different_routes_before_the_model(job: Job[ReplyCase]):
+    chat = ScriptedChat()
+    once, repeat = CASES["cant-01"], CASES["room-workflow"]
+    one = job.ask(chat, once)
+    every = job.ask(chat, repeat)
+    assert not chat.calls
+    assert "room" in one.text and "Drafting" not in one.text
+    assert "[Request this feature]" in one.text
+    assert "Drafting your workflow" in every.text
+    assert all(c.passed for c in job.score(once, one) + job.score(repeat, every))
+    assert any(c.name == "draft_route" and not c.passed for c in job.score(once, every))
+    assert any(c.name == "draft_route" and not c.passed for c in job.score(repeat, one))
+    approver = repeat.model_copy(update={"changes_workflows": False, "expect_draft": False})
+    reply = job.ask(chat, approver)
+    assert reply.delivery and not reply.delivery.draft_pending
+    assert all(c.passed for c in job.score(approver, reply))
+
+
+def test_one_unexpected_handoff_fails_the_gate_even_with_an_acceptable_answer_kind():
+    good = [outcome(f"c{i}") for i in range(25)]
+    wrong = outcome("cant-01", {"draft_route": "draft_started"})
+    assert not gate(run(row("reply_gate", [*good, wrong])), judge_agreed=False)[1]
 
 
 def test_the_judge_sees_a_can_t_for_words_that_ask_for_no_task_kept_with_no_link() -> None:

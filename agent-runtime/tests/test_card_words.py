@@ -574,8 +574,17 @@ def test_only_is_no_adverb_that_leads_an_order():
 
 @pytest.mark.parametrize("task", ["create and delete", "delete and create"])
 def test_a_joined_pair_keeps_the_registrys_reason_whichever_comes_first(task: str):
-    notes = [r.note for r in rows(answer_of(read(), task))]
+    blocked = rows(answer_of(read(), task))
+    notes = [r.note for r in blocked]
     assert any(n.startswith("I don’t delete anything in Jira") for n in notes), notes
+    assert all(r.system is None for r in blocked)
+
+
+@pytest.mark.parametrize("object_", ["a reservation", "a branch", "meeting rooms"])
+def test_a_joined_pair_with_an_unrelated_object_does_not_inherit_a_jira_warning(object_: str):
+    blocked = rows(answer_of(read(), f"create and delete {object_}"))
+    assert blocked
+    assert all(r.system != "Jira" and not r.unsupported for r in blocked)
 
 
 def test_a_refusal_never_offers_a_rest_that_repeats_the_refused_words():

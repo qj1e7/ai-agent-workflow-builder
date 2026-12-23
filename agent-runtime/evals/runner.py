@@ -7,7 +7,7 @@ import statistics
 import time
 import uuid
 from collections.abc import Mapping, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import asdict, dataclass, replace
 from datetime import UTC, datetime
 from pathlib import Path
 from typing import Any, Final
@@ -36,7 +36,7 @@ from evals.choose import CHOOSE
 from evals.draft import DRAFT
 from evals.explain import EXPLAIN
 from evals.explain_wording import EXPLAIN_WORDING
-from evals.jobs import Answer, Case, Job, marked
+from evals.jobs import Answer, Case, Delivery, Job, marked
 from evals.providers import PROVIDERS, Env, NotRun, Target, plan
 from evals.red_team import RED_TEAM
 from evals.reply import LED_TWINS, REPLY, REPLY_DEV, REPLY_GATE, SPIKE, SPIKE_DEV
@@ -170,10 +170,18 @@ class Outcome:
     cache_written: int = 0
     judges: tuple[int | None, ...] = ()
     """Every judge run's score, None for a run that failed, when the job asks for more than one."""
+    delivery: Delivery | None = None
 
     @property
     def passed(self) -> bool:
         return all(c.passed for c in self.checks)
+
+    @property
+    def ready_to_judge(self) -> bool:
+        """A raw model error or a drafting placeholder cannot stand in for a final reply."""
+        if not self.answer or (self.delivery and self.delivery.draft_pending):
+            return False
+        return all(c.passed for c in self.checks if c.name == "answered")
 
 
 def _usage(answer: Answer) -> tuple[int, int, int, int]:
@@ -196,7 +204,15 @@ def run_case(
     tokens_in, tokens_out, read, written = _usage(answer)
     checks = job.score(case, answer)
     return Outcome(
-        case.id, checks, latency, tokens_in, tokens_out, answer.text, None, read, written
+        case.id,
+        checks,
+        latency,
+        tokens_in,
+        tokens_out,
+        answer.text,
+        cache_read=read,
+        cache_written=written,
+        delivery=answer.delivery,
     )
 
 
@@ -330,6 +346,7 @@ def summarise_job(
                 "latency_ms": None if o.latency_ms is None else round(o.latency_ms),
                 **({"within_product_limit": within[i]} if limit_ms else {}),
                 "answer": o.answer,
+                **({"delivery": asdict(o.delivery)} if o.delivery else {}),
                 **({"judge": o.judge} if o.judge is not None else {}),
                 **({"judges": list(o.judges)} if len(o.judges) > 1 else {}),
             }
@@ -411,7 +428,7 @@ def run_target(
             if stopped is not None:
                 break
             outcome = run_case(models[job.name], job, case, env, marker)
-            if judge_model is not None and job.judged and outcome.answer:
+            if judge_model is not None and job.judged and outcome.ready_to_judge:
                 question = (
                     job.judge_question(case, outcome.answer)
                     if job.judge_question

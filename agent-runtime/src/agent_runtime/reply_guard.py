@@ -18,12 +18,11 @@ from pydantic import BaseModel, ConfigDict, ValidationError
 
 from agent_runtime.abilities import (
     CAPABILITIES,
-    OFFER_REQUESTS,
     OWN_WORK,
     PAST_THE_NEWEST,
     change_verbs_in,
-    nothing_close,
     other_systems,
+    related_offer,
     unread_field_in,
     vulnerability_phrase,
     why_not,
@@ -66,6 +65,7 @@ class Given:
     decides on requests, so the reply may not tell them they can set something up."""
     clarified_before: bool = False
     """True when the answer before was a clarifying question, so this one may not ask another."""
+    not_ready_here: frozenset[str] = frozenset()
 
 
 def shown_words(text: str) -> str:
@@ -927,25 +927,28 @@ BY_ID: Final = {c.id: c for c in CAPABILITIES}
 
 
 def offer_of(capability: str | None, given: Given) -> ReplyOffer | None:
-    """The button for a can't: the request `OFFER_REQUESTS` holds for the capability, kept only
-    when it is Ready, not the platform's own work, and the person sets up workflows. None means
-    the button is Ask the team."""
+    """Show only a relevant, available example the person has permission to use."""
     spec = BY_ID.get((capability or "").strip())
     if spec is None or spec.state != "ready" or spec.platform or not given.sets_up:
         return None
-    request = OFFER_REQUESTS.get(spec.id)
+    request = related_offer(spec.id, given.message, given.not_ready_here)
     return None if request is None else ReplyOffer(capability=spec.id, request=request)
 
 
+_BUTTON_HINT = re.compile(
+    r"(?<=[.!?])\s+(?:you can |if you (?:need|want) help [^.!?]{1,100}, or )?"
+    r"(?:tap|click|choose) (?:Ask the team|Request this feature)"
+    r"(?: for something I can['’]t do yet)?\.?$",
+    re.IGNORECASE,
+)
+
+
 def guarded(reply: ReplyEnvelope, given: Given) -> FreeReplyAnswer | GuardCheck:
-    """The reply the person sees, or the check it failed. The words are made into what is shown
-    once, checked, and shown as they were checked. A can't with nothing close, whose button is
-    Ask the team, also says what the app is for and what it can do, in the registry's words, and
-    those are checked with the rest."""
+    """Check exactly the words shown. The Portal supplies the button and its current label."""
     shown = shown_of(reply)
     offer = offer_of(shown.offer, given) if shown.form == "cant" else None
-    if shown.form == "cant" and offer is None:
-        shown = replace(shown, text=f"{shown.text} {nothing_close()}")
+    if shown.form == "cant":
+        shown = replace(shown, text=_BUTTON_HINT.sub("", shown.text))
     failed = failed_check(shown, given)
     if failed is not None:
         return failed

@@ -903,8 +903,10 @@ BRIEFING_RULES: Final = (
     "- Answer the question directly in everyday language. Keep the person's terms and skip the "
     "feature list. On a follow-up, address what changed. Ask for just the next detail.\n"
     "- Greet them briefly and invite a task. For thanks, a brief acknowledgement is enough.\n"
-    "- A cant says plainly what you can't do yet, then the nearest Ready thing to what they "
-    "asked, only if one is close, then that they can tap Ask the team.\n"
+    "- A cant uses at most two short sentences. Say which part you can't do and why. "
+    "Give one practical next step when you "
+    "know one. Offer a Ready capability only if it helps with the same goal. Otherwise leave "
+    "offer null. Don't list unrelated features or name the button. The platform supplies it.\n"
     "- Every sentence that names something the platform can't do says can't in it. When you say "
     "what you or the platform can do, name only Ready capabilities. For one that is Planned or "
     "Not on the plan, say I can't and yet in the same part of the sentence. Name at most two "
@@ -915,7 +917,6 @@ BRIEFING_RULES: Final = (
     "- Teams only carries a notice to Approvers, who approve in the Portal. Never say anything "
     "is posted or sent to Teams or "
     "by email.\n"
-    "- Mention Ask the team only as something to tap, and say nothing about what it is for.\n"
     "- Use the app's words: workflow, Approver, Operator, Needs you, the Watchlist, Ask the "
     "team. Say approval or approve, and never use yes as a noun. Never use "
     "technical words such as API, JSON, endpoint, tool or model.\n\n"
@@ -985,7 +986,7 @@ SAID_BEFORE: Final[dict[str, str]] = {
     "setup_card": "A set-up card for a new workflow, which may have a part left to fill.",
     "part": "A set-up card for the part it can do, with each part it can't do crossed.",
     "watchlist": "An offer to add software to the Watchlist.",
-    "cant": "That it can't do this yet, with Ask the team.",
+    "cant": "Which part the Planner can't do.",
     "refused": "That no one approves their own work, or that only an Admin changes "
     "approval, in Settings, Approval.",
     "abilities": "The list of what it can do, or How to start.",
@@ -1222,10 +1223,9 @@ def _fallback(turn: Turn) -> Answered:
     gap = dead_end(front.answer, parts, task)
     if gap is None:
         return Answered(answer=front.answer, parts=parts)
-    if gap.keep is not None:
-        return Answered(answer=gap.keep, parts=turn.marks(gap.keep))
-    fallback = fallback_of(gap, turn.request)
-    return Answered(answer=fallback, parts=parts_of(None, task, fallback))
+    fallback = fallback_of(gap, turn.request, front.read)
+    marks = turn.marks(fallback) if gap.keep is not None else parts_of(None, task, fallback)
+    return Answered(answer=fallback, parts=marks)
 
 
 def answer_led(

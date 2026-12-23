@@ -92,12 +92,14 @@ describe('a free reply, drawn as the Planner’s own message', () => {
     expect(ask).toHaveBeenCalledExactlyOnceWith('Every Monday at 9am, list new bugs in one Jira ticket')
   })
 
-  it('gives a can’t with no offer Ask the team, starting from what they asked', () => {
+  it('names the feature request on a can’t with no offer and keeps a button the reply explicitly names', () => {
     const reply = free('cant', { text: 'I can’t do that yet.' })
     const button = ReplyCant({ reply, typed: 'email my manager', ask: () => undefined, variant: 'primary' }) as ReactElement<{ starter: string }>
     expect(button.type).toBe(AskTheTeam)
     expect(button.props.starter).toBe('I asked the Planner for: email my manager')
-    expect(text(draw(<Answer reply={reply} typed="email my manager" page={NO_PAGE} />))).toContain('Ask the team')
+    expect(text(draw(<Answer reply={reply} typed="email my manager" page={NO_PAGE} />))).toContain('Request this feature')
+    const named = free('cant', { text: 'I can’t send email. Tap Ask the team.' })
+    expect(text(draw(<Answer reply={named} typed="email my manager" page={NO_PAGE} />))).toBe('Ask the team')
   })
 
   it('draws the sorry face for a can’t and for the fallback, and the idle face for an answer', () => {

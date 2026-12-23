@@ -50,6 +50,7 @@ from agent_runtime.contract import (
 )
 from agent_runtime.drafter_knowledge import Knowledge, KnowledgeUnavailable
 from agent_runtime.drafting import AGAIN_SECONDS, TRY_AGAIN
+from agent_runtime.intent import needs_booking_system
 from agent_runtime.model_access import problem_for
 from agent_runtime.monitoring.masking import KEY_SHAPES
 from agent_runtime.plan_settings import settle, shape_problems
@@ -696,6 +697,11 @@ def drafting(
     if KEY_SHAPES.search(asked):
         return KeyPasted(), draft
     most_seconds = min(most_seconds, MOST_SECONDS)
+    if new_request and needs_booking_system(request.words):
+        if most_seconds <= 0 or not go_on():
+            return draft.not_drafted("too_long"), draft
+        question = "Which booking system should the workflow use? Add its name to your request."
+        return draft.not_drafted("needs_input", question), draft
     if new_request and (fields := reminder_fields(request.words)):
         if most_seconds <= 0 or not go_on():
             return draft.not_drafted("too_long"), draft

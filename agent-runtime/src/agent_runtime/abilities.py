@@ -26,6 +26,7 @@ from agent_runtime.contract import (
     RowKind,
     ToolId,
 )
+from agent_runtime.task_state import NO_TICKET
 
 type Form = Literal["base", "s", "ing", "ed"]
 
@@ -925,15 +926,6 @@ def can_sentence() -> str:
     return f"I can {said}." if said else NOTHING_READY
 
 
-APP_FOR: Final = "This app runs repetitive work for you."
-"""The short introduction when the Planner cannot offer a similar task."""
-
-
-def nothing_close() -> str:
-    """What a can't with nothing close to it adds: what the app is for, and what it can do."""
-    return f"{APP_FOR} {_reader(ABILITIES).can()}"
-
-
 @cache
 def _reader(abilities: tuple[Ability, ...]) -> _Reader:
     able = frozenset(verb for ability in abilities for verb in ability.verbs)
@@ -1628,9 +1620,16 @@ def cant_entry(kind: RowKind, text: str, system: str | None) -> CapabilitySpec |
     found = _reader(ABILITIES).verb(row[at]) if at is not None else None
     verb = None if found is None else found[0]
     tickets = system == SYSTEMS[JIRA] or any(w.low in TICKETS for w in row)
-    # A delete anywhere in the part is the reason, as in "create and delete".
-    if tickets and any(v in DELETES for v in change_verbs_in(text)):
-        return next(c for c in CAPABILITIES if c.id == "jira.delete")
+    changes = _changes(row)
+    if any(v in DELETES for _, v in changes):
+        positions = {i for i, _ in changes}
+        bare = (
+            system is None
+            and len(changes) > 1
+            and all(i in positions or w.low in SOFT or w.low in STRONG for i, w in enumerate(row))
+        )
+        if tickets or bare:
+            return next(c for c in CAPABILITIES if c.id == "jira.delete")
     named = SAID_FOR.get(system or "")
     if named is None or (verb is not None and verb not in WRITES):
         return None
@@ -2290,6 +2289,27 @@ def without_the_phrase(text: str, phrase: str) -> str | None:
     return None if cut is None else _tidied(cut)
 
 
+def _ticket_words(row: Clause) -> bool:
+    return any(w.low in TICKETS or w.low in JIRA_ANCHORS or (w.key and "-" in w.raw) for w in row)
+
+
+def related_offer(capability: str, message: str, unavailable: Collection[str]) -> str | None:
+    request = OFFER_REQUESTS.get(capability)
+    if request is None or capability in unavailable:
+        return None
+    if request == WEEKLY_BUGS:
+        if {"jira.read", "jira.create"}.intersection(unavailable) or NO_TICKET.search(message):
+            return None
+        return request if _ticket_words(_tokens(message)) else None
+    if capability == "github.releases" and (
+        release_word_in(message)
+        or other_release_source(message)
+        or re.search(r"\b(?:docker|container)\s+images?\b", message, re.I)
+    ):
+        return request
+    return None
+
+
 def need_of(kind: RowKind, text: str, unreached_source: str | None = None) -> Need:
     reader = _reader(ABILITIES)
     row = _tokens(text)
@@ -2308,7 +2328,7 @@ def need_of(kind: RowKind, text: str, unreached_source: str | None = None) -> Ne
     reached = next((s for s in named if s in REACHED), None)
     if reached is not None:
         return Need("new_tool", SYSTEMS[reached])
-    if any(w.low in TICKETS or w.low in JIRA_ANCHORS for w in row) or names_a_ticket_field(text):
+    if _ticket_words(row) or names_a_ticket_field(text):
         return Need("new_tool", SYSTEMS[JIRA])
     if kind in ("look_for", "where"):
         return Need("new_system", None)
@@ -2318,7 +2338,7 @@ def need_of(kind: RowKind, text: str, unreached_source: str | None = None) -> Ne
     verb = reader.verb(row[at]) if at is not None else None
     if verb is not None and verb[0] in NOTIFIES:
         return Need("new_system", None)
-    return Need("new_tool", SYSTEMS[JIRA])
+    return Need("new_tool", None)
 
 
 NOT_SOFTWARE_SYSTEMS: Final = REACHED | words("teams email e-mail mail sms")

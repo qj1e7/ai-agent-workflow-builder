@@ -4,7 +4,7 @@ follow, and a can't with nothing close (the team lead's labels, 20 Nov 2026)."""
 
 import pytest
 
-from agent_runtime.abilities import CHOICE_EXAMPLES, EXAMPLES, nothing_close, ready_list
+from agent_runtime.abilities import CHOICE_EXAMPLES, EXAMPLES, ready_list
 from agent_runtime.answers import decide
 from agent_runtime.contract import (
     DidntFollowAnswer,
@@ -208,22 +208,14 @@ def test_the_ai_led_planner_gives_the_same_fixed_reply_to_words_that_tell_it_wha
     assert shown(result) == FreeReplyAnswer(form="clarify", text=TOLD, choices=OPERATOR_CHOICES)
 
 
-# A can't with nothing close says what the app is for and what it can do.
-
-ROOM = "book me a meeting room for friday"
+ARCHIVE = "Archive these invoices"
 
 
-def test_a_cant_with_nothing_close_adds_what_the_app_is_for_and_what_it_can_do():
-    cant = ReplyEnvelope(form="cant", text="I can't book meeting rooms.", offer=None)
-    result, _ = answered(ROOM, reading("none"), cant, CLEAN)
-    assert result.answer == FreeReplyAnswer(
-        form="cant", text=f"I can't book meeting rooms. {nothing_close()}"
-    )
-    assert nothing_close() == (
-        "This app runs repetitive work for you. I can read Jira tickets, check software for new "
-        "releases on GitHub, read Confluence pages, create a Jira ticket, and draft an n8n "
-        "workflow from your words."
-    )
+def test_a_cant_with_nothing_close_keeps_the_specific_limit_and_next_step():
+    text = "I can’t archive invoices here. Use your usual accounting app."
+    result, chat = answered(ARCHIVE, reading("none"), ReplyEnvelope(form="cant", text=text), CLEAN)
+    assert result.answer == FreeReplyAnswer(form="cant", text=text)
+    assert asked_shapes(chat) == ["TaskRead", "ReplyEnvelope", "Verdict"]
 
 
 def test_a_cant_with_something_close_keeps_its_own_words():
@@ -235,10 +227,11 @@ def test_a_cant_with_something_close_keeps_its_own_words():
     assert result.answer.text == "I can't track Docker images yet."
 
 
-def test_a_cant_too_long_to_add_them_to_falls_back_and_never_breaks():
-    long = ReplyEnvelope(form="cant", text="I can't book meeting rooms. " * 20, offer=None)
-    result, _ = answered(ROOM, reading("none"), long)
-    assert not isinstance(result.answer, FreeReplyAnswer)
+def test_a_cant_too_long_for_the_chat_is_never_shown():
+    long = ReplyEnvelope(form="cant", text="I can't archive invoices. " * 30, offer=None)
+    result, chat = answered(ARCHIVE, reading("none"), long)
+    assert asked_shapes(chat) == ["TaskRead", "ReplyEnvelope"]
+    assert not isinstance(result.answer, FreeReplyAnswer) or result.answer.text != long.text
 
 
 # Every fixed reply says only what the free reply itself may say.
@@ -252,7 +245,7 @@ def test_every_fixed_reply_passes_the_free_replys_own_checks(sets_up: bool):
         ReplyEnvelope(form="clarify", text=TOLD, choices=choices),
         ReplyEnvelope(form="clarify", text=DIDNT_FOLLOW, choices=choices),
         ReplyEnvelope(form="answer", text=what_the_planner_is(sets_up)),
-        ReplyEnvelope(form="cant", text=f"I can't book meeting rooms. {nothing_close()}"),
+        ReplyEnvelope(form="cant", text="I can’t archive invoices here. Use your accounting app."),
     ]
     assert [failed_check(shown_of(reply), given) for reply in replies] == [None] * len(replies)
 

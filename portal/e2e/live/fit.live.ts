@@ -586,7 +586,7 @@ for (const width of WIDTHS) {
       await box.fill(words)
       await box.press('Enter')
       await expect(newest).toHaveAttribute('data-answer', 'true')
-      await expect(newest).toContainText('Drafting it as an n8n workflow')
+      await expect(newest).toContainText('Drafting your workflow')
     }
     try {
       await page.goto('/')

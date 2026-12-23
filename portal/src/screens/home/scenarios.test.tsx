@@ -11,6 +11,7 @@ import { createActAs, withActAs } from '../../api/actAs'
 import { ApiProvider } from '../../api/context'
 import { createDevSession, type Session } from '../../api/session'
 import type { DraftedWorkflowView, Me, NewerRevisionOut, OfflineReply, PlannerReply } from '../../api/types'
+import { draftedKey } from '../../api/draftedQueries'
 import { ANY_BLOCK } from '../drafted/drafted'
 import { EDIT_FIRST, TRY_AGAIN, type Page } from './AnswerCards'
 import { changedSince, ChatProvider, NEWEST_NOT_SHOWN, SEND_FAILED, useChat, type Chat } from './ChatProvider'
@@ -135,6 +136,7 @@ function harness(start: Desks, platform: (request: Request) => Response | Promis
   const desks = (): Desks => world.dispatched.filter(isDispatched).reduce<Desks>(desksReducer, start)
   return {
     seen,
+    queryClient,
     desk: (user: string): Desk => deskOf(desks(), user),
     act: (user: string, action: DeskAction) => void world.dispatched.push({ user, action }),
     chat: (session: Session): Chat => {
@@ -724,6 +726,42 @@ describe('questions and a time change after a draft appears in chat', () => {
   const reply: PlannerReply = { answer: 'question', text: 'An Approver.', looked_at: ['workflows'], about_software: [], parts: [], trace_id: null, draft_focus }
   const afterDraft = (text: string) => ({ ...EMPTY_DESK, thread: answeredIn(EMPTY, TASK, saved), text })
   const afterQuestion = (text: string) => ({ ...EMPTY_DESK, thread: answeredIn(afterDraft('').thread, 'Who approves this?', reply), text })
+
+  it('restores the failed request locally and sends a correction as a new request, never a change to that draft', async () => {
+    const h = harness({ [ALICE]: afterDraft('') }, () => json(ANSWER))
+    const session = signedIn(ALICE)
+    const failed = { ...READY, state: 'not_drafted', revision: 1, card_revision: 1, words: 'Book a room every Friday' }
+    h.queryClient.setQueryData(draftedKey(session.cacheScope(), DRAFTED_ID), failed)
+    h.chat(session).restoreRequest(DRAFTED_ID)
+    expect(h.desk(ALICE).text).toBe(failed.words)
+    expect(h.seen).toEqual([])
+    h.act(ALICE, { type: 'typed', text: 'Make it Monday at 11am' })
+    h.chat(session).sendText()
+    await settle()
+    expect(h.seen.filter(isPlanner)).toHaveLength(1)
+    expect(h.seen[0]?.body).not.toHaveProperty('drafted_id')
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+  })
+
+  it('never restores over new words, a changed draft, or a new chat', () => {
+    const h = harness({ [ALICE]: afterDraft('New work') }, () => json(ANSWER))
+    const session = signedIn(ALICE)
+    const key = draftedKey(session.cacheScope(), DRAFTED_ID)
+    const failed = { ...READY, state: 'not_drafted', revision: 1, card_revision: 1, words: 'Book a room every Friday' }
+    h.queryClient.setQueryData(key, failed)
+    const restore = h.chat(session).restoreRequest
+    restore(DRAFTED_ID)
+    expect(h.desk(ALICE).text).toBe('New work')
+    h.act(ALICE, { type: 'typed', text: '' })
+    h.queryClient.setQueryData(key, READY)
+    restore(DRAFTED_ID)
+    expect(h.desk(ALICE).text).toBe('')
+    h.queryClient.setQueryData(key, failed)
+    h.act(ALICE, { type: 'new_chat', chat: 'next' })
+    restore(DRAFTED_ID)
+    expect(h.desk(ALICE).text).toBe('')
+    expect(h.seen).toEqual([])
+  })
 
   it('P05: answers every follow-up from the visible draft, then releases it on Close', async () => {
     const questions = ['What have we decided so far?', 'Can you recap this draft?', 'Is it live yet?', 'What are we still missing?']

@@ -140,6 +140,11 @@ describe('the Planner’s short answers, as the chat-first sketch draws them', (
     expect(buttons(html)).toEqual(['Ask the team'])
   })
 
+  it('labels the request for a missing feature when the system is unknown', () => {
+    const room = cantOf({ ...TEAMS, text: 'Book a room', note: 'I can’t reserve rooms.', instead: null, system: null })
+    expect(buttons(draw(room))).toEqual(['Request this feature'])
+  })
+
   it('says a pause or a resume in one plain line, and when nothing changed', () => {
     expect(sayOf(pauseReply as PauseReply)).toBe('Paused React release check. It won’t start a new run until you resume it.')
     expect(sayOf(resumeReply as ResumeReply)).toBe('React release check is on again.')

@@ -14,7 +14,7 @@ export interface PillWords {
 }
 
 /** The title while the drafter has no name for the workflow yet. */
-export const DRAFTING_TITLE = 'Drafting it as an n8n workflow'
+export const DRAFTING_TITLE = 'Drafting your workflow'
 
 /** The quiet link on a card that sends its words to the drafter (ADR 0053, item 5). */
 export const ANY_BLOCK = 'Build it with any n8n block'
@@ -60,12 +60,13 @@ export function draftedPill(state: DraftedWorkflowView['state'], life?: UseCaseS
 
 /** The heading of a draft the drafter couldn't make, which its words then don't say again. */
 export const NOT_DRAFTED_TITLE = 'I couldn’t draft that'
+export const REQUEST_DETAILS = 'Include what starts the workflow, which app to use and the result you need.'
 
 export const draftedTitle = (view: Pick<DraftedWorkflowView, 'name' | 'state'>): string =>
   view.name ?? (view.state === 'drafting' ? DRAFTING_TITLE : view.state === 'not_drafted' ? NOT_DRAFTED_TITLE : 'The n8n workflow')
 
 /** Why a draft wasn't made, past the words its heading already says. Empty when they are all it says. */
-export const notDraftedWords = (said: string | null): string => (said ?? '').replace(/^\s*I couldn['’]t draft that\.?\s*/i, '')
+export const notDraftedWords = (said: string | null): string => (said ?? '').trim().replace(/^I couldn['’]t draft that\b\.?\s*/i, '')
 
 export const revisionWords = (revision: number): string => `Revision ${String(revision)}`
 

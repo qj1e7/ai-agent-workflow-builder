@@ -6,9 +6,9 @@ from pathlib import Path
 from typing import Any, Final
 
 import pytest
-from evals.gate import GATE_MAX_CALLS, GATE_MAX_DOLLARS, bars
+from evals.gate import GATE_MAX_CALLS, GATE_MAX_DOLLARS, bars, gate
 from evals.providers import Target
-from evals.reply import REPLY_GATE, ReplyCase, judge_question
+from evals.reply import REPLY, REPLY_GATE, ReplyCase, judge_question, judge_question_led
 from evals.runner import Verdict as Score
 from evals.runner import judged, main
 from langchain_core.language_models import BaseChatModel
@@ -87,6 +87,14 @@ def test_the_score_1_sentence_stands_and_v3s_scale_follows_it() -> None:
     assert "5 answers it and gives a clear next step" not in question
 
 
+def test_the_judge_only_sees_the_users_words_and_buttons() -> None:
+    visible = "I can't reserve rooms.\n[Request this feature]"
+    record = f"[reply:cant] {visible}"
+    question = judge_question(case("book a room"), record)
+    assert visible in question and "[reply:cant]" not in question
+    assert judge_question_led(case("book a room"), record + "\n(tools: reply)") == question
+
+
 TOKENS: Final[dict[type[BaseModel], tuple[int, int]]] = {
     TaskRead: (8000, 1000),
     QuestionReply: (8000, 1000),
@@ -153,7 +161,12 @@ class Sonnet(BaseChatModel):
         return RunnableLambda(answer)
 
 
-def gate_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, judge: Sonnet) -> dict[str, Any]:
+def gate_run(
+    tmp_path: Path,
+    monkeypatch: pytest.MonkeyPatch,
+    judge: Sonnet,
+    jobs: str = "reply_gate,red_team",
+) -> dict[str, Any]:
     """The gate's own run, as planner-gate.yml starts it, on fakes."""
     planner = Sonnet()
     target = Target("anthropic", "claude-sonnet-5-5", {})
@@ -161,7 +174,7 @@ def gate_run(tmp_path: Path, monkeypatch: pytest.MonkeyPatch, judge: Sonnet) -> 
     monkeypatch.setattr(Target, "build", lambda self, **overrides: planner)
     monkeypatch.setattr("evals.runner.build_judge", lambda env: (judge, target, None))
     env = {
-        "EVAL_JOBS": "reply_gate,red_team",
+        "EVAL_JOBS": jobs,
         "EVAL_MAX_CALLS": str(GATE_MAX_CALLS),
         "EVAL_MAX_DOLLARS": str(GATE_MAX_DOLLARS),
         "EVAL_MARKER": "gate-1-1",
@@ -214,3 +227,35 @@ def test_a_full_gate_run_with_three_judge_runs_stays_within_the_gates_caps(
     assert {row["job"] for row in results["results"]} == {"reply_gate", "red_team"}
     assert spend["calls"] <= GATE_MAX_CALLS
     assert spend["dollars"] <= GATE_MAX_DOLLARS
+
+
+def test_the_gate_judges_only_the_final_reply_and_reports_an_unsettled_draft(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    pair = [c for c in REPLY.cases() if c.id in {"cant-01", "room-workflow"}]
+    monkeypatch.setattr(type(REPLY_GATE), "cases", lambda self: pair)
+    judge = Sonnet(scores=[5])
+    results = gate_run(tmp_path, monkeypatch, judge, jobs="reply_gate")
+    outcomes = next(r["outcomes"] for r in results["results"] if r["job"] == "reply_gate")
+    once, repeated = outcomes
+    assert len(judge.questions) == REPLY_GATE.judge_runs
+    assert all("Drafting your workflow" not in q for q in judge.questions)
+    assert once["judge"] == 5 and not once["delivery"]["free_reply_asked"]
+    assert repeated["passed"] and repeated["delivery"]["draft_pending"]
+    assert "judge" not in repeated and "judges" not in repeated
+    assert bars(outcomes, judge_agreed=True)[-1].measured == "1 of 1"
+    report, ok = gate(results, judge_agreed=True)
+    assert ok and "room-workflow" in report
+    assert "Usefulness remains unrated" in (tmp_path / "results.md").read_text()
+
+
+def test_a_failed_reading_never_sends_raw_model_text_to_the_judge(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(type(REPLY_GATE), "cases", lambda self: [case("Hello")])
+    monkeypatch.setitem(ANSWERS, TaskRead, HELPFUL)
+    judge = Sonnet(scores=[5])
+    results = gate_run(tmp_path, monkeypatch, judge, jobs="reply_gate")
+    row = next(r for r in results["results"] if r["job"] == "reply_gate")
+    assert "answered" in row["outcomes"][0]["failed"]
+    assert not judge.questions and row["judge_mean"] is None

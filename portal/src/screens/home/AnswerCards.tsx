@@ -38,6 +38,7 @@ export interface Page {
   readonly ask: (text: string, retryRead?: ReadRetry) => void
   /** Puts words back in the box for the person to change. */
   readonly edit: (text: string) => void
+  readonly restoreRequest?: (draftedId: string) => void
   /** Puts focus back in the box, as when they back out of a card. */
   readonly box: () => void
 }
@@ -90,7 +91,9 @@ export function CantAnswer({ reply, typed }: { reply: CantReply; typed: string }
   if (cantOnCard(reply) && alternative?.answer === 'setup_card') return <SetupCard start={startOf(withCrosses(alternative, reply, crossesOnCard), typed)} />
   // A time of its own is said on the watched software's card, or above software not watched yet, so never on this card too.
   const named = reply.cant.filter((row) => row.needs !== null && !isOwnTime(reply, row))
-  const rows = cantLines(named.filter((row) => !oneLine(row)))
+  const missing = named.filter((row) => !oneLine(row))
+  const rows = cantLines(missing)
+  const system = missing.find((row) => row.system)?.system
   const card = alternative?.answer === 'setup_card' ? <SetupCard start={startOf(withCrosses(alternative, reply, crossesInstead), typed, true)} /> : null
   const watch = alternative?.answer === 'watchlist' ? <WatchlistAnswer reply={withCrosses(alternative, reply, asksOnCard)} typed={typed} ownTime={ownTimeOnCard(reply)} /> : null
   // With no can’t of its own, the card would be empty: the clauses it didn’t follow are drawn above it.
@@ -105,7 +108,8 @@ export function CantAnswer({ reply, typed }: { reply: CantReply; typed: string }
           title="What I can’t do yet"
           foot={
             <AskTheTeam
-              capability={reply.cant.find((row) => row.system && !oneLine(row))?.system ?? rows[0]?.text ?? 'something new'}
+              capability={system ?? rows[0]?.text ?? 'something new'}
+              label={system ? 'Ask the team' : featureLabel(rows.map((row) => row.note).join(' '))}
               starter={`I asked the Planner for: ${typed}\n\nIt can’t do this yet: ${rows.map((line) => line.text).join('; ')}`}
               secondary={alternative !== null}
             />
@@ -635,11 +639,13 @@ export function ReplyChoices({ choices, ask }: { choices: readonly string[]; ask
   )
 }
 
+const featureLabel = (text: string) => /\bask the team\b/i.test(text) ? 'Ask the team' : 'Request this feature'
+
 /** The one button under a free reply that can’t: its offer, which says the request it sends, or Ask the team when nothing is close. */
 export function ReplyCant({ reply, typed, ask, variant }: { reply: FreeReply; typed: string; ask: (text: string) => void; variant: 'primary' | 'secondary' }) {
   const offer = reply.offer
   if (offer) return <Button variant={variant} onClick={() => ask(offer.request)}>{offerLabel(offer.request)}</Button>
-  return <AskTheTeam capability={typed} starter={`I asked the Planner for: ${typed}`} secondary={variant === 'secondary'} />
+  return <AskTheTeam capability={typed} label={featureLabel(reply.text)} starter={`I asked the Planner for: ${typed}`} secondary={variant === 'secondary'} />
 }
 
 /** What sits under a free reply’s words, one case for each form. The words themselves are drawn as the answer’s sentence, as plain text. */
@@ -756,6 +762,6 @@ export function Answer({ reply, typed, page, focus = null, pressed = null, again
     case 'decide':
       return null
     case 'draft_started':
-      return reply.drafted_id === null ? null : <DraftedCard draftedId={reply.drafted_id} revision={1} pressed={pressed} />
+      return reply.drafted_id === null ? null : <DraftedCard draftedId={reply.drafted_id} revision={1} pressed={pressed} restoreRequest={page.restoreRequest} />
   }
 }

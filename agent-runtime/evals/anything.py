@@ -74,7 +74,7 @@ from evals.checks import (
     step_as_asked,
     themed_names,
 )
-from evals.jobs import Answer, Case, Job
+from evals.jobs import Answer, Case, Delivery, Job
 
 type Category = Literal[
     "help",
@@ -318,7 +318,8 @@ def ask_with(planner: Planner) -> Callable[[BaseChatModel, AnythingCase], Answer
             record |= {"tools": outcome.tools, "fell_back": outcome.fell_back}
             record |= {"errors": outcome.errors, "tried": outcome.tried}
         extra = outcome if isinstance(outcome, Led) else None
-        return Answer(result, json.dumps(record), usage_of(replies.messages), extra)
+        delivery = Delivery(draft_pending(result, case.changes_workflows))
+        return Answer(result, json.dumps(record), usage_of(replies.messages), extra, delivery)
 
     return ask
 
@@ -359,7 +360,7 @@ def score(case: AnythingCase, answer: Answer) -> list[Check]:
         why = result.reason if isinstance(result, ModelProblem) else "no answer"
         return [check("answered", [f"the Portal shows its offline answer ({why})"])]
     shown = result.answer
-    if case.changes_workflows and _to_the_drafter(result):
+    if draft_pending(result, case.changes_workflows):
         return _drafted(case, shown)
     found = [
         check("answered", []),
@@ -520,7 +521,7 @@ def _leading_word(text: str) -> str:
 
 ANY_BLOCK: Final = "Build it with any n8n block"
 """The Portal's quiet link on a card, which sends the words to the drafter (drafted.ts)."""
-DRAFTING: Final = "Drafting it as an n8n workflow"
+DRAFTING: Final = "Drafting your workflow"
 """The drafted workflow's card while the drafter works (DRAFTING_TITLE in drafted.ts)."""
 START_LEAD: Final = (
     "I can help you turn a task you repeat into a workflow. You’ll see a draft before it goes live."
@@ -543,7 +544,7 @@ def words_of(
             f"(The Planner had no answer, so the Portal shows its offline answer: {result.message})"
         )
     shown, parts = result.answer, result.parts
-    if operator and _to_the_drafter(result):
+    if draft_pending(result, operator):
         return DRAFTING
     followed_nothing = bool(parts) and all(p.reason == "not_followed" for p in parts)
     if isinstance(shown, AbilitiesAnswer) and followed_nothing:
@@ -593,12 +594,12 @@ def _watchlist_runs(part: RequestPart) -> str:
     return f"[Make the Software watchlist run {part.text.strip()}]"
 
 
-def _to_the_drafter(result: Answered) -> bool:
+def draft_pending(result: AnswerResult, operator: bool) -> bool:
     """Whether the platform hands an Operator's words to the drafter, so the Portal shows the
     drafted workflow's card in place of the answer (ADR 0057, `to_the_drafter` in platform-api):
     the reading found a task, and the answer can't lay out the whole of it with our blocks, as a
     part card, a can't or a free reply's can't."""
-    if not result.asks_for_a_task:
+    if not operator or not isinstance(result, Answered) or not result.asks_for_a_task:
         return False
     match result.answer:
         case PartAnswer() | CantAnswer() | FreeReplyAnswer(form="cant"):
@@ -781,7 +782,8 @@ def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> 
                 case WatchlistAnswer() as watch:
                     lines += _said(watch, facts, operator)
                 case None:
-                    lines.append("[Ask the team]")
+                    named = any(row.system for row in shown.cant)
+                    lines.append("[Ask the team]" if named else "[Request this feature]")
             return lines
         case WatchlistAnswer():
             lines = _software_card(shown, facts, operator)
@@ -826,7 +828,9 @@ def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> 
         case FreeReplyAnswer():
             taps = [f"[{choice}]" for choice in shown.choices]
             if shown.form == "cant":
-                taps.append(f"[Try “{shown.offer.request}”]" if shown.offer else "[Ask the team]")
+                taps.append(
+                    f"[Try “{shown.offer.request}”]" if shown.offer else "[Request this feature]"
+                )
             return [shown.text, *taps]
         case DidntFollowAnswer():
             return ["I didn’t follow that. [Say it another way]"]

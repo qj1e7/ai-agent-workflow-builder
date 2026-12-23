@@ -16,6 +16,7 @@ from agent_runtime.abilities import (
     CAPABILITIES,
     OFFER_REQUESTS,
     as_prompted,
+    can_sentence,
     capabilities_here,
     names_no_ability,
     other_systems,
@@ -40,7 +41,10 @@ from agent_runtime.contract import (
 from agent_runtime.drafting import ask_model
 from agent_runtime.fixed_replies import clarified_before, didnt_follow
 from agent_runtime.how_to import HOW_TO
+from agent_runtime.intent import immediate_request
+from agent_runtime.planner import visible_words
 from agent_runtime.questions import is_fallback, sent_sections
+from agent_runtime.reading import TaskRead
 from agent_runtime.reply_guard import NOT_READY, Given, GuardCheck, guarded
 from agent_runtime.reply_verifier import VerifierFlag, verify
 from agent_runtime.summary import ChatFor
@@ -83,6 +87,21 @@ def _crosses_only(parts: list[RequestPart]) -> bool:
     return bool(parts) and all(p.mark == "cant" and p.reason in DEAD_END_CROSSES for p in parts)
 
 
+def _recovery(answer: CantAnswer) -> CantAnswer:
+    inventory = f" {can_sentence()}"
+    rows = [
+        row.model_copy(
+            update={
+                "note": row.note.removesuffix(inventory)
+                if row.system
+                else "In your request, include the app you use and the result you need."
+            }
+        )
+        for row in answer.cant
+    ]
+    return answer.model_copy(update={"cant": rows})
+
+
 CATCH_ALL: Final = (
     "No ready-made answer fits: the rules found no task to set up, and no question about the "
     "person's own data."
@@ -119,7 +138,9 @@ def dead_end(answer: PlannerAnswer, parts: list[RequestPart], message: str) -> D
             and not any(p.mark == "will_do" for p in parts)
         ):
             quoted = "; ".join(dict.fromkeys(f"“{row.text}”" for row in answer.cant))
-            return DeadEnd((NAMED_NO_ABILITY.format(parts=quoted), *_found_in(message)), answer)
+            return DeadEnd(
+                (NAMED_NO_ABILITY.format(parts=quoted), *_found_in(message)), _recovery(answer)
+            )
         case _:
             return None
 
@@ -188,12 +209,12 @@ SYSTEM: Final = (
     "- When you use the guide, keep close to its own words. Never name the day or time a "
     "workflow or the Watchlist runs or checks, and never say where results show.\n"
     "- Never repeat words that say something was done, even to say you won't say them.\n"
-    "- Every sentence that names something the platform can't do says can't in it, even one "
-    "that sends the person to Ask the team.\n"
-    "- Mention Ask the team only as: tap Ask the team. Don't say what it is for.\n"
-    "- For a cant, say plainly what you can't do. If a Ready capability is close, name it as what "
-    "they can type instead, then say they can tap Ask the team. If none is close, stop there: "
-    "the platform adds what it is for, what it can do and the Ask the team button.\n"
+    "- Every sentence that names something the platform can't do says can't in it.\n"
+    "- For a cant use at most two short sentences. Say which part you can't do and why. "
+    "Give one practical next step when available, then stop. Offer a Ready capability only "
+    "if it helps with this same goal. Otherwise leave offer null. Don't add a tour of Home, "
+    "an invitation to try other tasks or instructions to press a button. The platform "
+    "supplies the button.\n"
     "- When you say what you or the platform can do, name only Ready capabilities. When you "
     "name one that is Planned or Not on the plan, or a system the platform doesn't reach, say "
     "in the same part of the sentence \"I can't ... yet\". Name at most two things you can't do "
@@ -266,21 +287,39 @@ def given_of(request: AnswerRequest) -> Given:
         sent=tuple(sent_sections(facts)) if facts is not None else (),
         sets_up=request.changes_workflows,
         clarified_before=clarified_before(request),
+        not_ready_here=frozenset(request.not_ready_here),
     )
 
 
 STILL_UNCLEAR: Final = FreeReplyAnswer(
     form="cant",
-    text="I still can’t tell what you’d like. Tap Ask the team, or say it another way in the box.",
+    text="I still can’t tell what you need. Try describing the result in one sentence.",
 )
 """What a second clarifying question in a row becomes, so choices can't lead to choices."""
 
 
-def fallback_of(gap: DeadEnd, request: AnswerRequest) -> PlannerAnswer:
+def fallback_of(
+    gap: DeadEnd, request: AnswerRequest, read: TaskRead | None = None
+) -> PlannerAnswer:
     """What a dead end shows when the free reply fails or is off: the honest answer it kept,
     else a question back with next steps to tap (`didnt_follow`)."""
-    if gap.keep is not None:
-        return gap.keep
+    kept = gap.keep
+    if isinstance(kept, CantAnswer) and read is not None and len(kept.cant) == 1:
+        row = kept.cant[0]
+        task = visible_words(request.task)
+        if (
+            row.kind == "do"
+            and not (row.system or row.instead or row.unsupported or kept.alternative)
+            and row.text.casefold().rstrip(".!?") == task.casefold().rstrip(".!?")
+            and immediate_request(read, task)
+        ):
+            return FreeReplyAnswer(
+                form="cant",
+                text="I can’t do that from this chat. Try the app you normally use or "
+                "contact the service directly.",
+            )
+    if kept is not None:
+        return kept
     given = given_of(request)
     return didnt_follow(given.sets_up, given.clarified_before)
 

@@ -62,6 +62,7 @@ export interface Chat {
   readonly busy: boolean
   readonly savingDrafts: boolean
   readonly type: (text: string) => void
+  readonly restoreRequest: (draftedId: string) => void
   readonly setProblem: (problem: string | null) => void
   /** Sends words, or an intent, to the Planner. `restore` is put back in the box when the send fails. */
   readonly send: (ask: PlannerAnswerIn, shown: string, restore: string | null) => void
@@ -237,6 +238,11 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       busy,
       savingDrafts,
       type: (text) => here({ type: 'typed', text }),
+      restoreRequest: (draftedId) => {
+        const view = queryClient.getQueryData<DraftedWorkflowView>(draftedKey(user, draftedId))
+        if (busy || view?.state !== 'not_drafted' || view.revision !== 1 || !view.words.trim()) return
+        here({ type: 'restore_request', draftedId, text: view.words })
+      },
       setProblem: (problem) => here({ type: 'problem', problem }),
       send,
       askBehind: (shown) => here({ type: 'asked_behind', text: shown, chat: chatOf(thread) }),

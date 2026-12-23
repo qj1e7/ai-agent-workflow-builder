@@ -76,7 +76,7 @@ describe('drafted workflow words', () => {
     expect(declinedWords({ decided_by: 'Bob', reason: 'Not needed' })).toBe('Bob declined it: Not needed. Nothing went live.')
     expect(settledWords(1, 2)).toBe('Revision 1. Revision 2 is below.')
     expect(changingWords('Release check', 1)).toBe('Changing “Release check”, revision 1')
-    expect(draftedTitle({ name: null, state: 'drafting' })).toBe('Drafting it as an n8n workflow')
+    expect(draftedTitle({ name: null, state: 'drafting' })).toBe('Drafting your workflow')
   })
 
   it('keeps reading while the platform moves it, and stops once it settles', () => {
@@ -130,7 +130,7 @@ describe('a drafted workflow not set up yet, found again on Workflows', () => {
     expect(draftedRowWords({ ...unsent, in_n8n: true }, NOW).sub, 'its pill says Draft, so its line says it is open').toBe('Open for editing in n8n. Last saved Today, 9:23.')
     expect(draftedRowWords({ ...unsent, state: 'declined', declined_by: 'Bob', reason: 'Not needed' }, NOW).sub, 'its pill says Draft').toBe('Bob declined it: Not needed.')
     expect(draftedRowWords({ ...unsent, state: 'deploying' }, NOW).sub).toBe('It’s being deployed to live now.')
-    expect(draftedRowWords({ ...unsent, name: null, state: 'drafting' }, NOW), 'its pill says Draft, so its line says it is being drafted').toEqual({ name: 'Drafting it as an n8n workflow', sub: 'It’s being drafted now.' })
+    expect(draftedRowWords({ ...unsent, name: null, state: 'drafting' }, NOW), 'its pill says Draft, so its line says it is being drafted').toEqual({ name: 'Drafting your workflow', sub: 'It’s being drafted now.' })
   })
 
   it('opens its card in the chat, which knows the card by the drafted workflow it shows', () => {
