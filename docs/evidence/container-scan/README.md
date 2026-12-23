@@ -1,0 +1,64 @@
+# Container scan: Trivy over every image we ship
+
+**Date.** 23 Dec 2026 (Singapore time).
+**Code.** Branch `ci/container-scan`, from `main` at `57771d63`.
+**What runs.** The `container-scan` job in `.github/workflows/ci.yml`, on every pull request and every push to `main`. It builds the four images `deploy.yml` builds (platform-api, agent-runtime, portal and n8n), pulls the two public images `deploy.yml` copies (n8n's task runner and PostgreSQL, from `infra/public-images.json`), and scans each one with Trivy.
+**Result.** Our three own images have no critical or high finding that a newer package fixes. n8n's findings stay until we move to a newer n8n release.
+
+## How the scan works
+
+| Item | Value |
+|---|---|
+| Tool | Trivy 0.77.0, pinned by digest in `TRIVY_IMAGE` |
+| What it looks for | Known vulnerabilities in system packages and in the app's own libraries (`--scanners vuln`) |
+| How it reads an image | From a saved file (`docker save`). Trivy gets no Docker socket and no secret |
+| When it fails | Never on a finding. It reports only, as the team chose. It fails when an image can't be built, saved or scanned, so nothing goes unscanned without notice |
+| Where the results go | A table in the run's summary, and Trivy's JSON reports in the `container-scan-reports` artifact |
+
+`scripts/container_scan.py` turns the reports into the table, and `scripts/test_container_scan.py` tests it.
+
+## Why this Trivy image can be trusted
+
+Trivy's releases were attacked in March 2026 ([GHSA-69fq-xp46-6x23](https://github.com/aquasecurity/trivy/security/advisories/GHSA-69fq-xp46-6x23)). We use a later release, pinned by digest, and checked it two ways on 23 Dec 2026:
+
+1. Docker Hub (`aquasec/trivy:0.77.0`) and GitHub's registry (`ghcr.io/aquasecurity/trivy:0.77.0`) serve the same digest, `sha256:6c905f47…7f54a36`.
+2. cosign checks that Aqua's own release workflow signed that digest, and that the signature is in the public transparency log:
+
+```sh
+docker run --rm gcr.io/projectsigstore/cosign:v3.0.2 verify \
+  ghcr.io/aquasecurity/trivy@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36 \
+  --certificate-identity 'https://github.com/aquasecurity/trivy/.github/workflows/reusable-release.yaml@refs/tags/v0.77.0' \
+  --certificate-oidc-issuer https://token.actions.githubusercontent.com
+```
+
+Do the same check before moving `TRIVY_IMAGE` to another release.
+
+## Before and after the fixes in this branch
+
+Each cell is every finding, with those a newer package fixes in brackets.
+
+| Image | Before | After |
+|---|---|---|
+| platform-api | Critical 3 (1), high 46 (27) | Critical 2 (0), high 19 (0) |
+| agent-runtime | Critical 4 (1), high 48 (27) | Critical 3 (0), high 21 (0) |
+| portal | Critical 3 (3), high 77 (77) | Critical 0 (0), high 0 (0) |
+| PostgreSQL | Critical 2 (1), high 253 (170) | Critical 2 (1), high 114 (29) |
+| n8n | Critical 24 (24), high 164 (164) | No change |
+| n8n task runner | Critical 2 (2), high 60 (60) | No change |
+
+What changed:
+
+- **platform-api and agent-runtime.** The Python base image moved to its 19 Dec 2026 rebuild, which brings Debian's fixes. The runtime images also drop pip. The apps run from `/opt/venv` and never install anything, and pip's own bundled copies of certifi, urllib3, msgpack and setuptools were the old Python libraries the scan found. The apps' own libraries come from `uv.lock` and were already current.
+- **portal.** nginx moved from 1.27, which no longer gets new builds, to 1.30, the current stable line (Alpine 3.24). busybox is brought up to date when the image is built, since the nginx image can lag Alpine's fixes for it.
+- **PostgreSQL.** The pin moved to the 19 Dec 2026 build of the same `postgres:17` tag, PostgreSQL 17.12. The fixable findings left, 1 critical and 29 high, are all in the Go runtime of `gosu`, a helper the image ships.
+
+## What is left
+
+- **The findings that have no fix yet.** platform-api and agent-runtime still have findings in Debian 12 packages, such as zlib and SQLite, and agent-runtime in orjson, that no newer package fixes yet. They show in the table and drop out once a fix exists and the base image is rebuilt.
+- **n8n and its task runner.** Their findings are in n8n's own Node packages (tar, axios, undici) and in its Alpine packages. The n8n image has no package manager, so only a newer n8n release fixes them. That is its own change, since the block catalogue and the node pack check against n8n's version.
+
+## How the fixes were checked
+
+- Each image was rebuilt and scanned again with the same Trivy image and database.
+- The local stack was rebuilt on the new images with `scripts/up.sh`. Every service came up healthy, a Run now of a live workflow succeeded, and the agent runtime's 10,863 unit tests passed in its rebuilt test image.
+- The Portal's nginx checks ran on nginx 1.30: `node --test nginx/metrics.test.mjs` passed 20 of 20. `nginx/render.test.sh` fails 2 golden-line checks on Windows, the same 2 on nginx 1.27, so the cause is Windows and not nginx. CI runs it on Linux.

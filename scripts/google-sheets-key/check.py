@@ -50,11 +50,11 @@ from platform_api.shared import Principal
 
 HERE = Path(__file__).resolve().parent
 N8N = os.environ.get("N8N_IMAGE", "wab/n8n:pack-smoke")
-POSTGRES = "postgres:17@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3"
+POSTGRES = "postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57"
 PYTHON = os.environ.get(
     "PYTHON_IMAGE",
     "python:3.14-slim-bookworm"
-    "@sha256:48b13b003dda20b16f9442b8475aa05fe21bf6579a8c881db92ffb4d8fd20f83",
+    "@sha256:4d84f2ac464feeb211ba2fdc3e8766446938404b01ab71b16171404119d20b85",
 )
 GOOGLE = (
     "oauth2.googleapis.com",
