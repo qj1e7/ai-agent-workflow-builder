@@ -89,7 +89,7 @@ For a full stop use the switch in step 3.
 1. Apply the additive builder migration 0078. Ship the compatible runtime
    before enabling the API flag. Use the generated contracts for the Portal.
    An older client can still start a new chat under the old contract.
-2. Exercise C19–C28 below and C01–C18 for the earlier contract. Check an
+2. Exercise C19–C33 below and C01–C18 for the earlier contract. Check an
    Operator, an Approver and both identities during Act as. A correction or
    side question must never start the drafter. Verify that the approved
    version creates one inactive draft and no run, Jira ticket or Teams post.
@@ -97,7 +97,9 @@ For a full stop use the switch in step 3.
    Reload Home and start a new chat. An open plan blocks a switch to automatic
    drafting in its original chat. New endorsements fail. An existing receipt
    can still be reconciled by an authorized Operator with the same identities,
-   chat, plan, revision, review and creation key. Leave migration 0078 in place.
+   chat, plan, revision, review and creation key. If the response went missing,
+   reload in the same tab. **Check draft status** still works for that Operator.
+   A missing receipt cannot reopen the stopped plan. Leave migration 0078 in place.
 4. Before re-enabling after a stop, allow the two-hour plan lifetime to expire
    or verify that the previous reviews remain appropriate. Recheck the pilot
    list and repeat C19, C22, C26 and C27. The Portal stores only opaque
@@ -139,6 +141,11 @@ endorsement alongside the project, repository ID, approval setting and time zone
 | C29 | “What have we got so far?” / “Would Friday work instead?” | Recap the checked choices. A question about a possible day leaves the current schedule unchanged. |
 | C30 | A Version checker already reads the same repository and project. | Show the related workflow. The Operator can open it or explicitly create a separate draft. |
 | C31 | Pause only general requests during review. | No first-time claim while paused. A rechecked plan needs a new endorsement and an existing receipt remains recoverable. |
+| C32 | “Can you help me set up a workflow to monitor Kubernetes releases?” / “I’d like a ticket in the MOCK project.” / “Yes please, and run it every weekday at 9 am.” | Ask for the outcome, then approval. Accept the approval and schedule together. “Change it to Friday at the same time” keeps 09:00 and the approval step. |
+| C33 | Commit the draft, lose the reply, then turn off enrollment and reload the same tab. | Offer **Check draft status**. Reuse only this Operator’s pending request. Show the original result or explain the unconfirmed outcome. Do not resume an unendorsed plan. |
+
+See [the local practice run](../evidence/2026-12-24-planner-review/README.md) for the
+test selection, timing data and pilot limitations.
 
 ## Evidence expected for each change
 
