@@ -75,6 +75,31 @@ def test_facts_are_independent_of_order(answers: tuple[str, ...]):
     )
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Can you explain what this workflow does?",
+        "What have we got so far?",
+        "Show me the plan.",
+        "Can you summarise it?",
+        "When will it run?",
+        "Which project did I choose?",
+    ],
+)
+def test_a_recap_leaves_the_reply_to_the_platform_with_the_checked_values(text: str):
+    answer = turn(text, REVIEW)
+    assert answer.side and answer.message is None and answer.plan == REVIEW
+
+
+def test_a_recap_question_does_not_eat_a_correction_or_authorize_a_draft():
+    answer = turn("What do we have so far? Every Friday instead.", REVIEW)
+    assert not answer.side
+    assert answer.plan == REVIEW.model_copy(update={"day": "friday"})
+    question = turn("Would Friday work instead?", REVIEW)
+    assert question.side and question.plan == REVIEW
+    assert "Friday" in (question.message or "") and "change" in (question.message or "")
+
+
 def test_side_question_preserves_ambiguous_time_and_pm_resolves_it():
     plan = turn("KAN. Weekdays at 9.", turn(WATCH + " " + TICKET).plan, "project").plan
     assert plan.at is None and plan.ambiguous_time == "9"

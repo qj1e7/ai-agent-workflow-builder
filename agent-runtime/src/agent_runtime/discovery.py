@@ -6,7 +6,7 @@ from typing import Literal
 from pydantic import Field
 
 from agent_runtime.answers import word_rule_refusal
-from agent_runtime.composed import KEY, composed_request, project_word
+from agent_runtime.composed import DAY_NAMES, KEY, composed_request, project_word
 from agent_runtime.contract import (
     Answered,
     AnswerRequest,
@@ -41,6 +41,20 @@ _QUESTION = re.compile(
 _INSTRUCTION = re.compile(
     r"^(?:(?:can|could|would|will) (?:you|we) (?:please )?)"
     r"(?:watch|monitor|check|create|make|set|switch|change|move|plan|open|notify|post|use|run)\b",
+    re.I,
+)
+_RECAP = re.compile(
+    r"\b(?:so far|summary|recap|summari[sz]e|preview|explain (?:what|the|this)|"
+    r"(?:show|read|review|repeat) (?:me )?(?:the |my |this |our )?plan|"
+    r"what (?:is|does|will|would) (?:this|the plan|the workflow|it) (?:do|include)|"
+    r"what(?:'s|’s| is) (?:our|the|my) plan|"
+    r"when (?:is|does|will|would) (?:it|this|the workflow)|"
+    r"what (?:day|time|schedule) (?:is|did|will|have)|"
+    r"(?:which|what) (?:jira )?(?:project|repository|repo) (?:is|did|will|have))\b",
+    re.I,
+)
+_TRY_DAY = re.compile(
+    rf"(?:would|could|will|does) (?:every )?(?P<day>{DAY_NAMES})s? work(?: instead)?",
     re.I,
 )
 _WORKFLOW_REQUEST = re.compile(
@@ -90,7 +104,7 @@ _STEER = re.compile(
 )
 _ADVICE = {
     "outcome": "I can prepare a Jira ticket when a new release appears. That gives someone "
-    "a place to track the work. Would a ticket help?",
+    "a place to track the work.",
     "approval": "I suggest asking an Approver first so someone can check the ticket before "
     "Jira creates it. This is separate from going live.",
     "project": "The project decides where Jira creates the ticket. Use the project lookup "
@@ -167,14 +181,22 @@ def _side(plan: DiscoveryPlan, text: str, context: DiscoveryContext) -> Discover
                 if plan.kind == "reminder"
                 else "A release check only needs to act when it finds a new release."
             )
+        elif preview := _TRY_DAY.fullmatch(simple):
+            day = preview["day"].capitalize()
+            message = (
+                f"Yes, you can schedule it for {day}. I’ve kept the current plan. "
+                f"To change it, say “Every {day} instead.”"
+            )
+        elif _RECAP.search(simple):
+            # Only the platform has the resolved repository and verified project.
+            # Ask it for a recap instead of inventing the missing details here.
+            return DiscoveryReading(plan=plan, side=True)
         elif re.search(r"\b(?:time|zone|schedule|when|frequency)\b", simple, re.I):
             message = f"The team uses {context.zone}. " + _ADVICE["schedule"]
         elif re.search(r"\b(?:jira|boards?|projects?)\b", simple, re.I):
             message = _ADVICE["project"]
         elif re.search(r"\b(?:channel|teams)\b", simple, re.I):
             message = _ADVICE["channel"]
-        elif re.search(r"\b(?:so far|summary|recap|plan|review|preview)\b", simple, re.I):
-            message = "The current plan shows what I’ve understood so far. Nothing has run."
         else:
             message = _UNCHANGED
     elif _ONE_TIME.search(simple):
