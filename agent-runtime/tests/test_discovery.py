@@ -439,3 +439,25 @@ def test_explicit_n8n_workflow_keeps_the_own_work_refusal():
         facts=PlannerFacts(discovery=DiscoveryContext(zone=ZONE)),
     )
     assert result.answer.kind == "refused" and result.discovery is None and not chat.calls
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Draft a workflow to watch Kubernetes releases at 9am tomorrow",
+        "Please build an n8n workflow to send a report only once.",
+    ],
+)
+def test_a_single_scheduled_run_gets_a_timing_question_before_model_or_setup(
+    mode: PlannerMode, text: str
+):
+    result, chat = ask(mode, text, [], facts=PlannerFacts(discovery=DiscoveryContext(zone=ZONE)))
+    assert isinstance(result.answer, QuestionAnswer)
+    assert "single run" in result.answer.text and "manually" in result.answer.text
+    assert result.discovery is None and not result.asks_for_a_task and not chat.calls
+
+
+@pytest.mark.parametrize("words", ["Don't skip approval.", "Don’t skip approval."])
+def test_negative_approval_edit_keeps_the_step(words: str):
+    assert turn(words, REVIEW).plan == REVIEW

@@ -43,10 +43,10 @@ _INSTRUCTION = re.compile(
     r"(?:watch|monitor|check|create|make|set|switch|change|move|plan|open|notify|post|use|run)\b",
     re.I,
 )
-_N8N_WORKFLOW = re.compile(
+_WORKFLOW_REQUEST = re.compile(
     r"^(?:(?:can|could|would|will) you )?(?:please )?"
     r"(?:draft|create|build|make|design) (?:me )?(?:(?:an?|the) )?"
-    r"(?:n8n workflow|workflow (?:in|for|using) n8n)\b",
+    r"(?:(?P<n8n>n8n workflow|workflow (?:in|for|using) n8n)|workflow|automation)\b",
     re.I,
 )
 _ONE_TIME = re.compile(
@@ -215,6 +215,18 @@ def _general_opening(request: str, zone: str) -> DiscoveryReading:
     return DiscoveryReading(plan=plan)
 
 
+def _timing_question() -> Answered:
+    return Answered(
+        answer=QuestionAnswer(
+            text=(
+                "I can’t schedule a single run for a particular date. Would you like a workflow "
+                "you run manually, every day, on weekdays or on one day each week?"
+            ),
+            looked_at=[],
+        )
+    )
+
+
 class QuotedField(WireModel):
     field: Literal["source", "project", "title", "details"]
     quote: str = Field(min_length=1, max_length=200)
@@ -369,7 +381,10 @@ def discovery_turn(
         plan and refusal.reason == "approval_switch" and plan_preference(plan, context.field, text)
     ):
         return None
-    if plan is None and _N8N_WORKFLOW.match(text) and not _ONE_TIME.search(text):
+    workflow = _WORKFLOW_REQUEST.match(text) if plan is None else None
+    if workflow and _ONE_TIME.search(text):
+        return _timing_question()
+    if workflow and workflow["n8n"]:
         reading = _general_opening(text, context.zone)
     elif plan is None:
         plan = _opening(text)
@@ -410,6 +425,6 @@ def general_reading(result: AnswerResult, text: str, zone: str) -> AnswerResult:
     if not (isinstance(answer, SetupCardAnswer) or (candidate and result.asks_for_a_task)):
         return result
     request = result.request or text
-    if _ONE_TIME.search(request):
-        return result
+    if _ONE_TIME.search(text) or _ONE_TIME.search(request):
+        return _timing_question()
     return result.model_copy(update={"discovery": _general_opening(request, zone)})

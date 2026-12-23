@@ -200,11 +200,11 @@ _DIRECT = (
     r"without (?:asking(?: for approval)?|approval)(?: first)?|"
     r"no (?:need to ask(?: anyone)?|approvals?(?: needed| required)?)|"
     r"(?:skip|drop|remove|omit) (?:the )?(?:ask an approver|approval)(?: step)?|"
-    r"(?:do not|don't|don’t|never) ask(?: for approval)?"
+    r"(?:do not|don['’]t|never) ask(?: for approval)?"
 )
 _TICKET = r"(?:(?:an?|the|any|new|one) )?(?:jira )?(?:reminder )?(?:tickets?|issues?)"
 _NEG = (
-    r"(?:(?:i )?(?:do not|don't|don’t)(?: want(?: to)?)?|never|without|no(?: more)?|"
+    r"(?:(?:i )?(?:do not|don['’]t)(?: want(?: to)?)?|never|without|no(?: more)?|"
     r"avoid|stop|exclude)"
 )
 _POST = r"(?:(?:the |any )?(?:teams? )?(?:updates?|messages?|notifications?|posts?)|teams)"
@@ -237,8 +237,8 @@ def _approval(plan: DiscoveryPlan, words: Words, field: str | None) -> bool:
         words.text = ""
         return True
     protected = words.take(
-        r"(?:don't|do not|never) (?:skip|remove|bypass) (?:the )?approval"
-        r"(?: step)?|(?:do not|don’t|don't|never) (?:create|open|file|raise) "
+        r"(?:don['’]t|do not|never) (?:skip|remove|bypass) (?:the )?approval"
+        r"(?: step)?|(?:do not|don['’]t|never) (?:create|open|file|raise) "
         rf"{_TICKET} (?:without|before|unless) (?:an? )?(?:approval|approved)"
     )
     direct = words.take(_DIRECT)
