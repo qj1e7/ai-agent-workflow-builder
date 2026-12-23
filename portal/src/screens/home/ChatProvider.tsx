@@ -5,7 +5,8 @@ import { useCacheScope, useErrorWords } from '../../api/context'
 import { draftedKey, keyForChange, newestRevisionOf, useChangeDrafted, useReadDrafted } from '../../api/draftedQueries'
 import { newIdempotencyKey } from '../../api/idempotency'
 import { useCreatePlannerDraft, usePlannerAnswer } from '../../api/plannerQueries'
-import { forgetPlan, planReference, rememberPlan } from '../../api/plannerSession'
+import { forgetPlan, planReference, rememberPlan, settlePlan } from '../../api/plannerSession'
+import { SessionChanged } from '../../api/session'
 import type { DraftedWorkflowView, EditReply, PlannerAnswerIn } from '../../api/types'
 import type { PanelItem } from '../../ui/sidePanel'
 import { revisionWords } from '../drafted/drafted'
@@ -189,6 +190,7 @@ export function ChatProvider({ children, initial = {}, discovery = false }: { ch
       const body = input ? { ...request, discovery: input } : request
       void askPlanner({ body, key: turn.key, scope: user }).then(
         (reply) => {
+          if (input && reply.answer !== 'discovery' && !(plan && reply.answer === 'offline')) settlePlan(user, chat, 'finished')
           const target = (): ReadRetry | null => {
             if (ask.answering) return { chat, answering: ask.answering }
             if (ask.drafted_id) return { chat, draftedId: ask.drafted_id }
@@ -198,7 +200,7 @@ export function ChatProvider({ children, initial = {}, discovery = false }: { ch
           to({ type: 'answered', reply, typed: shown, chat, ...(retryRead ? { retryRead } : {}) })
         },
         (error: unknown) => {
-          if (input && error instanceof ApiError && (error.status === 409 || error.status === 410)) {
+          if (input && (error instanceof SessionChanged || (error instanceof ApiError && (error.status === 409 || error.status === 410)))) {
             to({ type: 'failed', chat, restore })
             to({ type: 'review', chat, review: { kind: 'stale' } })
             return
@@ -297,9 +299,13 @@ export function ChatProvider({ children, initial = {}, discovery = false }: { ch
         rememberPlan(user, chat, press)
         here({ type: 'review', chat, review: { kind: 'creating', press } })
         void createDraft(press).then(
-          reply => here({ type: 'draft_result', key: press.key, reply }),
+          reply => {
+            settlePlan(user, chat, reply.answer === 'discovery' ? 'active' : 'finished', press.key)
+            here({ type: 'draft_result', key: press.key, reply })
+          },
           (error: unknown) => {
-            const stale = error instanceof ApiError && [403, 404, 409, 410, 422].includes(error.status)
+            const stale = error instanceof SessionChanged || (error instanceof ApiError && [403, 404, 409, 410, 422].includes(error.status))
+            if (stale) settlePlan(user, chat, 'active', press.key)
             here({ type: 'draft_failed', key: press.key, stale })
           },
         ).finally(() => pending.current.delete(owner))

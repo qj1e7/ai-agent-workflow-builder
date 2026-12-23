@@ -40,6 +40,14 @@ export function planReference(scope: string): PlanReference | null {
   }
 }
 
+/** A late answer can settle its own reference even when a different person now has the tab. */
+export function settlePlan(scope: string, chat: string, result: 'active' | 'finished', key?: string) {
+  const saved = planReference(scope)
+  if (saved?.chat !== chat || saved.press?.key !== key) return
+  if (result === 'finished') forgetPlan(scope)
+  else rememberPlan(scope, chat)
+}
+
 export function forgetPlan(scope?: string) {
   try {
     const storage = window.sessionStorage

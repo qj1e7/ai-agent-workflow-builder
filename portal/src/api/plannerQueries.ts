@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ApiError, unwrap, type ApiClient } from './client'
-import { useApiClient, useCacheScope } from './context'
+import { useApiClient, useCacheScope, useSession } from './context'
+import { SessionChanged } from './session'
 import type { CheckPartIn, DraftIn, EndorsePlan, PlanOut, PlannerAnswerIn, PlannerReply } from './types'
 import { rereadWorkflow } from './workflowQueries'
 
@@ -29,9 +30,12 @@ export interface PlannerTurn {
 }
 
 /** A mutation, not a query: an answer is not cached, and asking again with the same words is a new question. */
-export function plannerAnswerOptions(client: ApiClient, queryClient: QueryClient, user: string) {
+export function plannerAnswerOptions(client: ApiClient, queryClient: QueryClient, user: string, currentScope = () => user) {
   return {
-    mutationFn: async ({ body, key }: PlannerTurn) => unwrap(await client.POST('/api/v1/planner/answer', { params: { header: { 'Idempotency-Key': key } }, body })),
+    mutationFn: async ({ body, key, scope }: PlannerTurn) => {
+      if (body.discovery && scope && scope !== currentScope()) throw new SessionChanged()
+      return unwrap(await client.POST('/api/v1/planner/answer', { params: { header: { 'Idempotency-Key': key } }, body }))
+    },
     // A pause or a resume answer is the one answer that changed a workflow, so its views are read again, for whoever sent the turn.
     // The scope comes with the turn rather than from `pressedAs`: an `onMutate` step here made Home show a drafted card twice (spec 27).
     onSuccess: (reply: PlannerReply, turn: PlannerTurn) => {
@@ -44,7 +48,8 @@ export function usePlannerAnswer() {
   const client = useApiClient()
   const queryClient = useQueryClient()
   const user = useCacheScope()
-  return useMutation(plannerAnswerOptions(client, queryClient, user))
+  const session = useSession()
+  return useMutation(plannerAnswerOptions(client, queryClient, user, session.cacheScope))
 }
 
 export interface DraftPress {
@@ -56,8 +61,12 @@ export interface DraftPress {
 export function useCreatePlannerDraft() {
   const client = useApiClient()
   const queryClient = useQueryClient()
+  const session = useSession()
   return useMutation({
-    mutationFn: async ({ body, key }: DraftPress) => unwrap(await client.POST('/api/v1/planner/drafts', { params: { header: { 'Idempotency-Key': key } }, body })),
+    mutationFn: async ({ body, key, scope }: DraftPress) => {
+      if (scope !== session.cacheScope()) throw new SessionChanged()
+      return unwrap(await client.POST('/api/v1/planner/drafts', { params: { header: { 'Idempotency-Key': key } }, body }))
+    },
     retry: false,
     onSuccess: (reply, press) => {
       if (reply.answer === 'discovery_created') rereadWorkflow(queryClient, press.scope, reply.use_case_id)
