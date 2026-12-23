@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { newIdempotencyKey } from './idempotency'
 import { createOidcSession } from './oidc'
-import { forgetPlan, planReference, rememberPlan } from './plannerSession'
+import { forgetPlan, planReference, rememberPlan, settlePlan } from './plannerSession'
 import { SIGNED_IN } from './session'
 import { fakeOidcClient } from './testing'
 
@@ -41,6 +41,22 @@ describe('a Planner operation in this tab', () => {
     expect(planReference('carol>bob')).toBeNull()
     expect(Array.from(data.values()).join('')).not.toContain('Private note')
     forgetPlan(acting)
+    expect(planReference(acting)).toBeNull()
+    expect(planReference(user)).toEqual({ chat, press: null })
+  })
+
+  it('settles only the matching request when a receipt arrives after an identity change', () => {
+    rememberPlan(user, chat)
+    rememberPlan(acting, chat, press)
+    settlePlan(acting, chat, 'finished', newIdempotencyKey())
+    expect(planReference(acting)?.press).toEqual(press)
+    settlePlan(acting, chat, 'active', press.key)
+    expect(planReference(acting)).toEqual({ chat, press: null })
+    const later = { ...press, key: newIdempotencyKey() }
+    rememberPlan(acting, chat, later)
+    settlePlan(acting, chat, 'finished')
+    expect(planReference(acting)?.press).toEqual(later)
+    settlePlan(acting, chat, 'finished', later.key)
     expect(planReference(acting)).toBeNull()
     expect(planReference(user)).toEqual({ chat, press: null })
   })
