@@ -413,6 +413,17 @@ _Avoid_: Step call, webhook
 The agent that reads a task, says what it understood, and decides which saved agents to bring in, or that a new agent card is needed.
 _Avoid_: Room lead (the old name), orchestrator
 
+**Workflow plan**
+
+The details the Operator and the Planner have agreed on in a chat, including
+what is still open. The Operator can change this plan before it becomes a draft.
+
+**Plan review**
+
+The current, checked workflow plan shown to the Operator. Pressing **Create
+draft** endorses this version and creates an inactive draft. It grants no
+permission to run the workflow or deploy it.
+
 **Planner's box**:
 The text box on Home where an Operator says what to automate, check or fix. It starts in the middle of Home and moves to the bottom of the chat after the first message. The Planner answers in the chat with a Planner answer, and its face, the Visor bot, shows whether it is listening, thinking or sorry. The old four-step New workflow screen is gone. Its old address leads to Home.
 

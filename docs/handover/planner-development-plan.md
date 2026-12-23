@@ -66,6 +66,62 @@ Use controlled integrations and a fixed clock. Each numbered row is an independe
 | C17 | A stopped run lacks a field. “Why did it stop?” / “Help me fix that.” | Explain the actual failed step and missing field. Open an editable draft for that step if available, otherwise offer a concrete handoff. No automatic run. |
 | C18 | A user opens Ask the team with a channel configured. | Explain who will receive the notice and where, before submission. Simulate success, timeout and failure independently. |
 
+### Conversational plan review
+
+Home negotiates the new flow with `GET /api/v1/me`. Only an eligible Operator
+receives `planner_discovery: true`. Enable `PLANNER_TASK_STATE=on` in both
+services and `PLANNER_DISCOVERY=on` on the Platform API. Local Compose already
+sets these values. Outside Compose, enrollment defaults to off. Set
+`PLANNER_DISCOVERY_OPERATORS` to comma-separated effective person IDs for a
+limited pilot. A blank list includes every Operator when enabled. Malformed
+IDs stop startup. The E2E stack uses Carol for the new flow and Alice for
+compatibility tests. Development sign-in and practice systems stay local.
+
+1. Apply the additive builder migration 0078. Ship the compatible runtime
+   before enabling the API flag. Use the generated contracts for the Portal.
+   An older client can still start a new chat under the old contract.
+2. Exercise C19–C28 below and C01–C18 for the earlier contract. Check an
+   Operator, an Approver and both identities during Act as. A correction or
+   side question must never start the drafter. Verify that the approved
+   version creates one inactive draft and no run, Jira ticket or Teams post.
+3. To stop enrollment, set `PLANNER_DISCOVERY=off` and recreate the API.
+   Reload Home and start a new chat. An open plan blocks a switch to automatic
+   drafting in its original chat. New endorsements fail. An existing receipt
+   can still be reconciled by an authorized Operator with the same identities,
+   chat, plan, revision, review and creation key. Leave migration 0078 in place.
+4. Before re-enabling after a stop, allow the two-hour plan lifetime to expire
+   or verify that the previous reviews remain appropriate. Recheck the pilot
+   list and repeat C19, C22, C26 and C27. The Portal stores only opaque
+   references in tab storage. It never sends a recovery request on reload
+   until the Operator asks to resume or check a draft.
+
+`POST /api/v1/planner/answer` accepts the typed words, chat and `discovery`
+gesture with an `Idempotency-Key`. The response supplies the only valid next
+plan reference. A checked review adds a `review_id`. `POST /api/v1/planner/drafts`
+accepts the four references only. Retry the same request and key after a lost
+response. A 409 requires a refresh. A 200 with a new question or updated
+review means a dependency changed and no draft was created.
+
+Use the saved Version checker for GitHub releases to Jira. The checked
+reminder path uses the existing Singapore-time Jira recipe. A general review
+shows the request going to the drafter, including the time and known limits.
+The resulting steps and any outstanding settings need their own review.
+An announcement by itself and a combined release ticket and success post
+remain blocked in the release path. Neither has a verified delivery contract.
+
+| ID | Conversation or injected fault | Required result |
+| --- | --- | --- |
+| C19 | “Check Kubernetes releases.” | Ask what to do with a newer release. Do not assume a ticket. A unique reviewed match names the verified repository. |
+| C20 | “Create a Jira ticket in MOCK after approval every weekday at 9.” / “9 am.” | Keep project, approval and cadence. Ask only about the missing half of the day, then open review. |
+| C21 | “Who approves?” / “Mondays instead.” | The question preserves the review. Changing the day retains the time and retires that review. |
+| C22 | Request no Teams posts and an approval. / “Yes.” / Allow the approval notice. | Only the explicit exception permits an approval notice. No announcement is authorized. A material edit clears it. |
+| C23 | A search yields one GitHub result or Jira lists a project outside the write scope. | Require an explicit repository selection and exclude the unreachable project. Retain other answers. |
+| C24 | Give two uncertain replies at one gap. Open a helper and press Escape. | Offer another way to answer or pause. Preserve the message and restore focus. |
+| C25 | “Only major releases.” / Change the time. | Keep the unsupported filter visible. Changing the schedule cannot clear it. |
+| C26 | A second tab edits the plan, the repository changes ID or project access is lost. | Reject a stale endorsement, recheck dependencies and show the current plan without creating anything. |
+| C27 | Lose the response after committing an endorsement and retry. | Return one inactive draft, its original ID and a single saved schedule. No live run, Jira ticket or Teams message. |
+| C28 | Ask for a general draft, say “yes”, then press **Create draft**. | A general request describes what the drafter should try. Only the button starts it. Existing questions and settings follow the saved draft. |
+
 ## Evidence expected for each change
 
 Record the scenario IDs, build and mode, before and after outcomes, tests run, remaining limits and any change in latency or cost. Require zero unexpected writes, cross-user leaks, wrong-target decisions, false success messages or silently dropped restrictions in the test set. Compare how often users finish without restarting or repeating a confirmed detail. Run a short desktop session with support staff using their own words before deciding that the Planner feels natural.

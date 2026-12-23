@@ -14,6 +14,11 @@
 - An Admin can use Act as from the person menu at the foot of the rail.
 - Every write, Teams message and Jira ticket is simulated. Nothing leaves the page.
 
+## Planner conversations
+
+[Review a plan before drafting](planner-review.md) extends the workspace sketch
+with the conversation, optional helpers and the Operator’s review on Home.
+
 ## What it shows
 
 - The light rail: Home, Workflows, Activity and Approvals, then Recent workflows, then Teams, Jira, Settings and Help and tour. Home's count and Approvals' count come from the same list.
