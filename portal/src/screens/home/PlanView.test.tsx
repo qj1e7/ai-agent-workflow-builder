@@ -104,6 +104,13 @@ describe('planning from the conversation', () => {
     expect(html).not.toMatch(/Every Friday at 9 am|Why ask\?|Find project|Deploy to live/)
   })
 
+  it('links to the earlier release check and says that a new draft is separate', () => {
+    const html = draw([{ ...ready, similar: { name: 'Earlier check', use_case_id: 'uc_existing' } }])
+    expect(html).toContain('/workflows/uc_existing')
+    expect(html).toContain('Earlier check')
+    expect(html).toContain('separate draft')
+  })
+
   it('prevents endorsement of an unconfirmed detail, unsent message or stale review', () => {
     expect(draw([{ ...ready, blocked: true }])).not.toContain('Create draft')
     expect(draw([{ ...ready, question: 'Which project?' }])).not.toContain('Create draft')

@@ -54,6 +54,19 @@
   font-size: var(--fs-small);
 }
 
+.related {
+  padding: var(--space-3);
+  border-radius: var(--r-md);
+  background: var(--action-pale);
+  font-size: var(--fs-small);
+}
+
+.related a {
+  font-weight: var(--fw-bold);
+  text-decoration: underline;
+  text-underline-offset: 2px;
+}
+
 .facts {
   display: grid;
   gap: 18px;
@@ -192,11 +205,25 @@
 
 @media (max-width: 900px) {
   .panel {
+    gap: 10px;
     padding: 0 14px max(16px, env(safe-area-inset-bottom));
+  }
+
+  .facts {
+    gap: var(--space-3);
   }
 
   .facts li {
     gap: var(--space-2);
+  }
+
+  .facts li:not(:last-child)::before {
+    inset-block-end: -6px;
+  }
+
+  .foot {
+    gap: var(--space-2);
+    padding-top: var(--space-3);
   }
 }
 

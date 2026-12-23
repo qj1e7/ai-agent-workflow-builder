@@ -3,8 +3,10 @@ import type { DiscoveryReply } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { ConfirmLine } from '../../ui/ConfirmLine'
 import { IconBell, IconBrief, IconCheck, IconClock, IconFork, IconLock, IconPencil, IconShield, IconTicket, type Icon } from '../../ui/icons'
+import { Link } from '../../ui/Link'
 import { Pill } from '../../ui/Pill'
 import { useShownInPanel } from '../../ui/sidePanel'
+import { workflowPath } from '../workflows/workflow'
 import { useChat, usePlanner } from './ChatProvider'
 import { changedFacts, readyForReview, type Planner } from './discovery'
 import { ProtoIcon } from './ProtoIcon'
@@ -148,6 +150,12 @@ export function PlanPanel({ narrow }: { narrow: boolean }) {
             : <Pill tone="wait">{ready ? 'Changes pending' : 'Needs input'}</Pill>
         ) : null}
       </div>
+      {plan.similar && !locked ? (
+        <p className={styles['related']}>
+          <Link to={workflowPath(plan.similar)}>{plan.similar.name}</Link> uses this repository and Jira project.
+          {' '}You’re creating a separate draft.
+        </p>
+      ) : null}
       <ol className={styles['facts']} aria-label="Plan details">
         {plan.facts.map((fact, index) => {
           const Symbol = ICONS[fact.field] ?? IconBrief

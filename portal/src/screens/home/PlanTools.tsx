@@ -56,8 +56,14 @@ function Examples({ plan }: { plan: DiscoveryReply }) {
       <ul className={styles['examples']}>
         {plan.field === 'project' && plan.choices[0] ? <li>“Use Jira project {plan.choices[0].value}.”</li> : null}
         {plan.field === 'source' && plan.choices[0] ? <li>“Check {plan.choices[0].value}.”</li> : null}
-        <li>“Every Monday at 9 am.”</li>
-        <li>“Actually, make that Friday instead.”</li>
+        {plan.field === 'outcome' ? <li>“Open a Jira ticket after approval.”</li> : null}
+        {plan.field === 'approval' ? <li>“Ask an Approver first.”</li> : null}
+        {plan.field === 'title' ? <li>“Weekly patch review”</li> : null}
+        {plan.field === 'half' ? <li>“am” or “pm”</li> : null}
+        {plan.field === 'notice' ? <li>“Who approves?”</li> : null}
+        {plan.field !== 'half' ? <li>“Every Monday at 9 am.”</li> : null}
+        {plan.day ? <li>“Actually, make that Friday instead.”</li> : null}
+        <li>“What have we got so far?”</li>
         <li>“Does this create anything now?”</li>
       </ul>
     </>
@@ -165,7 +171,7 @@ export function PlanTools({ planner, plan, box, busy }: { planner: Planner; plan
   }
   return (
     <>
-      {!tool && plan.field === 'connection' && !planner.review ? (
+      {!tool && (plan.field === 'connection' || plan.field === 'route') && !planner.review ? (
         <button className={styles['helper']} type="button" disabled={busy} onClick={() => planner.tell('refresh', 'Check again.')}>
           Check again
         </button>
