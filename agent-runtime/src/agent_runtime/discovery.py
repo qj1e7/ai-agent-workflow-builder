@@ -188,7 +188,7 @@ def _opening(text: str) -> DiscoveryPlan | None:
         text,
         re.I,
     ) or (
-        re.search(rf"\b{RELEASE}\b", text, re.I)
+        re.search(rf"\b{RELEASE}\b|\b{WATCH} [\w.-]+/[\w.-]+\b", text, re.I)
         and re.search(
             rf"\b(?:{WATCH}|whenever|github|every|daily|weekly|notify|"
             r"when|on demand|manually|release check|release monitor)\b",
@@ -330,6 +330,12 @@ def _reading(
         return DiscoveryReading(plan=plan)
     if plan.kind == "general":
         return _general(request, plan, context, text)
+    text = re.sub(
+        rf"(?<=\d) {re.escape(context.zone)}\b|(?<=[ap]m) {re.escape(context.zone)}\b",
+        " team time",
+        text,
+        flags=re.I,
+    )
     rest = choices(plan, text, field)
     rest = schedule(plan, rest, context.zone)
     if rest.strip(" ,.;!?") and not _EXTRA.search(rest):

@@ -4,7 +4,7 @@ import re
 from dataclasses import dataclass
 
 from agent_runtime.composed import KEY, project_word
-from agent_runtime.contract import DiscoveryPlan
+from agent_runtime.contract import REPO_PATTERN, DiscoveryPlan
 from agent_runtime.planner import plain
 from agent_runtime.reminders import reminder_details, reminder_title
 
@@ -73,7 +73,7 @@ _NO_FILTER = (
 )
 _NOT_A_NAME = (
     rf"(?!(?:{WATCH}|{RELEASE}|all|any|latest|new|a|for|it|this|the|our|my|software|github|"
-    r"instead|please|on|if|unless|before|after|demand|from|to|as|of|is|has|no|updates?|"
+    r"instead|please|on|if|unless|before|after|demand|from|to|as|of|is|has|no|updates?|about|"
     r"every|daily|weekly|when|whenever|in|use|and|only|that|jira|teams|project|ticket|workflow)\b)"
 )
 
@@ -81,6 +81,12 @@ _NOT_A_NAME = (
 def _source(plan: DiscoveryPlan, words: Words, field: str | None) -> None:
     if plan.kind != "release":
         return
+    # An owner or repository may itself be named "security" or "patch".
+    repositories = words.take(
+        rf"(?:(?:the )?(?:new |latest )?{RELEASE} (?:for|of|from) )?"
+        r"(?:(?:https?://)?github\.com/)?(?P<repo>[a-z0-9][a-z0-9-]*/[\w.-]+)"
+        r"(?:/releases)?"
+    )
     if words.take(_NO_FILTER) or (
         field == "filter"
         and re.fullmatch(
@@ -94,7 +100,6 @@ def _source(plan: DiscoveryPlan, words: Words, field: str | None) -> None:
         phrase = plain(", ".join(m[0] for m in filters), 150)
         plan.issues["filter"] = f"I can check the latest release. I can’t apply “{phrase}”."
     names = words.take(
-        rf"(?:(?:https?://)?github\.com/)?(?P<repo>[a-z0-9][a-z0-9-]*/[\w.-]+)|"
         rf"(?:{WATCH}|(?:change|switch) (?:the )?(?:source|repo|software) to|"
         rf"(?:repository|repo)) (?:for )?(?:only )?(?:the )?(?:new |latest )?"
         rf"(?:github )?{_NOT_A_NAME}(?P<after>{_NAME})|"
@@ -103,19 +108,27 @@ def _source(plan: DiscoveryPlan, words: Words, field: str | None) -> None:
         rf"{_NOT_A_NAME}(?P<before>{_NAME}) (?:publishes |ships |has |for )?"
         rf"(?:a )?(?:new |latest )?{RELEASE}"
     )
-    if not names and (
-        field == "source"
-        or re.fullmatch(
-            r"(?i:use |switch to )(?!(?:[A-Z0-9]{2,10})\b)[A-Za-z][\w.-]* (?i:instead)[.!]?",
-            words.text,
+    if (
+        not names
+        and not repositories
+        and (
+            field == "source"
+            or re.fullmatch(
+                r"(?i:use |switch to )(?!(?:[A-Z0-9]{2,10})\b)[A-Za-z][\w.-]* (?i:instead)[.!]?",
+                words.text,
+            )
         )
     ):
         names = words.take(
             rf"^(?:use |switch to )?{_NOT_A_NAME}({_NAME})(?: (?:instead|please))?(?=[.!]?$)"
         )
     values = {next(v for v in m.groups() if v).rstrip(".") for m in names}
+    values.update(m["repo"].rstrip(".") for m in repositories)
     if values:
-        if len(values) == 1 and len(next(iter(values))) <= 200:
+        if len(values) == 1 and all(
+            len(name) <= 200 and ("/" not in name or re.fullmatch(REPO_PATTERN, name))
+            for name in values
+        ):
             plan.subject = values.pop()
             plan.issues.pop("source", None)
         else:
@@ -124,7 +137,8 @@ def _source(plan: DiscoveryPlan, words: Words, field: str | None) -> None:
     words.take(
         rf"{WATCH}|(?:the )?(?:latest |new |github )?(?:releases?|versions?)|"
         r"published|comes out|is released|"
-        r"is available|there(?:'s| is) (?:a )?new|for new|on github|whenever"
+        r"is available|there(?:'s| is) (?:a )?new|for (?:new )?updates?|for new|on github|"
+        r"whenever|about new releases?"
     )
 
 
@@ -178,13 +192,13 @@ _ASK = (
     r"(?:once|if|after|when) approved|(?:always )?(?:ask|check with)(?: (?:an? |the )?"
     r"(?:approver|someone|me|us))?(?: for approval)?(?: first)?(?: before (?:you |it )?"
     r"(?:(?:creat(?:e|es|ing)|open(?:ing)?|fil(?:e|ing)|rais(?:e|ing)|writing) "
-    r")?(?:it|one|anything|(?:a |the |each )?(?:jira )?tickets?))?|"
+    r")?(?:it|one|anything|(?=(?:a |the |each )?(?:jira )?tickets?)))?|"
     r"(?:require|needs?|get|request|wait for) (?:an? )?approval(?: first)?|"
     r"approval (?:first|required|before (?:each )?ticket)"
 )
 _DIRECT = (
     r"without (?:asking(?: for approval)?|approval)(?: first)?|"
-    r"no (?:need to ask(?: anyone)?|approval(?: needed)?)|"
+    r"no (?:need to ask(?: anyone)?|approval(?: needed| required)?)|"
     r"(?:skip|drop|remove|omit) (?:the )?(?:ask an approver|approval)(?: step)?|"
     r"(?:do not|don't|don’t|never) ask(?: for approval)?"
 )
@@ -306,7 +320,7 @@ def _outcome(plan: DiscoveryPlan, words: Words, field: str | None) -> None:
     posts = words.take(
         r"(?:(?:send|post|publish|share) )?(?:an? |the )?(?:microsoft )?teams "
         r"(?:notifications?|messages?|updates?|posts?|alerts?)|"
-        r"(?:(?:send|post|publish|share) )?(?:(?:a |an |the )?(?:release )?"
+        r"(?:(?:send|post|publish|share) (?:this |it )?)?(?:(?:a |an |the )?(?:release )?"
         r"(?:notifications?|messages?|updates?|posts?|alerts?) )?(?:(?:in|on|to|via) )?"
         r"(?:microsoft )?teams|(?:tell|notify|alert|inform|message|ping)(?: (?:the |my |our )?"
         r"(?:team|everyone|us|me))?|post(?: (?:an )?(?:updates?|messages?|notifications?))?"

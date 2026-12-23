@@ -364,3 +364,32 @@ def test_general_task_marks_the_exact_restriction_without_broadening_it():
     result = turn("Do not create Jira tickets.", base).plan
     assert result.no_jira and result.request.endswith("Do not create Jira tickets.")
     assert result.day == "friday" and result.at == "10:00" and not result.issues
+
+
+@pytest.mark.parametrize(
+    ("words", "expected"),
+    [
+        ("Watch security/patch for new releases.", "security/patch"),
+        ("Check github.com/kubernetes/kubernetes/releases", "kubernetes/kubernetes"),
+        ("Check releases of https://github.com/python/cpython", "python/cpython"),
+        ("Watch Kubernetes releases every weekday at 10:00 Asia/Singapore.", "Kubernetes"),
+    ],
+)
+def test_repository_names_are_read_as_a_unit_before_filters_and_zones(words: str, expected: str):
+    plan = turn(words).plan
+    assert plan.subject == expected and not plan.issues
+
+
+def test_a_number_in_a_general_task_is_not_a_clock():
+    plan = DiscoveryPlan(kind="general", request="Summarise report 1015")
+    updated = turn("Mondays", plan).plan
+    assert updated.day == "monday" and updated.at is None
+
+
+def test_an_explicit_write_named_inside_approval_is_not_lost():
+    plan = turn(
+        "Watch kubernetes/kubernetes every weekday at 09:00. "
+        "Ask an Approver before creating a Jira ticket in OPS."
+    ).plan
+    assert plan.outcome == "ticket" and plan.project == "OPS" and plan.ask is True
+    assert plan.subject == "kubernetes/kubernetes" and not plan.issues

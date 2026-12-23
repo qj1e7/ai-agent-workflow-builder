@@ -79,7 +79,7 @@ def _prepared(words: str, plan: DiscoveryPlan) -> str:
     if re.fullmatch(r"[0-9]{1,2}(?::[0-9]{2})?", short):
         return f"at {short}"
     words = re.sub(
-        r"\b(?:at )?([01][0-9]|2[0-3])([0-5][0-9])(?= *SGT\b|[.! ]*$)",
+        r"(?:^|\bat )([01][0-9]|2[0-3])([0-5][0-9])(?= *SGT\b|[.! ]*$)",
         r"at \1:\2",
         words,
         flags=re.I,
