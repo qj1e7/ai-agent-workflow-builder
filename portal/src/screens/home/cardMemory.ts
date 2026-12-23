@@ -1,5 +1,5 @@
 import { createContext } from 'react'
-import type { Form } from './card'
+import type { draftWrites, Form, When } from './card'
 import type { Phase as EditPhase, Picks } from './edit'
 import type { Phase } from './SetupCard'
 import type { ChangeFeedback } from '../software/removal'
@@ -21,6 +21,8 @@ export interface CardKept {
   readonly phase: Phase
   readonly keeping: Keeping
   readonly edited?: boolean
+  /** An unfinished choice belongs to this chat. Its checked replacement continues the same draft in save order. */
+  readonly schedule?: { readonly pending: When | null; readonly writes: ReturnType<typeof draftWrites> } | null
   /** A read project kept on this card. Never a permission or a write destination. */
   readonly keptSource?: string | null
 }
@@ -110,7 +112,7 @@ const forgets = <T,>(): Slot<T> => ({ kept: () => undefined, keep: () => undefin
 
 export const NO_MEMORY: CardMemory = { ...forgets<CardKept>(), edit: forgets<EditKept>(), beside: forgets<true>(), run: forgets<string>(), approvals: forgets<readonly RequestRef[]>(), removals: forgets<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: forgets<string | null>(), flush: forgets<() => Promise<void>>(), save: unwatched<DraftSave>(), open: unwatched<number>() }
 
-/** Only a correction of the same plan can inherit a confirmed search. */
-export const PriorSearch = createContext<string | null>(null)
+/** Only a correction of the same plan can inherit a confirmed search or a schedule draft. */
+export const PriorPlan = createContext<CardKept | undefined>(undefined)
 
 export const CardMemoryContext = createContext<CardMemory>(NO_MEMORY)

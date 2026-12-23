@@ -950,9 +950,10 @@ export async function setUp(form: Form, plan: PlanView, draftId: string | null, 
 export function draftWrites() {
   let landed: Promise<unknown> = Promise.resolve()
   return {
-    saved<T>(save: Promise<T>): Promise<T> {
-      landed = save.catch(() => undefined)
-      return save
+    save<T>(write: () => Promise<T>): Promise<T> {
+      const next = landed.then(write)
+      landed = next.catch(() => undefined)
+      return next
     },
     afterSaves<T>(write: () => Promise<T>): Promise<T> {
       return landed.then(write)
