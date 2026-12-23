@@ -165,6 +165,11 @@ export function PlanTools({ planner, plan, box, busy }: { planner: Planner; plan
   }
   return (
     <>
+      {!tool && plan.field === 'connection' && !planner.review ? (
+        <button className={styles['helper']} type="button" disabled={busy} onClick={() => planner.tell('refresh', 'Check again.')}>
+          Check again
+        </button>
+      ) : null}
       {tool ? (
         <button className={styles['helper']} type="button" aria-haspopup="dialog" disabled={busy} onClick={() => open(tool)}>
           {tool === 'schedule' ? <IconClock size={16} /> : <IconSearch size={16} />}

@@ -81,6 +81,14 @@ describe('planning from the conversation', () => {
     expect(html).not.toMatch(/<select|<dialog|Set it up|Create draft|Operations/)
   })
 
+  it('rechecks an unavailable connection without asking the operator to retype the task', () => {
+    const unavailable = { ...plan, field: 'connection', choices: [], blocked: true, question: 'Can you try Jira again?' }
+    const html = draw([unavailable])
+    expect(html).toContain('Check again')
+    expect(html).not.toMatch(/Create draft|Find project/)
+    expect(draw([unavailable, ready])).not.toContain('Check again')
+  })
+
   it('shows exactly one editable review, with the latest change and an off-state reminder', () => {
     const updated = { ...ready, revision: 3, review_id: 'review-3', facts: ready.facts.map(fact => fact.field === 'schedule' ? { ...fact, value: 'Every Monday at 9 am' } : fact) }
     const html = draw([plan, ready, updated], {}, true)
