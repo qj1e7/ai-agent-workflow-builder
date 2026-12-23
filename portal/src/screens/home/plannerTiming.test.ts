@@ -6,6 +6,9 @@ const draft = () => performance.getEntriesByName('planner.draft', 'measure')
 const feedback = () => performance.getEntriesByName('planner.feedback', 'measure')
 const actionable = () => performance.getEntriesByName('planner.actionable', 'measure')
 
+// A fast test worker can be younger than a backdated press. Start at its first whole millisecond.
+const press = Math.ceil(performance.timeOrigin)
+
 afterEach(() => {
   vi.unstubAllGlobals()
   performance.clearMeasures('planner.response')
@@ -16,7 +19,6 @@ afterEach(() => {
 
 describe('P09: browser-local Planner timings', () => {
   it('keeps first feedback separate from a usable response or a completed draft', () => {
-    const press = Date.now() - 300
     recordFeedback(press)
     recordFeedback(press)
     expect(feedback()).toHaveLength(1)
@@ -35,7 +37,6 @@ describe('P09: browser-local Planner timings', () => {
   })
 
   it('records one initial response and a later finished draft from the same press, with no content or IDs', () => {
-    const press = Date.now() - 10
     const answer = { answer: 'draft_started' as const, drafted_id: 'private-id', text: 'private message' }
     recordReply(press, answer)
     recordReply(press, answer)
@@ -50,7 +51,6 @@ describe('P09: browser-local Planner timings', () => {
   })
 
   it('distinguishes a timeout from a failed draft and ignores a reopened or superseded card', () => {
-    const press = Date.now() - 10
     recordReply(press, { answer: 'offline' })
     recordDraft(null, 1, { state: 'draft', revision: 1 })
     recordDraft(press, 1, { state: 'draft', revision: 2 })
@@ -61,7 +61,7 @@ describe('P09: browser-local Planner timings', () => {
   })
 
   it('bounds the number of local entries and works when browser timing is unavailable', () => {
-    for (let n = 1; n <= 100; n++) recordReply(Date.now() - n, { answer: 'setup_card' })
+    for (let n = 1; n <= 100; n++) recordReply(press + n, { answer: 'setup_card' })
     expect(reply().length).toBeGreaterThan(0)
     expect(reply().length).toBeLessThanOrEqual(64)
     vi.stubGlobal('performance', {})
