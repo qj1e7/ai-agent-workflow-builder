@@ -83,6 +83,8 @@ export function PlanStatus({ planner, busy }: { planner: Planner; busy: boolean 
           <Button variant="primary" onClick={planner.create}>Check draft status</Button>
         </div>
       )
+    case 'unavailable':
+      return <p role="alert">I couldn’t confirm this draft. Check Workflows and your saved drafts before starting a new chat.</p>
     case 'stale':
       return (
         <div className={styles['recovery']}>

@@ -122,7 +122,7 @@ function Grab({ onChat }: { onChat: (chat: Chat) => void }) {
  * One person's Home with a fake platform. `chat` draws ChatProvider from the desks as they stand and hands back
  * what the page would call. `act` plays something the person does that needs no provider, such as typing.
  */
-function harness(start: Desks, platform: (request: Request) => Response | Promise<Response>, discovery = false) {
+function harness(start: Desks, platform: (request: Request) => Response | Promise<Response>, discovery = false, recoverDrafts = false) {
   world.dispatched.length = 0
   const queryClient = new QueryClient()
   const seen: Seen[] = []
@@ -144,7 +144,7 @@ function harness(start: Desks, platform: (request: Request) => Response | Promis
       renderToStaticMarkup(
         <QueryClientProvider client={queryClient}>
           <ApiProvider session={session} platformFetch={platformFetch} origin={ORIGIN} baseUrl={ORIGIN}>
-            <ChatProvider initial={desks()} discovery={discovery}>
+            <ChatProvider initial={desks()} discovery={discovery} recoverDrafts={recoverDrafts}>
               <Grab onChat={(chat) => drawn.push(chat)} />
             </ChatProvider>
           </ApiProvider>
@@ -355,6 +355,47 @@ describe('a conversation before a draft exists', () => {
     expect(h.seen).toEqual([{ path: drafts, method: 'POST', key: press.key, body: press.body }])
     expect(h.chat(operator).planner?.review).toBeNull()
     expect(h.chat(operator).thread.messages.at(-1)).toMatchObject({ kind: 'reply', reply: created })
+  })
+
+  it('can recover an endorsed draft when enrollment stops without enabling another plan', async () => {
+    const h = harness({}, () => json(created), false, true)
+    const press = {
+      scope: ALICE, key: 'original-press',
+      body: { chat: CHAT_A, plan_id: plan.plan_id, revision: 2, review_id: reviewed.review_id },
+    }
+    h.act(ALICE, { type: 'recover_plan', reference: { chat: CHAT_A, press } })
+    const chat = h.chat(operator)
+    expect(chat.planner?.review?.kind).toBe('unknown')
+    expect(chat.planner?.canCreate).toBe(false)
+    chat.planner?.tell('refresh', 'Refresh my plan.')
+    await settle()
+    expect(h.seen).toHaveLength(0)
+    chat.planner?.create()
+    await settle()
+    expect(h.seen).toEqual([{ path: drafts, method: 'POST', key: press.key, body: press.body }])
+    expect(h.chat(operator).thread.messages.at(-1)).toMatchObject({ kind: 'reply', reply: created })
+    expect(h.chat(operator).planner).toBeNull()
+  })
+
+  it('never resumes ordinary planning or offers a new endorsement in recovery only mode', async () => {
+    const h = harness({}, () => json({}, 409), false, true)
+    h.act(ALICE, { type: 'recover_plan', reference: { chat: CHAT_A, press: null } })
+    expect(h.chat(operator).planner).toBeNull()
+    const press = {
+      scope: ALICE, key: 'original-press',
+      body: { chat: CHAT_A, plan_id: plan.plan_id, revision: 2, review_id: reviewed.review_id },
+    }
+    h.act(ALICE, { type: 'review', chat: CHAT_A, review: { kind: 'unknown', press } })
+    h.chat(operator).planner?.create()
+    await settle()
+    const chat = h.chat(operator)
+    expect(chat.planner?.review?.kind).toBe('unavailable')
+    chat.planner?.tell('refresh', 'Refresh my plan.')
+    chat.planner?.create()
+    await settle()
+    expect(h.seen).toHaveLength(1)
+    chat.newChat()
+    expect(h.chat(operator).planner).toBeNull()
   })
 
   it.each(['created', 'stale', 'unknown'])('keeps a late %s draft receipt with the original person after Act as changes', async outcome => {

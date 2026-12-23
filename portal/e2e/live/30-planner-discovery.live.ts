@@ -102,6 +102,16 @@ test('a correction retires the review and a lost response recovers one inactive 
   await expect(recover).toBeVisible()
   await page.reload()
   await expect(recover).toBeVisible()
+  // The API tests exercise the stop switch. Replay its disabled /me response here
+  // without taking the practice stack away from other browser cases.
+  await page.route('**/api/v1/me', async route => {
+    const response = await route.fetch()
+    const me = await response.json() as Record<string, unknown>
+    await route.fulfill({ response, json: { ...me, planner_discovery: false } })
+  })
+  await page.reload()
+  await expect(recover).toBeVisible()
+  await expect(create(page)).toHaveCount(0)
   expect(submitted).toHaveLength(1)
   await recover.click()
   await expect(page.getByRole('link', { name: 'Open draft' })).toBeVisible()

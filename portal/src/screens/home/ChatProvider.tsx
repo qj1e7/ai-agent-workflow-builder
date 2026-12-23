@@ -13,7 +13,7 @@ import { revisionWords } from '../drafted/drafted'
 import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Desks, type Note } from './chatState'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import { draftIntent, startsOver } from './draftQuestion'
-import { currentPlan, discoveryFor, readyForReview, type Planner } from './discovery'
+import { currentPlan, discoveryFor, readyForReview, receiptReview, type Planner } from './discovery'
 import { asksAboutRecentDraft, bookingTarget, changeHint, clockQuestion, movesTime, recentDraft, replacementOfDraft, timingReply } from './recentDraft'
 import { planThread, releasePlan, retryForPlan } from './planThread'
 import { withOffered } from './offered'
@@ -126,7 +126,12 @@ export async function clearAfterSaves(unfinished: readonly CardMemory[], clear: 
  * Each signed-in person has their own. It lives in memory only: the chat is not the record, so a reload starts fresh.
  * `initial` seeds the desks, for a test.
  */
-export function ChatProvider({ children, initial = {}, discovery = false }: { children: ReactNode; initial?: Desks; discovery?: boolean }) {
+export function ChatProvider({ children, initial = {}, discovery = false, recoverDrafts = false }: {
+  children: ReactNode
+  initial?: Desks
+  discovery?: boolean
+  recoverDrafts?: boolean
+}) {
   const user = useCacheScope()
   const queryClient = useQueryClient()
   const { mutateAsync: askPlanner } = usePlannerAnswer()
@@ -146,23 +151,23 @@ export function ChatProvider({ children, initial = {}, discovery = false }: { ch
   const recent = useMemo(() => recentDraft(thread, panel?.item, desk.leftDraftAt), [thread, panel, desk.leftDraftAt])
   const savingDrafts = clearing.includes(user)
   const plan = discovery && !desk.changing ? currentPlan(thread, desk.leftDraftAt) : null
-  const review = discovery ? desk.review ?? null : null
+  const review = discovery ? desk.review ?? null : recoverDrafts ? receiptReview(desk.review) : null
   const busy = isThinking(thread) || savingDrafts || review?.kind === 'creating'
-  const locked = review?.kind === 'unknown' || review?.kind === 'stale' || review?.kind === 'resume' || review?.kind === 'paused'
+  const locked = !!review && review.kind !== 'editing'
   const owner = `${user}:${thread.chat ?? ''}`
 
   const act = useCallback((owner: string) => (action: DeskAction) => dispatch({ user: owner, action }), [])
   useEffect(() => {
-    if (!discovery) return
+    if (!discovery && !recoverDrafts) return
     if (thread.chat === null) {
       const reference = planReference(user)
-      if (reference) act(user)({ type: 'recover_plan', reference })
+      if (reference && (discovery || reference.press)) act(user)({ type: 'recover_plan', reference })
       return
     }
-    if (isThinking(thread) || review?.kind === 'unknown' || review?.kind === 'creating') return
+    if (!discovery || isThinking(thread) || review?.kind === 'unknown' || review?.kind === 'creating') return
     if (plan || review || (desk.lost && 'discovery' in desk.lost && desk.lost.discovery)) rememberPlan(user, thread.chat)
     else forgetPlan(user)
-  }, [act, desk.lost, discovery, plan, review, thread, user])
+  }, [act, desk.lost, discovery, plan, recoverDrafts, review, thread, user])
 
   const openPanel = useCallback((item: PanelItem, from: number | null) => act(user)({ type: 'panel_open', item, from }), [act, user])
   const pushPanel = useCallback((item: PanelItem) => act(user)({ type: 'panel_push', item }), [act, user])
@@ -271,12 +276,12 @@ export function ChatProvider({ children, initial = {}, discovery = false }: { ch
     const here = act(user)
     const last = thread.messages.at(-1)
     const canCreate = !!plan && last?.kind === 'reply' && last.reply === plan && readyForReview(plan) && !busy && !review && !desk.lost && !desk.text.trim()
-    const planner: Planner | null = discovery ? {
+    const planner: Planner | null = discovery || review ? {
       plan,
       review,
       canCreate,
       tell: (action, text) => {
-        if (!plan && action !== 'general' && action !== 'refresh') return
+        if (!discovery || (!plan && action !== 'general' && action !== 'refresh')) return
         if (plan && action === 'general') return
         send({ text, discovery: { action } }, text, null)
       },
@@ -428,7 +433,7 @@ export function ChatProvider({ children, initial = {}, discovery = false }: { ch
           return memory && kept?.phase.kind === 'open' && kept.keeping === 'keeps' ? [memory] : []
         })
         const clear = () => {
-          if (discovery) forgetPlan(user)
+          if (discovery || review) forgetPlan(user)
           for (const key of [...cards.current.keys()]) if (key.startsWith(`${user}:`)) cards.current.delete(key)
           scrolls.current.delete(user)
           here({ type: 'new_chat', chat: newIdempotencyKey() })

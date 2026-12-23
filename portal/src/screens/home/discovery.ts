@@ -9,7 +9,15 @@ export type Review =
   | { readonly kind: 'paused' }
   | { readonly kind: 'resume' }
   | { readonly kind: 'stale' }
+  | { readonly kind: 'unavailable' }
   | { readonly kind: 'creating' | 'unknown'; readonly press: DraftPress }
+
+/** After rollout stops, an Operator can still check a press made before the stop.
+ * A missing receipt cannot reopen the plan or start a legacy draft. */
+export function receiptReview(review: Review | null | undefined): Review | null {
+  if (review?.kind === 'unknown' || review?.kind === 'creating') return review
+  return review?.kind === 'stale' ? { kind: 'unavailable' } : null
+}
 
 export interface Planner {
   readonly plan: DiscoveryReply | null
