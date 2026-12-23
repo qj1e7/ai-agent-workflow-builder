@@ -75,7 +75,7 @@ describe('the newest revision’s card in the chat', () => {
 
   it('leaves a discarded, a drafting and a not drafted card as they were', () => {
     expect(text(inChat(discarded as DraftedWorkflowView))).toContain('Discarded. Nothing went live.')
-    expect(text(inChat(drafting as DraftedWorkflowView))).toContain('Drafting it as an n8n workflow')
+    expect(text(inChat(drafting as DraftedWorkflowView))).toContain('Drafting your workflow')
     expect(buttons(inChat(notDrafted as DraftedWorkflowView))).not.toContain('Open the draft')
   })
 

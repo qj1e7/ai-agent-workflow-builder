@@ -25,6 +25,64 @@ async function ask(page: Page, text: string): Promise<void> {
   await box(page).press('Enter')
 }
 
+test('a missing feature uses the actual request and never files it under an unrelated app', async ({ page }) => {
+  await open(page)
+  const words = 'book me a meeting room for friday'
+  const requests: unknown[] = []
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: {
+    ...aside, form: 'cant', context: null, text: 'I can’t reserve a room from this chat. For Friday, check your usual booking system.',
+  } }))
+  await page.route('**/api/v1/team-requests', async route => {
+    if (route.request().method() === 'GET') return route.fallback()
+    requests.push(route.request().postDataJSON())
+    await route.fulfill({ status: 201, json: { request_id: 'req_feature', delivery: null } })
+  })
+  await page.goto('/')
+  await ask(page, words)
+  await thread(page).getByRole('button', { name: 'Request this feature' }).click()
+  await expect(page.getByLabel('What should the team know?')).toHaveValue('I asked the Planner for: ' + words)
+  expect(requests).toHaveLength(0)
+  await thread(page).getByRole('button', { name: /^Save (the request|and notify Teams)$/ }).click()
+  await expect(thread(page)).toContainText('Saved as a request for the team.')
+  expect(requests).toEqual([expect.objectContaining({ about: { capability: words } })])
+})
+
+test('checking a failed read and editing a failed draft never submit another request', async ({ page }) => {
+  await open(page)
+  const id = DRAFT.drafted_id
+  const words = 'Book a meeting room every Monday'
+  const failed = { ...DRAFT, revision: 1, words, state: 'not_drafted', name: null, report: null, said: null, settings: [], blocks: [] }
+  const sent: unknown[] = []
+  const methods: string[] = []
+  let available = false
+  await page.route('**/api/v1/planner/answer', async route => {
+    sent.push(route.request().postDataJSON())
+    await route.fulfill({ json: { trace_id: null, answer: 'draft_started', drafted_id: id, refused: null, parts: [], draft_focus: { drafted_id: id, revision: 1 } } })
+  })
+  await page.route('**/api/v1/drafted-workflows/' + id, async route => {
+    methods.push(route.request().method())
+    await route.fulfill(available ? { json: failed } : { status: 503, json: { detail: 'Unavailable' } })
+  })
+  await page.goto('/')
+  await ask(page, words)
+  const check = thread(page).getByRole('button', { name: 'Check again' })
+  await expect(check).toBeVisible()
+  await expect(thread(page)).toContainText('Checking again won’t start a new one.')
+  available = true
+  await check.click()
+  await expect(thread(page)).toContainText('Include what starts the workflow')
+  const edit = thread(page).getByRole('button', { name: 'Edit request' })
+  await box(page).fill('Keep these words')
+  await expect(edit).toHaveCount(0)
+  await box(page).clear()
+  await edit.click()
+  await expect(box(page)).toHaveValue(words)
+  await expect(box(page)).toBeFocused()
+  expect(methods.length).toBeGreaterThanOrEqual(2)
+  expect(new Set(methods)).toEqual(new Set(['GET']))
+  expect(sent).toHaveLength(1)
+})
+
 test('a question keeps the card open and only the corrected plan is saved when the chat ends', async ({ page }) => {
   await open(page)
   const original = { ...PLAN, similar: null, constraints: [{ text: 'Never post to Teams', note: null }] }

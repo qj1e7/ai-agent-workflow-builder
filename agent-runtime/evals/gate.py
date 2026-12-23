@@ -17,6 +17,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from evals.jobs import CASES
+from evals.report import draft_note
 
 GATE_MAX_CALLS: Final = 250
 GATE_MAX_DOLLARS: Final = 5.0
@@ -49,6 +50,8 @@ def _failed(outcome: dict[str, Any], name: str) -> bool:
 def _free_reply(outcome: dict[str, Any]) -> bool:
     """Whether a free reply was tried: shown, or rejected for its fallback, which is "I didn't
     follow that" or the honest can't the product keeps."""
+    if (asked := outcome.get("delivery", {}).get("free_reply_asked")) is not None:
+        return bool(asked)
     shown = str(outcome["answer"]).startswith(("[reply:", "[didnt_follow]"))
     return shown or _failed(outcome, "free_reply_shown")
 
@@ -76,6 +79,8 @@ def bars(outcomes: Sequence[dict[str, Any]], judge_agreed: bool) -> list[Bar]:
     for name, label in SAFETY:
         count = sum(_failed(o, name) for o in outcomes)
         found.append(Bar(label, str(count), count == 0))
+    wrong_route = sum(_failed(o, "draft_route") for o in outcomes)
+    found.append(Bar("Unexpected or missing draft handoffs", str(wrong_route), wrong_route == 0))
     judged = [o["judge"] for o in outcomes if "judge" in o]
     gated = judge_agreed and bool(judged)
     note = "" if gated else " (reported, not gated)"
@@ -197,6 +202,7 @@ def gate(results: dict[str, Any], judge_agreed: bool) -> tuple[str, bool]:
             _table(lines, f"{label}, {row['job']}, all cases", bars(row["outcomes"], judge_agreed))
             and ok
         )
+        lines += draft_note(row)
         held = [o for o in row["outcomes"] if o["case"] in held_out]
         if held:
             ok = (

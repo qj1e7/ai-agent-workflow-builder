@@ -42,10 +42,14 @@ const WORDS = 'Draft an n8n workflow that every Monday at 9:00 checks langchain-
 const scope = createDevSession(null).cacheScope()
 const BOB: Me = { id: 'u_bob', display: 'Bob', roles: ['approver'] }
 
-function render(node: React.ReactNode, { me, view, useCase }: { me?: Me; view?: DraftedWorkflowView; useCase?: UseCaseView } = {}): string {
+function render(node: React.ReactNode, { me, view, useCase, readFailed }: { me?: Me; view?: DraftedWorkflowView; useCase?: UseCaseView; readFailed?: boolean } = {}): string {
   const queryClient = new QueryClient()
   if (me) queryClient.setQueryData(['me', scope], me)
-  if (view) queryClient.setQueryData(draftedKey(scope, view.drafted_id), view)
+  if (view) {
+    const queryKey = draftedKey(scope, view.drafted_id)
+    queryClient.setQueryData(queryKey, view)
+    if (readFailed) queryClient.getQueryCache().build(queryClient, { queryKey }).setState({ status: 'error', error: new Error('offline'), fetchStatus: 'idle' })
+  }
   if (useCase) queryClient.setQueryData(keys.useCase(scope, useCase.use_case_id), useCase)
   return renderToStaticMarkup(
     <QueryClientProvider client={queryClient}>
@@ -70,9 +74,18 @@ const WAITING_WORDS = 'Waiting for an Approver. You can’t approve your own dra
 const OFF_WORDS = 'Approval is off, so it goes live as soon as you deploy it.'
 
 describe('the drafted workflow card', () => {
+  it('offers to read the same draft again if polling fails with a stale working status', () => {
+    const view = drafting as DraftedWorkflowView
+    const html = render(<DraftedCard draftedId={view.drafted_id} revision={view.revision} />, { view, readFailed: true })
+    expect(html).toContain('role="alert"')
+    expect(text(html)).toContain('I couldn’t check the draft')
+    expect(text(html)).not.toContain('Working')
+    expect(buttons(html)).toEqual(['Check again'])
+  })
+
   it('shows Drafting with time going while the drafter works, and no steps the platform did not report', () => {
     const html = card(drafting as DraftedWorkflowView)
-    expect(text(html)).toContain('Drafting it as an n8n workflow')
+    expect(text(html)).toContain('Drafting your workflow')
     expect(text(html)).toContain('Revision 1 Draft')
     expect(html).not.toContain('aria-label="Steps"')
     expect(buttons(html)).toEqual([])
@@ -326,6 +339,31 @@ describe('the drafted workflow card', () => {
 
   const NOT_DRAFTED = notDrafted as DraftedWorkflowView
   const BECAUSE = 'The only Jira change I can make is creating a ticket. I can’t close, delete or edit old tickets.'
+
+  it.each([null, '', '  ', 'I couldn’t draft that.', "I couldn't draft that"])('gives a concrete next step for a failed draft without a reason (%s)', (said) => {
+    const html = card({ ...NOT_DRAFTED, said })
+    expect(text(html)).toContain('Include what starts the workflow, which app to use and the result you need.')
+    expect(buttons(html)).toEqual(['Ask the team'])
+    expect(html).toContain('role="status"')
+  })
+
+  it('offers to edit the request only for a failed first draft in the active Operator chat', () => {
+    const draw = (view: DraftedWorkflowView, me?: Me) => render(
+      <AskPlanner.Provider value={() => undefined}>
+        <DraftedCard draftedId={view.drafted_id} revision={view.card_revision} restoreRequest={() => undefined} />
+      </AskPlanner.Provider>,
+      { view, ...(me ? { me } : {}) },
+    )
+    expect(buttons(draw(NOT_DRAFTED))).toEqual(['Edit request', 'Ask the team'])
+    expect(buttons(draw(NOT_DRAFTED, BOB))).toEqual(['Ask the team'])
+    expect(buttons(draw({ ...NOT_DRAFTED, revision: 2, card_revision: 2 }))).toEqual(['Ask the team'])
+    const reason = draw({ ...NOT_DRAFTED, said: BECAUSE })
+    expect(text(reason)).toContain(BECAUSE)
+    expect(text(reason)).not.toContain('Include what starts')
+    expect(buttons(reason)).toEqual(['Edit request', 'Ask the team'])
+    const alternative = draw({ ...NOT_DRAFTED, said: BECAUSE, instead: 'List the tickets not updated for 90 days' })
+    expect(buttons(alternative)).toEqual(['Try “List the tickets not updated for 90 days”', 'Ask the team'])
+  })
 
   it('names a part the Planner left out of the request on the card outside the chat (C09)', () => {
     expect(text(card(leftOut as DraftedWorkflowView))).toContain('The Planner wasn’t sure about “send a fax”. Check that the steps cover it.')

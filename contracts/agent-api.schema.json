@@ -696,7 +696,7 @@
             }
           ],
           "default": null,
-          "description": "The nearest thing the Planner can set up, with every part checked. None when nothing comes close, so the only next step is Ask the team."
+          "description": "The nearest thing the Planner can set up, with every part checked. None when nothing comes close. The person can request a feature from the team."
         },
         "cant": {
           "description": "Each part the platform can't do.",
@@ -2919,7 +2919,7 @@
             }
           ],
           "default": null,
-          "description": "For cant only. None on a can't means the button is Ask the team."
+          "description": "For cant only. With no offer, the person can request a feature from the team."
         },
         "offered": {
           "description": "The stable ids of the workflows the reply lists to pick from, in the order it shows them. Only code sets them, for a reply that asks which workflow to change: its own, or, with PLANNER_TASK_STATE on, one the model wrote whose every listed name is the exact name of one workflow in the facts. The Portal sends them back as previous.offered, so the second one means the second one shown, whatever order the facts list them in next. Left out when the reply lists none.",
@@ -3422,7 +3422,8 @@
         "gave_up",
         "no_tool_call",
         "too_long",
-        "failed"
+        "failed",
+        "needs_input"
       ],
       "type": "string"
     },
@@ -6486,7 +6487,7 @@
         },
         "why": {
           "$ref": "#/$defs/NotDraftedWhy",
-          "description": "gave_up: no plan passed the check after it went back three times. no_tool_call: the model answered without a tool. too_long: it ran out of turns or time. failed: the platform's own code failed while it answered a tool, so it stopped."
+          "description": "gave_up: no plan passed the check after it went back three times. no_tool_call: the model answered without a tool. too_long: it ran out of turns or time. failed: the platform's own code failed while it answered a tool, so it stopped. needs_input: the drafter needs a missing detail before it can plan."
         }
       },
       "required": [

@@ -61,6 +61,39 @@ def drafted_now(api: Api, drafted_id: str, states: tuple[str, ...], seconds: flo
         time.sleep(1)
 
 
+def test_single_reservation_then_a_recurring_workflow_reaches_a_final_answer(
+    api: Api, mock_model: None
+) -> None:
+    chat = str(uuid.uuid4())
+
+    def say(text: str) -> Json:
+        return api.post(
+            "alice",
+            "/api/v1/planner/answer",
+            {"chat": chat, "text": text},
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+            expect=(200,),
+        ).json()
+
+    first = say("book me a meeting room for friday")
+    assert first["answer"] == "reply" and first["form"] == "cant"
+    assert "booking system" in first["text"] and "Friday" in first["text"]
+    assert "Jira" not in first["text"] and "drafted_id" not in first
+
+    question = say("Can you do that every week?")
+    assert question["answer"] == "reply" and "drafted_id" not in question
+    assert "booking system" in question["text"] and "workflow" in question["text"]
+
+    follow_up = say("Actually, every Monday")
+    assert follow_up["answer"] == "draft_started" and follow_up["drafted_id"]
+    assert follow_up["parts"] == []
+    final = drafted_now(api, follow_up["drafted_id"], SETTLED)
+    assert final["state"] == "not_drafted"
+    assert final["words"] == "Book a meeting room every Monday"
+    assert "Which booking system" in final["said"] and final["said"].count("?") == 1
+    assert not final["deploy"]
+
+
 def test_a_drafted_release_check_is_approved_by_another_and_deployed_to_live(
     api: Api, mock_model: None
 ) -> None:

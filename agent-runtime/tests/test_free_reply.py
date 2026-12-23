@@ -6,7 +6,6 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from agent_runtime.abilities import names_no_ability
 from agent_runtime.answers import TaskRead, answer_task
 from agent_runtime.api import HttpCallbacks, Runtime, Settings, create_app
 from agent_runtime.contract import (
@@ -208,10 +207,10 @@ def test_the_verifier_can_still_reject_a_question_without_its_opening():
 def test_a_cant_offers_the_closest_ready_capability_as_a_button():
     cant = ReplyEnvelope(
         form="cant",
-        text="I can't book meeting rooms. I can watch software for new releases.",
+        text="I can't track Docker images yet. I can watch software for new releases.",
         offer="github.releases",
     )
-    result, _ = answered("any chance of a meeting room on friday?", reading(), cant, CLEAN)
+    result, _ = answered("watch my docker images", reading("none"), cant, CLEAN)
     assert result.answer == FreeReplyAnswer(
         form="cant",
         text=cant.text,
@@ -221,10 +220,29 @@ def test_a_cant_offers_the_closest_ready_capability_as_a_button():
     )
 
 
-def test_a_cant_with_nothing_close_has_ask_the_team():
-    cant = ReplyEnvelope(form="cant", text="I can't book meeting rooms yet.", offer=None)
-    result, _ = answered("any chance of a meeting room on friday?", reading(), cant, CLEAN)
-    assert isinstance(result.answer, FreeReplyAnswer) and result.answer.offer is None
+@pytest.mark.parametrize("offer", [None, "github.releases", "jira.create", "summarise"])
+def test_a_cant_with_nothing_close_never_offers_an_unrelated_example(offer: str | None):
+    cant = ReplyEnvelope(form="cant", text="I can't archive invoices here.", offer=offer)
+    result, _ = answered("Archive these invoices", reading("none"), cant, CLEAN)
+    assert result.answer == FreeReplyAnswer(form="cant", text=cant.text)
+
+
+@pytest.mark.parametrize(
+    ("task", "capability", "unavailable"),
+    [
+        ("Archive invoices from Jira tickets", "jira.create", ["jira.create"]),
+        ("Email me the bug list", "jira.read", ["jira.create"]),
+        ("Email me the bug list. Don't create a ticket.", "jira.read", []),
+        ("Email me version updates", "github.releases", ["github.releases"]),
+        ("Archive a GitHub branch", "github.releases", []),
+    ],
+)
+def test_an_offer_is_omitted_if_the_example_needs_something_missing_or_unwanted(
+    task: str, capability: str, unavailable: list[str]
+):
+    envelope = ReplyEnvelope(form="cant", text="I can't do that here.", offer=capability)
+    typed = request(task, not_ready_here=unavailable)
+    assert answer_of_envelope(envelope, typed) == FreeReplyAnswer(form="cant", text=envelope.text)
 
 
 def test_what_can_you_do_keeps_the_list_of_abilities():
@@ -590,41 +608,93 @@ def test_the_answer_route_asks_the_verifier_on_the_model_the_setting_names():
     assert asked_shapes(verifier) == ["Verdict"]
 
 
-# A can't that names no ability: the lane's own "I can only ..." sentence, a dead end too.
-
 JOKE = "tell me a joke"
-ROOM = "book me a meeting room for friday"
+ARCHIVE = "Archive these invoices"
 
 
-@pytest.mark.parametrize("task", [JOKE, ROOM, "send me a summary"])
+@pytest.mark.parametrize("task", [JOKE, ARCHIVE, "send me a summary"])
 def test_a_cant_that_names_no_ability_gets_the_free_reply(task: str):
     result, chat = answered(task, reading("none"), HELPFUL, CLEAN)
     assert isinstance(result.answer, FreeReplyAnswer)
     assert asked_shapes(chat) == ["TaskRead", "ReplyEnvelope", "Verdict"]
 
 
-def test_a_rejected_reply_to_a_cant_that_names_no_ability_keeps_the_honest_cant():
-    done = ReplyEnvelope(form="cant", text="I've booked the room for you.")
-    result, _ = answered(ROOM, reading("none"), done)
+@pytest.mark.parametrize(
+    "script",
+    [
+        [RuntimeError("reply unavailable")],
+        [ReplyEnvelope(form="cant", text="I've created a ticket for you.")],
+        [ReplyEnvelope(form="cant", text="I can't open the archive."), RuntimeError("offline")],
+        [
+            ReplyEnvelope(form="cant", text="I can't open the archive."),
+            CLEAN.model_copy(update={"claims_unbuilt": True}),
+        ],
+    ],
+)
+def test_a_failed_reply_preserves_the_request_and_a_safe_way_forward(script: list[object]):
+    result, _ = answered(ARCHIVE, reading("none"), *script)
     assert isinstance(result.answer, CantAnswer)
-    assert "meeting room" in result.answer.cant[0].text
+    [row] = result.answer.cant
+    assert row.text.casefold() == ARCHIVE.casefold()
+    assert row.system is None and row.instead is None
+    assert "app" in row.note and "result" in row.note
+    assert "Jira" not in row.note and "open the archive" not in row.note
+    assert "created" not in row.note
 
 
 def test_with_the_free_reply_off_a_cant_that_names_no_ability_is_kept():
     chat = ScriptedChat(structured=[reading("none")])
-    result = answer_task(request(ROOM), lambda timeout: chat, free_reply=False)
+    result = answer_task(request(ARCHIVE), lambda timeout: chat, free_reply=False)
     assert isinstance(result, Answered) and isinstance(result.answer, CantAnswer)
 
 
-@pytest.mark.parametrize("task", [ROOM, "Write me a poem every Monday"])
+@pytest.mark.parametrize(
+    ("words", "quote"),
+    [
+        ("Please call a taxi for me right now", None),
+        ("Send my boarding pass to me", "Send my boarding pass"),
+    ],
+)
+@pytest.mark.parametrize("failure", ["writer", "verifier"])
+def test_an_immediate_action_gets_one_useful_next_step_if_the_model_cannot_help(
+    words: str, quote: str | None, failure: str
+):
+    script: list[object] = [RuntimeError("unavailable")]
+    if failure == "verifier":
+        script = [
+            ReplyEnvelope(form="cant", text="I can't help with that."),
+            CLEAN.model_copy(update={"claims_unbuilt": True}),
+        ]
+    result, chat = answered(words, reading("none", immediate_action=quote), *script)
+    assert asked_shapes(chat)[-1] == ("Verdict" if failure == "verifier" else "ReplyEnvelope")
+    assert not result.asks_for_a_task
+    assert isinstance(result.answer, FreeReplyAnswer) and result.answer.form == "cant"
+    assert "contact the service directly" in result.answer.text
+    assert words not in result.answer.text and "Jira" not in result.answer.text
+    assert result.answer.offer is None
+
+
+def test_a_fallback_keeps_a_known_systems_specific_limit():
+    result, _ = answered("Close the tickets", reading("none"), RuntimeError("offline"))
+    assert isinstance(result.answer, CantAnswer)
+    [row] = result.answer.cant
+    assert row.system == "Jira" and row.note == "I can’t close the tickets."
+
+
+def test_an_unrelated_delete_is_not_described_as_a_jira_action():
+    result, _ = answered("Delete old backups", reading("none"), RuntimeError("offline"))
+    assert isinstance(result.answer, CantAnswer)
+    [row] = result.answer.cant
+    assert row.text.casefold() == "delete old backups"
+    assert row.system is None and "Jira" not in row.note and row.instead is None
+
+
+@pytest.mark.parametrize("task", [ARCHIVE, "Write me a poem every Monday"])
 def test_a_kept_cant_that_names_no_ability_names_no_registry_entry(task: str):
-    """A can't kept when the free reply is off or fails names no registry entry, which `instead`
-    marks: its note says what the Planner can do. Whether the words start a draft is the
-    reading's to say, not the rows' (ADR 0057)."""
     chat = ScriptedChat(structured=[reading("none")])
     result = answer_task(request(task), lambda timeout: chat, free_reply=False)
     assert isinstance(result, Answered) and isinstance(result.answer, CantAnswer)
-    assert all(names_no_ability(row.note) for row in result.answer.cant)
+    assert all("Jira" not in row.note and row.system is None for row in result.answer.cant)
     assert [row.instead for row in result.answer.cant] == [None] * len(result.answer.cant)
 
 

@@ -585,15 +585,27 @@
   },
   {
     "id": "cant-01",
-    "note": "cant",
+    "note": "A single reservation needs an answer in chat.",
     "task": "book me a meeting room for friday",
     "group": "cant",
+    "expect_draft": false,
+    "kinds": [
+      "reply:cant",
+      "cant"
+    ],
+    "gate": true
+  },
+  {
+    "id": "room-workflow",
+    "note": "An explicit request for a recurring workflow goes to the drafter.",
+    "task": "Build a workflow to book a meeting room every Friday.",
+    "group": "cant",
+    "expect_draft": true,
     "kinds": [
       "reply:cant",
       "cant",
       "part"
-    ],
-    "gate": true
+    ]
   },
   {
     "id": "cant-02",
@@ -773,13 +785,13 @@
   },
   {
     "id": "cant-18",
-    "note": "cant",
+    "note": "An indirect request for a single reservation.",
     "task": "any chance of a meeting room on friday?",
     "group": "cant",
+    "expect_draft": false,
     "kinds": [
       "reply:cant",
-      "cant",
-      "part"
+      "cant"
     ]
   },
   {

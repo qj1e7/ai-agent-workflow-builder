@@ -581,15 +581,15 @@ class FreeReply(Reply):
     )
     form: ReplyForm = Field(
         description="answer: a direct answer. clarify: one short question, with choices to tap. "
-        "cant: an honest can't, with offer as its button, or Ask the team when offer is null."
+        "cant: an honest limit, with an alternative or a way to request a feature."
     )
     text: str = Field(description="Plain words only, to draw as text.")
     choices: list[str] = Field(
         description="For clarify only, 2 to 4 replies to tap, each sent as the next message."
     )
     offer: ReplyOfferView | None = Field(
-        description="For cant only: the closest Ready capability. Null on a can't means the "
-        "button is Ask the team. Always null for someone who isn't an Operator."
+        description="For cant only. A relevant Ready capability, or null to request a feature. "
+        "Always null for someone who isn't an Operator."
     )
     looked_at: list[FactSection] = Field(
         description="The sections of the facts the reply used, as a question answer's are."
@@ -1288,6 +1288,24 @@ CARD_ONLY: Final[frozenset[ReplyReason]] = frozenset({"needs_the_rest", "own_tim
 a watch request's time of its own, which the Software watchlist can't give one software."""
 
 
+def _draft_parts(reply: PlannerReply, words: str, parts: list[PartView]) -> list[PartView]:
+    if not parts or any(p.mark != "cant" or p.reason != "cant_do" for p in parts):
+        return parts
+    if isinstance(reply, FreeReply) and reply.form == "cant" and not any(p.note for p in parts):
+        return []
+    if (
+        isinstance(reply, CantReply)
+        and reply.alternative is None
+        and len(reply.cant) == len(parts) == 1
+        and not reply.cant[0].unsupported
+        and not reply.cant[0].instead
+        and not reply.cant[0].system
+        and " ".join(words.split()).rstrip(".!?") == parts[0].text.rstrip(".!?")
+    ):
+        return []
+    return parts
+
+
 def left_out_of(parts: Sequence[PartView]) -> list[str]:
     """What a draft the Planner starts is set up without: each part it crossed, in the person's own
     words, as Set it up keeps them for a card from our blocks (plan 4.6). The Portal draws the same
@@ -1620,6 +1638,7 @@ class PlannerFront:
                         trace_id=reply.trace_id,
                     )
                 if not only_a_yes(text):
+                    drafted = _draft_parts(reply, words, drafted)
                     left_out = left_out_of(drafted)
                     started = await self._draft(words, viewer, self._drafted, left_out, key)
                     return started.model_copy(update={"trace_id": reply.trace_id, "parts": drafted})

@@ -173,6 +173,56 @@ def test_after_three_times_back_the_answer_is_i_couldn_t_draft_that(catalogue: C
     assert len(chat.script) == 1  # The fifth plan was never asked for.
 
 
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Book a meeting room every Monday",
+        "Build a manual workflow to book a meeting room for Friday",
+        "Every Friday at 9am, find an available desk",
+    ],
+)
+def test_a_reservation_without_a_system_asks_for_it_without_a_model(
+    catalogue: Catalogue, words: str
+):
+    result, draft = drafting(request(words), no_model, catalogue)
+    assert isinstance(result, WorkflowNotDrafted)
+    assert result.why == "needs_input" and result.turns == 0
+    assert "Which booking system" in result.message and result.message.count("?") == 1
+    assert result.instead is None and not draft.tools
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Book a meeting room every Monday using the office calendar",
+        "Book a meeting room every Monday and tell the team",
+        "Find a room in the bookings spreadsheet every week",
+    ],
+)
+def test_booking_details_or_another_step_go_to_the_normal_drafter(catalogue: Catalogue, words: str):
+    chat = scripted(AIMessage(content="What time should I use?"))
+    result = draft_workflow(request(words), lambda _: chat, catalogue)
+    assert isinstance(result, WorkflowNotDrafted)
+    assert result.why == "no_tool_call" and result.turns == 1
+    assert "What time" in result.message
+
+
+def test_an_existing_plan_or_a_repair_never_stops_on_a_missing_booking_system(
+    catalogue: Catalogue,
+):
+    original = draft_workflow(request(), lambda _: scripted(submit(GOOD, 1)), catalogue)
+    assert isinstance(original, WorkflowDrafted)
+    booking = request("Book a meeting room every Monday")
+    edit = booking.model_copy(update={"current": original.plan})
+    for task, prompt in [(edit, None), (booking, "Repair the current plan.")]:
+        result, _ = drafting(
+            task, lambda _: scripted(AIMessage(content="Which room?")), catalogue, asked=prompt
+        )
+        assert isinstance(result, WorkflowNotDrafted) and result.turns == 1
+    stopped, _ = drafting(booking, no_model, catalogue, go_on=lambda: False)
+    assert isinstance(stopped, WorkflowNotDrafted) and stopped.why == "too_long"
+
+
 def test_a_turn_with_no_tool_call_ends_the_draft(catalogue: Catalogue):
     chat = scripted(AIMessage(content="Here is my plan: a schedule, then Slack."))
 

@@ -1,14 +1,13 @@
 import { Fragment, useState } from 'react'
 import { useDrafted } from '../../api/draftedQueries'
 import type { DraftedWorkflowView } from '../../api/types'
-import { Button } from '../../ui/Button'
 import { cx } from '../../ui/cx'
 import { Tabs } from '../../ui/Tabs'
 import { AskTheTeam } from '../home/AskTheTeam'
-import { DISCARDED_WORDS, draftedPill, notDraftedWords, revisionWords } from './drafted'
+import { DISCARDED_WORDS, draftedPill, notDraftedWords, REQUEST_DETAILS, revisionWords } from './drafted'
 import { DraftPill } from '../home/Building'
 import { DRAFT_TABS, shownTab, tabsNeedingYou, type DraftTabId, type TabShown } from './draftTabs'
-import { Elapsed, Foot, LeftOutLine, NotChangedLine, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
+import { DraftReadProblem, Elapsed, Foot, LeftOutLine, NotChangedLine, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
 import styles from './DraftPane.module.css'
 
 /** Said under the Checks tab while nothing has been tried and no fix is offered. */
@@ -91,12 +90,9 @@ export function DraftPane({ id }: { id: string }) {
   const query = useDrafted(id)
   const view = query.data
   const [shown, setShown] = useState<(TabShown & { readonly draft: string }) | null>(null)
+  if (query.isError && (!view || view.state === 'drafting')) return <DraftReadProblem query={query} />
   if (view === undefined) {
-    return query.isError ? (
-      <p className="muted" role="alert">
-        I couldn’t read the draft. <Button onClick={() => void query.refetch()}>Try again</Button>
-      </p>
-    ) : (
+    return (
       <p className="muted" role="status">
         Reading the draft
       </p>
@@ -106,11 +102,11 @@ export function DraftPane({ id }: { id: string }) {
   if (view.state === 'drafting') return <Elapsed since={Date.parse(view.started_at)} />
   if (view.state === 'not_drafted') {
     // The panel's title already says it couldn't draft it. The reason, when there is one, then the card's way to get help, so it is never blank.
-    const said = view.said ?? 'I couldn’t draft that.'
+    const said = view.said?.trim() || 'I couldn’t draft that.'
     const why = notDraftedWords(said)
     return (
       <>
-        {why ? <p className="muted">{why}</p> : null}
+        <p className="muted" role="status">{why || REQUEST_DETAILS}</p>
         <AskTheTeam capability="Draft an n8n workflow" starter={`I asked the Planner for: ${view.words}\n\n${said}`} />
       </>
     )

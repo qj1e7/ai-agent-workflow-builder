@@ -1,6 +1,6 @@
 import type { PanelItem } from '../../ui/sidePanel'
 import { panelKey } from '../../ui/sidePanel'
-import { EMPTY, sameChat, showsRevision, threadReducer, type LostRequest, type Thread, type ThreadAction } from './threadState'
+import { draftedIn, EMPTY, sameChat, showsRevision, threadReducer, type LostRequest, type Thread, type ThreadAction } from './threadState'
 
 /** What Home keeps for one person between visits: the conversation, the words in the box and the line under it, and a message waiting to be read. */
 export interface Desk {
@@ -45,6 +45,7 @@ export type Desks = Readonly<Record<string, Desk>>
 export type DeskAction =
   | ThreadAction
   | { readonly type: 'typed'; readonly text: string }
+  | { readonly type: 'restore_request'; readonly draftedId: string; readonly text: string }
   /** `chat` names the chat a change was sent from, so its failure never sets the line under another chat's box. */
   | { readonly type: 'problem'; readonly problem: string | null; readonly chat?: string }
   /**
@@ -92,6 +93,11 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
   switch (action.type) {
     case 'typed':
       return { ...desk, text: action.text }
+    case 'restore_request': {
+      const last = desk.thread.messages.at(-1)
+      if (!last || draftedIn(last) !== action.draftedId || desk.text || desk.changing || panelOf(desk.panel)?.item.kind === 'draft') return desk
+      return { ...desk, text: action.text, problem: null, leftDraftAt: desk.thread.last }
+    }
     case 'problem':
       if (!sameChat(desk.thread, action.chat)) return desk
       return { ...desk, problem: action.problem }

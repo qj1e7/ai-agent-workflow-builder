@@ -706,10 +706,12 @@ def test_with_no_facts_sent_no_list_can_be_said_to_hold_a_name():
 
 
 def test_an_offer_becomes_the_registrys_example_request():
-    assert offer_of("github.releases", OPERATOR) == ReplyOffer(
+    software = Given(message="Watch new package versions", facts="")
+    tickets = Given(message="Email me the bug list", facts="")
+    assert offer_of("github.releases", software) == ReplyOffer(
         capability="github.releases", request="Keep track of the LangGraph version"
     )
-    assert offer_of("jira.create", OPERATOR) == ReplyOffer(
+    assert offer_of("jira.create", tickets) == ReplyOffer(
         capability="jira.create",
         request="Every Monday at 9am, list last week's new bugs in one new Jira ticket",
     )
@@ -726,7 +728,26 @@ def test_an_offer_that_is_not_ready_or_has_no_example_becomes_ask_the_team(
 
 
 def test_someone_who_cant_set_up_workflows_gets_ask_the_team():
-    assert offer_of("github.releases", APPROVER) is None
+    person = Given(message="Watch new package versions", facts="", sets_up=False)
+    assert offer_of("github.releases", person) is None
+
+
+@pytest.mark.parametrize(
+    "suffix",
+    [
+        "Tap Ask the team.",
+        "You can tap Ask the team.",
+        "If you need help with a support task here, type it in the box on Home, "
+        "or tap Ask the team for something I can't do yet.",
+    ],
+)
+def test_a_cant_keeps_the_checked_text_without_a_stale_button_reference(suffix: str):
+    reply = ReplyEnvelope(form="cant", text=f"I can’t archive invoices here. {suffix}")
+    assert guarded(reply, OPERATOR) == FreeReplyAnswer(
+        form="cant", text="I can’t archive invoices here."
+    )
+    unsafe = reply.model_copy(update={"text": f"I've created a ticket for you. {suffix}"})
+    assert guarded(unsafe, OPERATOR) == "claims_done"
 
 
 def test_a_cant_keeps_only_an_offer_it_can_use():

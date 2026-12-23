@@ -81,6 +81,17 @@ export function Elapsed({ since }: { since: number | null }) {
   )
 }
 
+export function DraftReadProblem({ query }: { query: Pick<ReturnType<typeof useDrafted>, 'isFetching' | 'refetch'> }) {
+  return (
+    <>
+      <p className={styles['problem']} role="alert">I couldn’t check the draft. Checking again won’t start a new one.</p>
+      <div className={styles['actions']}>
+        <Button loading={query.isFetching} onClick={() => void query.refetch()}>Check again</Button>
+      </div>
+    </>
+  )
+}
+
 export function Head({ view, revision, life }: { view: Pick<DraftedWorkflowView, 'state'> & { in_n8n?: DraftedWorkflowView['in_n8n'] }; revision: number; life?: UseCaseState | undefined }) {
   const pill = draftedPill(view.state, life)
   return (

@@ -183,6 +183,12 @@ function holdsCard(reply: PlannerReply): boolean {
   return reply.answer === 'watchlist' && reply.also !== null && holdsCard(reply.also)
 }
 
+function wholeRequest(part: PartView, words: string | undefined): boolean {
+  if (!words || (part.reason !== 'cant_do' && part.reason !== 'not_followed')) return false
+  const clause = (text: string) => text.trim().replace(/[.!?]+$/, '').replace(/\s+/g, ' ').toLowerCase()
+  return clause(part.text) === clause(words)
+}
+
 /**
  * The clauses an answer didn’t read, which it draws above its card (spec 6.5). A free reply answers the whole message, and the
  * fallback card replaces the crosses, so neither draws any. The set-up card and the edit card mark their own parts. The can’t
@@ -192,7 +198,7 @@ function holdsCard(reply: PlannerReply): boolean {
  * A draft the drafter took on keeps the crosses the set-up card would have held, since the platform keeps them as its Left out,
  * until `drafted`, its state, says the drafter couldn’t make it, which its card says why, or it was discarded.
  */
-export function leftoverParts(reply: PlannerReply, drafted?: DraftedWorkflowView['state']): PartView[] {
+export function leftoverParts(reply: PlannerReply, drafted?: DraftedWorkflowView['state'], draftWords?: string): PartView[] {
   const above = (parts: readonly PartView[]) => parts.filter((part) => part.mark !== 'will_do' && !(holdsCard(reply) && asksOnCard(part)))
   switch (reply.answer) {
     case 'setup_card':
@@ -206,7 +212,7 @@ export function leftoverParts(reply: PlannerReply, drafted?: DraftedWorkflowView
       return []
     case 'draft_started':
       if (reply.drafted_id === null || drafted === 'not_drafted' || drafted === 'discarded') return []
-      return reply.parts.filter((part) => part.mark === 'cant' && crossesOnCard(part))
+      return reply.parts.filter((part) => part.mark === 'cant' && crossesOnCard(part) && !wholeRequest(part, draftWords))
     case 'cant': {
       // A card names each can't with something to build, once. One with nothing to build, as a yes that can't be skipped, is drawn
       // here. A time of its own beside a software card is the card's.

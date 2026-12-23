@@ -17,7 +17,7 @@ from evals.draft import DRAFT
 from evals.jobs import Answer
 from evals.report import report
 from evals.runner import Outcome as RunOutcome
-from evals.runner import judge_target, summarise_job
+from evals.runner import judge_target, run_case, summarise_job
 
 from agent_runtime.abilities import OFFER_REQUESTS, WEEKLY_BUGS
 from agent_runtime.answers import ANSWER_SYSTEM
@@ -265,7 +265,7 @@ def test_a_free_reply_and_the_fallback_card_draw_no_crosses_as_the_portal_draws_
     cant = FreeReplyAnswer(form="cant", text="I can't book meeting rooms.")
     room = Answered(answer=cant, parts=[part("book me a room", "cant", "cant_do")])
     lost = Answered(answer=DidntFollowAnswer(), parts=[part("and", "cant", "not_followed")])
-    assert words_of(room) == "I can't book meeting rooms.\n[Ask the team]"
+    assert words_of(room) == "I can't book meeting rooms.\n[Request this feature]"
     assert words_of(lost) == "I didn’t follow that. [Say it another way]"
 
 
@@ -446,11 +446,13 @@ def test_a_task_the_answer_can_t_lay_out_shows_the_drafter_s_card_to_an_operator
     cant = Answered(answer=CantAnswer(cant=[EMAIL_ROW]), parts=crossed, asks_for_a_task=True)
     reply = FreeReplyAnswer(form="cant", text="I can't post in Slack yet. Tap Ask the team.")
     free = Answered(answer=reply, parts=crossed, asks_for_a_task=True)
-    assert words_of(cant, operator=True) == "Drafting it as an n8n workflow"
-    assert words_of(free, operator=True) == "Drafting it as an n8n workflow"
-    assert "email it" in words_of(cant) and "n8n" not in words_of(cant)
+    assert words_of(cant, operator=True) == "Drafting your workflow"
+    assert words_of(free, operator=True) == "Drafting your workflow"
+    assert "email it" in words_of(cant) and "Drafting" not in words_of(cant)
     asked = cant.model_copy(update={"asks_for_a_task": False})
-    assert words_of(asked, operator=True).endswith("[Ask the team]")
+    assert words_of(asked, operator=True).endswith("[Request this feature]")
+    named = EMAIL_ROW.model_copy(update={"system": "Outlook"})
+    assert words_of(Answered(answer=CantAnswer(cant=[named]))).endswith("[Ask the team]")
     ours = Answered(
         answer=card("Friday bugs", when="Every Friday at 9 am"), parts=[], asks_for_a_task=True
     )
@@ -491,8 +493,18 @@ QUESTIONS_AND_REFUSALS: Final = (
 
 def test_no_question_or_refusal_case_accepts_the_drafted_card() -> None:
     for each in ANYTHING.cases():
-        if each.category in QUESTIONS_AND_REFUSALS:
+        if each.category in QUESTIONS_AND_REFUSALS or each.id == "book-room":
             assert "draft_started" not in each.kinds, each.id
+
+
+def test_the_anything_job_judges_a_room_answer_but_only_checks_a_draft_handoff() -> None:
+    room = next(c for c in ANYTHING.cases() if c.id == "book-room")
+    repeat = case(task="Book a meeting room every Friday", kinds=["draft_started"])
+    once = run_case(ScriptedChat(), ANYTHING, room, {})
+    pending = run_case(ScriptedChat(), ANYTHING, repeat, {})
+    assert once.passed and once.ready_to_judge
+    assert pending.passed and not pending.ready_to_judge
+    assert pending.delivery and pending.delivery.draft_pending
 
 
 @pytest.mark.parametrize(

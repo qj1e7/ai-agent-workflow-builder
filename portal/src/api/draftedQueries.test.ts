@@ -8,12 +8,30 @@ import ready from '../../../contracts/fixtures/builder/planner-deploy.ready.json
 import testFailed from '../../../contracts/fixtures/builder/planner-deploy.test-failed.json'
 import waiting from '../../../contracts/fixtures/builder/planner-deploy.waiting.json'
 import { ApiError, type ApiClient } from './client'
-import { deployPlannerOptions, draftedKey, keepDraftedOptions, keyForChange, newestRevisionOf, plannerDeployKey, plannerMoving, readAgainOnceLive } from './draftedQueries'
+import { deployPlannerOptions, draftedKey, keepDraftedOptions, keyForChange, newestRevisionOf, nextDraftRead, plannerDeployKey, plannerMoving, readAgainOnceLive } from './draftedQueries'
 import { keys } from './queries'
 import { ALICE, AS_CAROL, pressedThenSwitched } from './testing'
 import type { DraftedWorkflowView, PlannerDeployView } from './types'
 
 const view = (fixture: unknown) => fixture as PlannerDeployView
+
+describe('when to read a new draft again', () => {
+  const first = { data: { ...readyDraft, state: 'drafting' } as DraftedWorkflowView, dataUpdateCount: 1, status: 'success' as const }
+
+  it('checks once for a quick answer, then returns to the usual pace even on a failed read', () => {
+    expect(nextDraftRead(first)).toBe(400)
+    expect(nextDraftRead({ ...first, dataUpdateCount: 2 })).toBe(2000)
+    expect(nextDraftRead({ ...first, status: 'error' })).toBe(2000)
+  })
+
+  it('keeps the normal interval for approvals and deploys and stops after a final answer', () => {
+    expect(nextDraftRead({ ...first, data: { ...first.data, state: 'waiting' } })).toBe(2000)
+    expect(nextDraftRead({ ...first, data: { ...first.data, state: 'deploying' } })).toBe(2000)
+    expect(nextDraftRead({ ...first, data: { ...first.data, state: 'not_drafted' } })).toBe(false)
+    expect(nextDraftRead({ ...first, data: readyDraft as DraftedWorkflowView })).toBe(false)
+    expect(nextDraftRead({ ...first, data: undefined })).toBe(false)
+  })
+})
 
 describe('when a Planner layout’s deploy is read again', () => {
   it('reads again while it waits for an Approver and while it is moved, tested and turned on', () => {

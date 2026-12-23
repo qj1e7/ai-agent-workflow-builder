@@ -43,6 +43,7 @@ from agent_runtime.fixed_replies import (
     report_question_before,
     starter_reply,
 )
+from agent_runtime.intent import direct_response
 from agent_runtime.parts import all_answered, all_asked, within_abilities
 from agent_runtime.plan_answers import (
     Topic,
@@ -754,6 +755,8 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
         return _jira_unavailable(request) or ticket_answer(ticket, request.task)
     if plan is None and (capability := _jira_capability(request, simple)):
         return capability
+    if direct := direct_response(request):
+        return direct
     if not task_state_on():
         return None
     if _RESET.fullmatch(simple):

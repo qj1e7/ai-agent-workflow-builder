@@ -191,6 +191,6 @@ describe('the draft pane', () => {
   it('is never blank for a draft that couldn’t be made: the title says so, and Ask the team is there', () => {
     const html = draw(notDrafted as DraftedWorkflowView)
     expect(buttons(html)).toEqual(['Ask the team'])
-    expect(html).not.toContain('<p class="muted"></p>')
+    expect(text(html)).toContain('Include what starts the workflow, which app to use and the result you need.')
   })
 })

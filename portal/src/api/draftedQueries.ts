@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useRef } from 'react'
-import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
+import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryState } from '@tanstack/react-query'
 import { ApiError, unwrap, type ApiClient } from './client'
 import { pressedAs, useApiClient, useCacheScope } from './context'
 import { newIdempotencyKey } from './idempotency'
@@ -28,14 +28,19 @@ export function stillMoving(view: (Pick<DraftedWorkflowView, 'state'> & Partial<
   return view.state === 'deploying'
 }
 
-/** A drafted workflow as it stands now: the newest revision, read again every couple of seconds while it still moves. */
+export function nextDraftRead({ data, dataUpdateCount, status }: Pick<QueryState<DraftedWorkflowView>, 'data' | 'dataUpdateCount' | 'status'>): number | false {
+  if (status === 'success' && dataUpdateCount === 1 && data?.state === 'drafting') return 400
+  return stillMoving(data) ? DRAFTED_POLL_MS : false
+}
+
+/** A drafted workflow as it stands now, read again while it still moves. */
 export function useDrafted(draftedId: string) {
   const client = useApiClient()
   const user = useCacheScope()
   return useQuery({
     queryKey: draftedKey(user, draftedId),
     queryFn: async () => unwrap(await client.GET('/api/v1/drafted-workflows/{drafted_id}', { params: { path: { drafted_id: draftedId } } })),
-    refetchInterval: (query) => (stillMoving(query.state.data) ? DRAFTED_POLL_MS : false),
+    refetchInterval: (query) => nextDraftRead(query.state),
     enabled: draftedId !== '',
   })
 }

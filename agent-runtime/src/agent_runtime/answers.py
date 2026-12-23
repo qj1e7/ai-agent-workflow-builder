@@ -111,6 +111,7 @@ from agent_runtime.follow_ups import (
     watch_offer_of,
 )
 from agent_runtime.free_reply import dead_end, fallback_of, reply_to
+from agent_runtime.intent import immediate_request
 from agent_runtime.newest import NEWEST, asks_for_the_newest
 from agent_runtime.parts import (
     HOW_OFTEN,
@@ -224,7 +225,7 @@ LEFT_OUT_SEARCH: Final = (
     "open or done, and when it was created, updated and done."
 )
 LEFT_OUT_YES: Final = "I can’t see approvals, or who approved or reviewed a ticket, yet."
-LEFT_OUT_DO: Final = "I can’t do this yet. The only change I can make is one new Jira ticket."
+LEFT_OUT_DO: Final = "I can’t do this step here. What should happen instead?"
 LEFT_OUT_WHERE: Final = "I can only put the result in a Jira project."
 LEFT_OUT_SCHEDULE: Final = "I couldn’t read this as a schedule."
 LEFT_OUT_PART: Final = NOT_FOLLOWED
@@ -274,6 +275,10 @@ ANSWER_SYSTEM: Final = (
     "Fill in software whenever the request names one, whichever answer applies, even when "
     "asks_about is abilities.\n\n"
     "For a task, fill in its parts:\n"
+    "- immediate_action: when the person wants you to perform one action for them here, "
+    'copy their words for the action and its object, such as "call a taxi for me". '
+    "Leave this null for work to set up, including a workflow started by hand. "
+    "A date on the thing they need does not by itself say when a workflow should run.\n"
     '- schedule: when it runs, in the request\'s own words, such as "Every weekday at 3pm". '
     "Null when the request does not say. Never add a day or a time the request does not say.\n"
     "- search: the ticket search the agents will run. Fill in only the filters it has: the Jira "
@@ -2098,7 +2103,7 @@ def answer_task(
                 # A model-written "which one?" carries the ids code finds by exact name (C06).
                 answer = with_offered(answer, request.facts)
         if isinstance(answer, DidntFollowAnswer):
-            answer = fallback_of(gap, request)
+            answer = fallback_of(gap, request, read)
         parts = parts_of(read, request.task, answer, request.facts)
     return Answered(answer=answer, parts=parts, asks_for_a_task=asks_for_a_task(read, request.task))
 
@@ -2124,6 +2129,7 @@ def asks_for_a_task(read: TaskRead, request: str) -> bool:
         read.asks_about in TASK_READINGS
         and _theirs(text, read.own_work) is None
         and task_shaped(read, text)
+        and not immediate_request(read, text)
     )
 
 

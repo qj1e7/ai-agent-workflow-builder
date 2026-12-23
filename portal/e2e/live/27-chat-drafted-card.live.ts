@@ -31,10 +31,27 @@ test('a drafted workflow’s card shows once: the next answer moves the address 
   await expect(said(page)).toHaveCount(2)
   await expect(page).toHaveURL(new RegExp(`[?&]drafted=${DRAFTED.drafted_id}`))
 
+  const opening = await page.evaluateHandle(() => {
+    const messages: string[] = []
+    const monitor = new MutationObserver(records => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          if (node.textContent?.includes('Opening your draft')) messages.push(node.textContent)
+        }
+      }
+    })
+    monitor.observe(document.body, { childList: true, subtree: true })
+    return { messages, monitor }
+  })
   await ask(page, 'make the Weekly report run at 10am')
   await expect(said(page)).toHaveCount(4)
   await expect(page, 'the newest answer is no drafted card, so the address goes back to the chat').not.toHaveURL(/drafted=/)
   // A second card would join after the answer, once the drafted workflow is read again for the address.
   await page.waitForTimeout(1500)
   await expect(said(page)).toHaveCount(4)
+  expect(await opening.evaluate(({ messages, monitor }) => {
+    monitor.disconnect()
+    return messages
+  })).toEqual([])
+  await opening.dispose()
 })

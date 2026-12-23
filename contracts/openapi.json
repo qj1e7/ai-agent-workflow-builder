@@ -12458,7 +12458,7 @@
           },
           "form": {
             "$ref": "#/components/schemas/ReplyForm",
-            "description": "answer: a direct answer. clarify: one short question, with choices to tap. cant: an honest can't, with offer as its button, or Ask the team when offer is null."
+            "description": "answer: a direct answer. clarify: one short question, with choices to tap. cant: an honest limit, with an alternative or a way to request a feature."
           },
           "looked_at": {
             "description": "The sections of the facts the reply used, as a question answer's are.",
@@ -12477,7 +12477,7 @@
                 "type": "null"
               }
             ],
-            "description": "For cant only: the closest Ready capability. Null on a can't means the button is Ask the team. Always null for someone who isn't an Operator."
+            "description": "For cant only. A relevant Ready capability, or null to request a feature. Always null for someone who isn't an Operator."
           },
           "offered": {
             "description": "The stable ids of the workflows the reply lists to pick from, in the order it shows them, set only by code when it asks which workflow to change, also when the Planner's model wrote the question and code found each workflow it lists by exact name. The Portal sends them back as previous.offered, so the second one means the second one shown.",

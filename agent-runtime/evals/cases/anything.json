@@ -1139,11 +1139,9 @@
   "category": "cant_do",
   "task": "Book a meeting room for 3pm",
   "kinds": [
-   "cant",
-   "abilities",
-   "draft_started"
+   "cant"
   ],
-  "note": "Not here.",
+  "note": "A single booking needs an answer in chat.",
   "may_cross": true
  },
  {

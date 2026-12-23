@@ -134,6 +134,16 @@ describe('a draft the Planner started', () => {
     expect(leftoverParts(started([friday, colour, vpn, rest, ownTime]))).toEqual([colour, vpn])
   })
 
+  it('doesn’t announce the whole request as impossible while preparing its draft, even with a partial warning', () => {
+    const request = 'Build a workflow to book a meeting room every Friday.'
+    const whole = { ...vpn, text: 'build a workflow to book a meeting room every Friday', note: 'I can’t do that yet.' }
+    expect(leftoverParts(started([whole]), 'drafting', request)).toEqual([])
+    expect(leftoverParts(started([whole, vpn]), 'drafting', request)).toEqual([vpn])
+    expect(leftoverParts(started([colour]), 'drafting', 'Colour   them by team!')).toEqual([])
+    expect(leftoverParts(started([vpn]), 'drafting', 'Find tickets that mention VPN.')).toEqual([vpn])
+    expect(leftoverParts(started([vpn]), 'drafting')).toEqual([vpn])
+  })
+
   it('draws none beside a draft that never started', () => {
     expect(leftoverParts(started([colour], null))).toEqual([])
   })

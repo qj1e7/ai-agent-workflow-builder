@@ -36,7 +36,7 @@ import { foldSender, type Transition } from './fold'
 import { useChat } from './ChatProvider'
 import { PlannerBox } from './PlannerBox'
 import { draftedIn } from './threadState'
-import { DRAFT_GONE, DRAFT_UNREAD, draftIsGone, draftedStep } from './reopen'
+import { DRAFT_GONE, DRAFT_UNREAD, draftIsGone, draftedStep, draftVisit, type DraftVisit } from './reopen'
 import homeStyles from './Home.module.css'
 import styles from './Planner.module.css'
 
@@ -153,7 +153,8 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   // A drafted workflow's row on Workflows, and its Sticky Note in n8n, land here with its id, and its newest card joins the chat.
   const draftedId = operator ? params.get('drafted') || null : null
   const reopening = useDrafted(draftedId ?? '')
-  const reopenedDrafted = useRef<string | null>(null)
+  const [previousVisit, setPreviousVisit] = useState<DraftVisit | null>(null)
+  const addedDrafted = useRef<string | null>(null)
   const writingDrafted = useRef<{ id: string | null } | null>(null)
   /** The draft id the newest card wrote in the address, as opposed to one Resume brought here. */
   const written = useRef<string | null>(null)
@@ -211,21 +212,20 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
 
   const { arriveRevision } = chat
   const newestDrafted = newest ? draftedIn(newest) : null
+  const otherInAddress = wanted !== null || changeId !== null
+  const visit = draftVisit(previousVisit, draftedId, newestDrafted, otherInAddress)
+  if (visit !== previousVisit) setPreviousVisit(visit)
+  const openingLink = draftedId !== null && visit === null
   useEffect(() => {
-    // The next answer can arrive before the router applies our own ?drafted=.
-    // Remember the write until the address arrives, then keep that visit marked
-    // as shown until the address clears. Only a fresh link may insert a card.
-    if (draftedId === null || newestDrafted === draftedId || writingDrafted.current?.id === draftedId) {
-      reopenedDrafted.current = draftedId
-    }
-    if (writingDrafted.current?.id === draftedId || wanted !== null || changeId !== null) writingDrafted.current = null
+    if (addedDrafted.current !== draftedId) addedDrafted.current = null
+    if (writingDrafted.current?.id === draftedId || otherInAddress) writingDrafted.current = null
     const step = draftedStep({
       address: draftedId,
       newest: newestDrafted,
-      shown: draftedId !== null && reopenedDrafted.current === draftedId,
+      shown: visit?.arrived === true,
       loaded: reopening.data !== undefined,
       error: reopening.error,
-      otherInAddress: wanted !== null || changeId !== null,
+      otherInAddress,
     })
     switch (step.do) {
       case 'write':
@@ -241,21 +241,22 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
         if (step.do === 'gone') setProblem(DRAFT_GONE)
         return
       case 'open':
-        reopenedDrafted.current = step.id
-        if (reopening.data) arriveRevision(step.id, reopening.data.card_revision)
+        if (addedDrafted.current === step.id || !reopening.data) return
+        addedDrafted.current = step.id
+        arriveRevision(step.id, reopening.data.card_revision)
         return
       case 'nothing':
         return
     }
-  }, [draftedId, reopening.data, reopening.error, newestDrafted, wanted, changeId, setParams, setProblem, arriveRevision])
+  }, [draftedId, reopening.data, reopening.error, newestDrafted, visit, otherInAddress, setParams, setProblem, arriveRevision])
   // A saved draft or a drafted workflow the platform didn't answer for is still saved: the address keeps it, and Try again reads it again.
   const unread =
-    (draftedId !== null && newestDrafted !== draftedId && reopening.data === undefined && reopening.isError && !draftIsGone(reopening.error)) ||
+    (openingLink && reopening.data === undefined && reopening.isError && !draftIsGone(reopening.error)) ||
     (wanted !== null && drafts.data === undefined && drafts.isError)
   // The query can finish one render before the linked card joins the thread. Keep the
   // first question with that card, including on a cache hit and while reopening a saved form.
   const openingDraft =
-    (draftedId !== null && newestDrafted !== draftedId && (reopening.isPending || reopening.data !== undefined)) ||
+    (openingLink && (reopening.isPending || reopening.data !== undefined)) ||
     (wanted !== null && newestDraft !== wanted && (drafts.isPending || drafts.data !== undefined))
   const busy = chat.busy || folding || openingDraft || unread
   const draftNote = openingDraft ? (
@@ -319,13 +320,20 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
     } else boxRef.current?.focus()
   }, [newest])
 
+  const focusBox = () => setTimeout(() => boxRef.current?.focus(), 0)
   const page: Page = {
     ask: chat.sendWords,
     edit: (words) => {
       chat.type(words)
-      setTimeout(() => boxRef.current?.focus(), 0)
+      focusBox()
     },
-    box: () => setTimeout(() => boxRef.current?.focus(), 0),
+    box: focusBox,
+    ...(operator && !busy && !chat.changing && !text && chat.panel?.item.kind !== 'draft' ? {
+      restoreRequest: (draftedId: string) => {
+        chat.restoreRequest(draftedId)
+        focusBox()
+      },
+    } : {}),
   }
 
   const hero: BotState = offline ? 'sorry' : busy ? 'thinking' : text.trim() !== '' ? 'listening' : 'idle'
