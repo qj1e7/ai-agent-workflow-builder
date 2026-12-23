@@ -1,0 +1,24 @@
+{
+  "turns": [
+    "book me a meeting room for friday",
+    "Can you do that every week?",
+    "Actually, every Monday"
+  ],
+  "viewport": [
+    1440,
+    900
+  ],
+  "method": "Milliseconds from the third Enter keydown to the second animation frame with the booking system question and Edit request visible. Each conversation used a new Chrome instance.",
+  "initialIntervalMs": 2000,
+  "beforeMs": [
+    2270,
+    2265,
+    2201
+  ],
+  "revisedFirstIntervalMs": 400,
+  "afterMs": [
+    821,
+    1725,
+    602
+  ]
+}
