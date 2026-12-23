@@ -16,7 +16,7 @@ change's and a fix's share this gate, keyed by the drafted id, the change id or 
 import asyncio
 import contextlib
 import logging
-from collections.abc import Iterable, Mapping, Sequence
+from collections.abc import AsyncGenerator, Iterable, Mapping, Sequence
 from dataclasses import dataclass, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
@@ -347,6 +347,29 @@ class DeployApprovals:
     async def replace_waiting(self, drafted_id: str) -> None:
         """A new revision replaces any request for the drafted workflow that still waits."""
         await self._end_waiting(drafted_id, Ended.CANCELLED)
+
+    @contextlib.asynccontextmanager
+    async def replacing_request(
+        self, approval_id: ApprovalId, drafted_id: str, revision: int
+    ) -> AsyncGenerator[bool]:
+        """Hold the same request lock as a decision until the new revision commits. An edit
+        that fails leaves the request open. Never cancel a later request for the same draft."""
+        async with self._db.transaction("orchestration") as uow:
+            request = await _request(uow, approval_id, lock=True)
+            if (
+                request is None
+                or request.drafted_id != drafted_id
+                or request.revision != revision
+                or not await _waits(uow, request)
+            ):
+                yield False
+                return
+            # Stage cancellation and its notification before the builder can insert a
+            # revision. Keep both invisible until that revision commits. An exception
+            # in the builder then rolls back this still-open transaction as well.
+            await self._end(uow, request, Ended.CANCELLED)
+            yield True
+        self.nudge()
 
     async def withdraw_waiting(self, drafted_id: str) -> None:
         """Its drafted workflow was discarded, so any request for it that still waits ends

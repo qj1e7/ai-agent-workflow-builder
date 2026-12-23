@@ -20,7 +20,7 @@ from platform_api.orchestration import TYPE_OF, DrafterFacts, WorkflowPlan, guar
 from tests.support import ALICE
 from tests.test_checks_before_deploy import PlacesLab, places_lab
 from tests.test_drafted_layout import hacker_news, release_check
-from tests.test_drafted_workflows import Lab, drafted
+from tests.test_drafted_workflows import Lab, drafted, without_an_ask
 
 pytestmark = pytest.mark.anyio
 
@@ -190,7 +190,10 @@ def test_two_approvers_is_copied_as_the_count_of_each_ask_an_approver_step():
     assert steps(counted(plan, sources)) == [2], "and it is laid out asking two"
 
 
-def test_two_approvers_is_never_copied_into_a_draft_with_no_step_to_count():
+@pytest.mark.parametrize("who", [ANY_APPROVER, TWO_APPROVERS])
+def test_a_default_never_supplies_approvers_for_a_step_that_is_absent(who: str):
+    _, sources = copied_into(without_an_ask(), {}, {"jira_project": None, "approvers": who}, FACTS)
+    assert sources == {}
     _, sources = copied_into(hacker_news(), {}, TWO, FACTS)
 
     assert sources == {}

@@ -1,25 +1,27 @@
 import { useEffect, useState } from 'react'
+import { recordFeedback } from './plannerTiming'
 import styles from './Planner.module.css'
 
-/** After this long a pending answer says it is still working. A question about the person’s data makes a second call, so it takes longer. */
+const WAITING_MS = 2000
 export const STILL_WORKING_MS = 8000
-export const STILL_WORKING = 'Still working. Questions about your data take a little longer.'
+export const STILL_WORKING = 'Still waiting for a reply. You can use other pages in this app and return to Home without resending.'
 
 /** What a pending answer says on screen, if anything, and what a screen reader hears. At first the dots say it, as in the sketch. */
-export const waitingWords = (elapsedMs: number): { readonly shown: string | null; readonly read: string } =>
-  elapsedMs >= STILL_WORKING_MS ? { shown: STILL_WORKING, read: STILL_WORKING } : { shown: null, read: 'Working on it' }
+export function waitingWords(elapsedMs: number): { readonly shown: string | null; readonly read: string } {
+  const shown = elapsedMs >= STILL_WORKING_MS ? STILL_WORKING : elapsedMs >= WAITING_MS ? 'Waiting for a reply…' : null
+  return { shown, read: shown ?? 'Working on it' }
+}
 
 /** What the Planner says while an answer is pending. No step is named, because none is known. The words are static, so reduced motion needs nothing. */
-export function Waiting() {
+export function Waiting({ since = null }: { since?: number | null }) {
   const [elapsedMs, setElapsedMs] = useState<number | null>(null)
   useEffect(() => {
-    const first = setTimeout(() => setElapsedMs(0), 0)
-    const timer = setTimeout(() => setElapsedMs(STILL_WORKING_MS), STILL_WORKING_MS)
-    return () => {
-      clearTimeout(first)
-      clearTimeout(timer)
-    }
-  }, [])
+    recordFeedback(since)
+    const waited = since === null ? 0 : Math.max(0, Date.now() - since)
+    const timers = [waited, ...[WAITING_MS, STILL_WORKING_MS].filter(time => time > waited)]
+      .map(time => setTimeout(() => setElapsedMs(time), time - waited))
+    return () => timers.forEach(timer => clearTimeout(timer))
+  }, [since])
   // The status region mounts empty and gets its words after, so screen readers announce them.
   const words = elapsedMs === null ? null : waitingWords(elapsedMs)
   return (

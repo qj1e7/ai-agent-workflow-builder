@@ -96,10 +96,9 @@ def copied_into(
 ) -> tuple[WorkflowPlan, dict[str, Source]]:
     """The plan with each Jira project nobody gave filled in from the team's default, as a guess,
     and who approves too, with where each came from. A project goes where Propose a change writes
-    only when the change may go there. Any Approver fills the Approvers of a write through our
-    blocks, and two Approvers fills them only where an Ask an Approver step can ask two, which
-    the layout then sets to two (`counted`). Nothing else changes, and a run time is never
-    filled."""
+    only when the change may go there. An approval default applies to an actual Ask an
+    Approver step. The layout uses the chosen count (`counted`). Nothing else changes, and a
+    run time is never filled."""
     project = defaults.get("jira_project")
     proposes = {b.name for b in plan.blocks if b.type == TYPE_OF["propose"]}
     added: dict[str, Source] = {}
@@ -113,11 +112,8 @@ def copied_into(
             added[setting.id] = Source(project, "default", None)
         settings.append(setting)
     who = defaults.get("approvers")
-    fits = {
-        ANY_APPROVER: any(b.type == TYPE_OF["write"] for b in plan.blocks),
-        TWO_APPROVERS: any(b.type == TYPE_OF["ask"] for b in plan.blocks),
-    }
-    if who is not None and fits.get(who, False) and APPROVERS not in sources:
+    has_step = any(b.type == TYPE_OF["ask"] for b in plan.blocks)
+    if has_step and who in (ANY_APPROVER, TWO_APPROVERS) and APPROVERS not in sources:
         added[APPROVERS] = Source(who, "default", None)
     return plan.model_copy(update={"settings": settings}), added
 

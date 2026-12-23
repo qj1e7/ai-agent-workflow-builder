@@ -4,8 +4,8 @@ import { asksAboutTheDraft, isConversation } from './draftQuestion'
 import { draftedIn, type Thread } from './threadState'
 
 /** A question may refer to a visible card. A change requires the server's exact revision, too. */
-export function recentDraft(thread: Thread, panel: PanelItem | undefined) {
-  const last = thread.messages.findLast(m => m.kind !== 'me' && !(m.kind === 'reply' && m.reply.answer === 'offline'))
+export function recentDraft(thread: Thread, panel: PanelItem | undefined, leftDraftAt = 0) {
+  const last = thread.messages.findLast(m => m.id > leftDraftAt && m.kind !== 'me' && !(m.kind === 'reply' && m.reply.answer === 'offline'))
   const reply = last?.kind === 'reply' ? last.reply : undefined
   const focus = reply?.answer === 'draft_started' || reply?.answer === 'question' ? reply.draft_focus : undefined
   const id = focus?.drafted_id ?? (last && draftedIn(last))
@@ -16,9 +16,12 @@ export function recentDraft(thread: Thread, panel: PanelItem | undefined) {
 
 const POINTS_HERE = /\b(?:this|it|that|the (?:draft|plan|ticket|workflow|schedule)|approve|approval|what (?:time|happens|happened|would happen)|when|who signs|what if|which project|what else|need anything|need from me|next|preview|recap)\b/i
 const ELSEWHERE = /\b(?:other|another|my workflows|workflows|watchlist|last run|needs me|team settings)\b/i
+const PLAN_PROGRESS = /\b(?:we (?:decided|agreed|picked|chosen|settled|(?:still )?missing)|where (?:are we|did we leave off)|what(?:’s|'s| is) (?:still )?(?:left|missing))\b/i
+
+const SOURCE_SWITCH = /\bwhy (?:did|have) (?:we|you) (?:(?:go|gone|move[ds]?|change[ds]?) from|switch(?:ed)?)\b/i
 
 export function asksAboutRecentDraft(text: string): boolean {
-  return isConversation(text) || (asksAboutTheDraft(text) && POINTS_HERE.test(text) && !ELSEWHERE.test(text))
+  return isConversation(text) || (asksAboutTheDraft(text) && (POINTS_HERE.test(text) || PLAN_PROGRESS.test(text) || SOURCE_SWITCH.test(text)) && !ELSEWHERE.test(text))
 }
 
 /** The server checks the entire phrase, selection, revision and existing schedule again. */

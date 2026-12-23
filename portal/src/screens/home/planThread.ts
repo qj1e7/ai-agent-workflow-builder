@@ -1,6 +1,6 @@
 import type { PartReply, PlannerReply, SetupCardReply } from '../../api/types'
 import type { CardKept } from './cardMemory'
-import type { Message } from './threadState'
+import type { Message, ReadRetry } from './threadState'
 
 type Plan = SetupCardReply | PartReply
 type PlanMessage = { id: number; plan: Plan }
@@ -33,6 +33,15 @@ export function releasePlan(messages: readonly Message[], kept: (id: number) => 
   }
   const card = kept(live)
   return !!card && (card.edited === true || card.phase.kind !== 'open' || card.keeping === 'handed_over')
+}
+
+/** Never offer a detached sentence to the drafter when a checked plan is already selected. */
+export function retryForPlan(messages: readonly Message[], chat: string): ReadRetry | null {
+  const { live } = planThread(messages)
+  if (live === undefined) return null
+  const card = messages.find(message => message.id === live)
+  if (card?.kind !== 'reply' || card.reply.answer !== 'setup_card' || !card.reply.chat_editable) return null
+  return { chat, planId: live, name: card.reply.name }
 }
 
 /** A side question, an unanswered request and a retry leave the current plan in place.
@@ -69,7 +78,14 @@ export function planThread(messages: readonly Message[]) {
 /** Describe the difference between cards, never claim that an external change took place. */
 export function changedPlan(before: Plan, after: Plan): string | null {
   const changes: string[] = []
-  if (before.name !== after.name) changes.push(`I’ve called the plan “${after.name}”.`)
+  if (after.answer === 'setup_card' && after.ticket) {
+    // The workflow may have a suffix to distinguish it from one with the same name.
+    // The title on the Jira ticket is always the one the person chose.
+    const previous = before.answer === 'setup_card' ? before.ticket : null
+    const { title, details } = after.ticket
+    if (title && title !== previous?.title) changes.push(`The ticket would be called “${title}”.`)
+    if (details && details !== previous?.details) changes.push('I’ve updated the ticket description in the plan.')
+  } else if (before.name !== after.name) changes.push(`I’ve called the plan “${after.name}”.`)
   for (const row of after.rows) {
     if (row.state !== 'understood' && row.state !== 'changed') continue
     if (!row.text || before.rows.some(old => old.kind === row.kind && old.text === row.text)) continue
@@ -78,6 +94,7 @@ export function changedPlan(before: Plan, after: Plan): string | null {
         changes.push(row.text === 'Only run it manually' ? 'The plan now runs only when you start it.' : `I’ve changed the plan to ${row.text.replace(/^(Every|Each|Daily|Weekly|On|At)\b/, start => start.toLowerCase())}.`)
         break
       case 'look_for':
+        if (after.answer === 'setup_card' && after.ticket?.reminder) break
         changes.push(`It would now look for “${row.text}”.`)
         break
       case 'where':

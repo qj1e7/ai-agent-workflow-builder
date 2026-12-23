@@ -74,6 +74,16 @@ describe('one plan through a conversation', () => {
     expect(restoreDraft({ step: 1, draft_id: 'a', created_at: '', saved_at: '', content: bad }).form.rows).toEqual([])
   })
 
+  it('distinguishes the ticket title from a unique workflow name and confirms a detail edit', () => {
+    const ticket = { project: 'MOCK', title: null, details: null, reminder: true, has_time: true }
+    const before = { ...plan, ticket }
+    const named = { ...before, name: 'Weekly review 2', ticket: { ...ticket, title: 'Weekly review' } }
+    const described = { ...named, ticket: { ...named.ticket, details: 'Check the support rota' } }
+    expect(changedPlan(before, named)).toBe('The ticket would be called “Weekly review”.')
+    expect(changedPlan(named, described)).toBe('I’ve updated the ticket description in the plan.')
+    expect(changedPlan(named, { ...named, name: 'Weekly review 3' })).toBeNull()
+  })
+
   it('names the confirmed change and persists the complete request, even after a short instruction', () => {
     expect(changedPlan(plan, revised)).toContain('Weekly review')
     expect(startOf(revised, 'Call it Weekly review.').form.text).toBe(revised.request)

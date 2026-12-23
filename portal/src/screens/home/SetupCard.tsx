@@ -19,7 +19,8 @@ import { Pill } from '../../ui/Pill'
 import { Building, DraftPill } from './Building'
 import {
   afterPartCheck,
-  answerWhen,
+  EMPTY_WHEN,
+  scheduleCorrection,
   cardPhase,
   ASK_DAYS,
   canDrop,
@@ -148,12 +149,14 @@ const HINT: Record<Row['state'], string> = {
   missing: 'please choose',
   cant_do: 'can’t do this yet',
   checking: 'checking your new words',
+  unchecked: 'check unavailable',
 }
 const NOT_SAID: Record<Row['kind'], string> = { schedule: 'when it runs', look_for: 'what to look for', do: 'what it does', where: 'where it goes' }
 
 /** The sketch's three parts of a request: what it watches, when, and what it does then. Where the result goes is part of Then. */
 export type PartKey = 'Watch' | 'When' | 'Then'
 const PART_OF: Readonly<Record<Row['kind'], PartKey>> = { schedule: 'When', look_for: 'Watch', do: 'Then', where: 'Then' }
+const fieldLabel = (row: Row) => row.kind === 'where' ? 'Destination' : PART_OF[row.kind]
 /** A value an agent needs belongs to the part it serves: the Jira project to Then, anything it reads to Watch. */
 const inputPart = (kind: InputKind, agent: PlanAgent): PartKey => (kind === 'jira_project' && !readsJiraOnly(agent) ? 'Then' : 'Watch')
 
@@ -179,38 +182,47 @@ function Chip({ row, index, open, editorId, onOpen }: { row: Row; index: number;
       data-state={row.state}
       data-kind={row.kind}
       aria-expanded={open}
-      aria-controls={open ? editorId : undefined}
+      aria-controls={open ? `${editorId}-editor` : undefined}
       title={upperFirst(HINT[row.state])}
       onClick={() => onOpen(index)}
     >
       {row.state === 'checking' ? <span className={styles['spin']} aria-hidden="true" /> : null}
       {shown}
       <span className="visually-hidden">
-        . {PART_OF[row.kind]}, {HINT[row.state]}. Change
+        . {fieldLabel(row)}, {HINT[row.state]}. Change
       </span>
     </button>
   )
 }
 
-function Editor({ id, label, row, onSave, onCancel }: { id: string; label: string; row: Row; onSave: (text: string) => void; onCancel: () => void }) {
+function Editor({ id, label, row, onSave, onCancel, children }: { id: string; label: string; row: Row; onSave: (text: string) => void; onCancel: () => void; children?: ReactNode }) {
   const [typed, setTyped] = useState(row.text)
   const field = useRef<HTMLInputElement>(null)
-  useEffect(() => field.current?.focus(), [])
-  const keys = (event: KeyboardEvent<HTMLInputElement>) => {
-    if (event.key === 'Enter') {
+  const group = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    group.current?.scrollIntoView({ block: 'nearest' })
+    field.current?.focus()
+  }, [])
+  const save = () => {
+    if (typed.trim() === row.text && row.state !== 'unchecked' && row.state !== 'cant_do') onCancel()
+    else onSave(typed)
+  }
+  const keys = (event: KeyboardEvent<HTMLElement>) => {
+    if (event.key === 'Enter' && event.target === field.current) {
       event.preventDefault()
-      onSave(typed)
+      save()
     } else if (event.key === 'Escape') {
       event.preventDefault()
       onCancel()
     }
   }
   return (
-    <div className={styles['editor']} id={id} role="group" aria-label={`Change ${label}`}>
+    <div ref={group} className={styles['editor']} id={id} role="group" aria-label={`Change ${label}`} onKeyDownCapture={keys}>
       <label htmlFor={`${id}-text`}>{label}</label>
-      <input ref={field} id={`${id}-text`} type="text" value={typed} maxLength={200} onChange={(event) => setTyped(event.target.value)} onKeyDown={keys} />
+      <input ref={field} id={`${id}-text`} type="text" value={typed} maxLength={200} onChange={(event) => setTyped(event.target.value)} aria-describedby={children ? `${id}-choices` : undefined} />
+      {children ? <div id={`${id}-choices`}>{children}</div> : null}
       <div className={styles['btns']}>
-        <Button variant="primary" onClick={() => onSave(typed)}>
+        <Button variant="primary" onClick={save}>
           Save
         </Button>
         <Button onClick={onCancel}>Cancel</Button>
@@ -322,7 +334,12 @@ function KeyAsk({ labelId, kind, picks, other, boxLabel, hint, onChoose }: { lab
   )
 }
 
-function WhenPicker({ when, problems, focus, onWhen, onDone }: { when: When; problems: Partial<Record<WhenField, string>>; focus: boolean; onWhen: (when: When) => void; onDone: () => void }) {
+function WhenPicker({ when: initial, problems: errors, focus, onWhen, onDone, onSubmit }: { when: When; problems: Partial<Record<WhenField, string>>; focus: boolean; onWhen: (when: When) => void; onDone: () => void; onSubmit?: ((next: When) => void) | undefined }) {
+  const [typed, setTyped] = useState<When | null>(null)
+  const when = typed ?? initial
+  const problems = typed ? whenProblems(typed) : errors
+  const problem = Object.values(problems)[0]
+  const change = onSubmit ? setTyped : onWhen
   const id = useId()
   const first = useRef<HTMLSelectElement>(null)
   useEffect(() => {
@@ -338,7 +355,7 @@ function WhenPicker({ when, problems, focus, onWhen, onDone }: { when: When; pro
       <div className={styles['fields']}>
         <div className={styles['field']}>
           <label htmlFor={`${id}-often`}>How often</label>
-          <select ref={first} id={`${id}-often`} value={when.often} onKeyDown={leave} onChange={(event) => onWhen({ ...when, often: event.target.value as Often })}>
+          <select ref={first} id={`${id}-often`} value={when.often} onKeyDown={leave} onChange={(event) => change({ ...when, often: event.target.value as Often })}>
             <option value="">Choose…</option>
             {OFTEN.map(([value, label]) => (
               <option key={value} value={value}>
@@ -350,7 +367,7 @@ function WhenPicker({ when, problems, focus, onWhen, onDone }: { when: When; pro
         {when.often === 'week' ? (
           <div className={styles['field']}>
             <label htmlFor={`${id}-day`}>Day</label>
-            <select id={`${id}-day`} value={when.day} onKeyDown={leave} onChange={(event) => onWhen({ ...when, day: event.target.value as Weekday | '' })}>
+            <select id={`${id}-day`} value={when.day} onKeyDown={leave} onChange={(event) => change({ ...when, day: event.target.value as Weekday | '' })}>
               <option value="">Choose…</option>
               {DAYS.map(([value, label]) => (
                 <option key={value} value={value}>
@@ -363,13 +380,16 @@ function WhenPicker({ when, problems, focus, onWhen, onDone }: { when: When; pro
         {when.often === 'manual' ? null : (
           <div className={styles['field']}>
             <label htmlFor={`${id}-at`}>Time, {teamPlace()}</label>
-            <input id={`${id}-at`} type="time" step={300} value={when.at} aria-invalid={problems.at ? true : undefined} onKeyDown={leave} onChange={(event) => onWhen({ ...when, at: event.target.value })} />
+            <input id={`${id}-at`} type="time" step={300} value={when.at} aria-invalid={problems.at ? true : undefined} onKeyDown={leave} onChange={(event) => change({ ...when, at: event.target.value })} />
           </div>
         )}
       </div>
-      {Object.values(problems)[0] ? <p className={styles['problem']}>{Object.values(problems)[0]}</p> : null}
+      {problem ? <p className={styles['problem']} role="status">{problem}</p> : null}
       <div className={styles['btns']}>
-        <Button onClick={onDone}>Done</Button>
+        <Button disabled={typed !== null && !!problem} onClick={() => {
+          if (onSubmit && typed) onSubmit(typed)
+          onDone()
+        }}>Done</Button>
       </div>
     </div>
   )
@@ -453,6 +473,8 @@ export type Phase = CardPhase
  */
 /** `anyBlock` sits under the card while it is open, and goes with it once it is set up, dropped or no longer the live card. */
 const NO_PROJECTS: readonly string[] = []
+const NOT_SAID_NOTE = 'I couldn’t tell from your words.'
+const EXPLAIN_PLAN = 'Show me what would happen. Don’t run it.'
 /** Put restrictions ahead of the card, including on a reopened draft. */
 function KeptAsSaid({ constraints }: Pick<Form, 'constraints'>) {
   if (!constraints?.length) return null
@@ -474,13 +496,13 @@ function KeptAsSaid({ constraints }: Pick<Form, 'constraints'>) {
 interface SetupProps {
   start: CardStart
   anyBlock?: ReactNode
-  /** A report composed in this chat can correct a project without losing the other turns. */
-  correctProject?: ((text: string) => void) | null
+  /** Corrections are chat turns only while the card matches the server's plan. */
+  correctPlan?: ((text: string) => void) | null
 }
 
-export function SetupCard({ start, anyBlock = null, correctProject = null }: SetupProps) {
+export function SetupCard({ start, anyBlock = null, correctPlan = null }: SetupProps) {
   const live = useContext(CardLive)
-  const card = <SettingUp start={start} anyBlock={anyBlock} correctProject={correctProject} />
+  const card = <SettingUp start={start} anyBlock={anyBlock} correctPlan={correctPlan} />
   return (
     <>
       {live ? <KeptAsSaid constraints={start.form.constraints} /> : null}
@@ -509,7 +531,7 @@ function repoFind(software: string | null, notAllowed: boolean, found: ReturnTyp
   return { state: 'found', matches: answer.matches.map((match) => ({ repo: match.repo, what: match.what, searched: match.found_by === 'github_search', stars: match.stars ?? null })) }
 }
 
-function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
+function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {
   const main = useMainButton()
   const live = useContext(CardLive)
   const memory = useContext(CardMemoryContext)
@@ -521,6 +543,9 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   const updated = useContext(CardUpdated)
   const [dirty, setDirty] = useState(false)
   const edited = dirty || kept?.edited === true
+  const correct = !edited && !kept?.draft && !start.draftId ? correctPlan : null
+  const [pendingWhen, setPendingWhen] = useState<When | null>(null)
+  const choices = pendingWhen && correct ? { ...form, when: pendingWhen } : form
   const [saving, setKeeping] = useState<Keeping>(kept?.keeping ?? (start.offered === true ? 'unpicked' : 'keeps'))
   // A correction needs one draft, but a manual edit or a previously saved draft belongs to the person.
   const keeping = updated && !edited && !kept?.draft && !start.draftId && saving === 'keeps' ? 'updated' : saving
@@ -565,7 +590,10 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   // An empty task also keeps a cached failure for an unfinished summary out of this card.
   const conflict = conflictingReportProjects(form.rows)
   const pendingTicket = needsTicketProject(form.rows)
-  const task = conflict || pendingTicket || needsSummaryDestination(planRows) ? '' : taskWithoutSchedule(planRows)
+  const summaryReport = needsSummaryDestination(start.form.rows)
+  const previewOnly = form.constraints?.some(item => item.blocks_delivery) === true &&
+    form.rows.some(row => row.kind === 'where' && row.state === 'missing')
+  const task = previewOnly || conflict || pendingTicket || needsSummaryDestination(planRows) ? '' : taskWithoutSchedule(planRows)
   // The list names write destinations. A read can use another project that Jira can see.
   const summary = summarySearch(planRows)
   const source = summary?.key ?? null
@@ -578,14 +606,16 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   const rowsReady = task !== '' && cardBlockers(planRows.filter((row) => !(row.kind === 'where' && row.state === 'missing'))).length === 0
   const planned = start.plan?.task === task ? start.plan.answer : undefined
   const planQuery = usePlanFor(task, rowsReady && phase.kind === 'open', planned)
-  const planError = planQuery.isError ? words(planQuery.error) : null
+  // A disabled query can still return a cached plan. Do not offer or save its steps until the current fields have passed.
+  const planData = rowsReady ? planQuery.data : undefined
+  const planError = rowsReady && planQuery.isError ? words(planQuery.error) : null
   const plan = useMemo<PlanView | null>(() => {
     if (planError !== null) return { kind: 'trouble', message: planError }
-    return planQuery.data ? planView(planQuery.data, form.rows) : null
-  }, [planError, planQuery.data, form.rows])
+    return planData ? planView(planData, form.rows) : null
+  }, [planError, planData, form.rows])
   const kinds: ToolKinds = useMemo(() => new Map((tools.data ?? []).map((tool) => [tool.id, tool.kind])), [tools.data])
   const reused = reusedAgents(plan, library.data, me.data?.id)
-  const left = setupLeft(form, plan)
+  const left = setupLeft(choices, plan)
   const software = softwareOf(form)
   const operator = me.data?.roles.includes('operator') ?? false
   const found = useSoftwareFind(repoMissing(form) ? software : null, operator)
@@ -601,10 +631,10 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   const lookedTooLong = looking && waited === software
   // On a failed HTTP request there is no data. A model problem comes back as data.
   // Keep the same button while either retries, so a second press never replaces the first.
-  const retryPlan = plan?.kind === 'trouble' || (planQuery.isPending && planQuery.isFetched)
+  const retryPlan = plan?.kind === 'trouble' || (rowsReady && planQuery.isPending && planQuery.isFetched)
   const retryingPlan = retryPlan && planQuery.isFetching
   const planning = rowsReady && phase.kind === 'open' && (planQuery.isPending || retryingPlan)
-  const questions = questionsOf(form, plan, projects, repos, planning)
+  const questions = questionsOf(choices, plan, projects, repos, planning)
   // One count for the lead above the card and the footer: the form, the plan and what the finder said.
   const writes = writesOf(plan, kinds)
   const hasStep = plan?.kind === 'agents' && writes !== false
@@ -615,12 +645,13 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   // removes the step, or travels to another card or a reopened draft.
   const [allowsNotice, allowNotice] = useState(false)
   const needsNotice = notice && !allowsNotice
-  const openCount = openPartsFor(form, plan, matches) + (needsNotice ? 1 : 0) + (checkSource || conflict ? 1 : 0)
+  // A report explicitly kept here has no destination to fill in.
+  const openCount = openPartsFor(choices, plan, matches) + (needsNotice ? 1 : 0) + (checkSource || conflict ? 1 : 0) - (previewOnly ? 1 : 0)
   useEffect(() => {
     memory.open.set(openCount)
   }, [memory, openCount])
-  const problems = whenProblems(form.when)
-  const timeText = whenSaid(form.when)
+  const problems = whenProblems(choices.when)
+  const timeText = whenSaid(choices.when)
   const repo = plan?.kind === 'agents' ? plan.agents.flatMap((agent) => agent.inputs.filter((input) => input.kind === 'github_repo').map((input) => valueOf(form, agent, input.name)))[0] : undefined
   const watched = useWatchlist({ enabled: repo !== undefined })
   const youRun = (repo && watched.data?.software.find((row) => row.source.ref.toLowerCase() === repo.toLowerCase())?.our_version) ?? null
@@ -644,7 +675,7 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   }, [phase.kind, plan, projects, teamProject])
   const latest = useRef({ form, plan: null as Planned | null, phase, live, keeping })
   useEffect(() => {
-    latest.current = { form, plan: planQuery.data ? { task, answer: planQuery.data } : null, phase, live, keeping }
+    latest.current = { form, plan: planData ? { task, answer: planData } : null, phase, live, keeping }
   })
 
   // What the last save that landed held, so leaving the page right after New chat saved it doesn't save it a second time.
@@ -706,7 +737,7 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
     return () => clearTimeout(timer)
     // The pause restarts on every change to the card or its plan.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, planQuery.data, dirty])
+  }, [form, planData, dirty])
 
   useEffect(() => {
     alive.current = true
@@ -756,7 +787,8 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
     allowNotice(false)
     setDirty(true)
     setKeeping(picked)
-    setForm(next)
+    setForm(before => next(pendingWhen ? { ...before, when: pendingWhen } : before))
+    setPendingWhen(null)
   }
 
   // After a choice, focus moves on to the next question, or to the button once nothing is left to ask.
@@ -778,12 +810,21 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
 
   const leaveOut = (index: number) => edit((before) => dropRow(before, index))
 
-  const choose = (set: Partial<When>) => {
+  const chooseWhen = (when: When) => {
+    if (correct) {
+      const words = scheduleCorrection(when)
+      if (words) {
+        setEditing(null)
+        correct(words)
+        return
+      }
+      // A partial choice is visible only here. The current plan stays authoritative until the checked reply replaces it.
+      setPendingWhen(when)
+    } else edit(before => ({ ...before, when }))
     focusNext.current = true
-    edit((before) => answerWhen(before, set))
   }
 
-  const checkPart = (part: Pick<Row, 'kind' | 'text'>) => {
+  const checkPart = (part: Row) => {
     check.mutateAsync({ kind: part.kind, text: part.text }).then(
       (result) => setForm((before) => afterPartCheck(before, part, result)),
       () => setForm((before) => afterPartCheck(before, part, null)),
@@ -794,18 +835,21 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   useEffect(() => {
     if (reopened.current) return
     reopened.current = true
-    for (const row of start.form.rows) if (row.state === 'checking') checkPart(row)
+    for (const row of form.rows) if (row.state === 'checking') checkPart(row)
     // Only the parts a reopened draft sends back are checked here, once.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
   const changePart = (index: number, text: string) => {
-    const next = changeRow(form, index, text)
+    const next = changeRow(choices, index, text)
+    setPendingWhen(null)
     allowNotice(false)
     setDirty(true)
     setKeeping(picked)
     setForm(next)
-    back.current = `${id}-chip-${index}`
+    const chip = `${id}-chip-${index}`
+    if (editing === null) document.getElementById(chip)?.focus()
+    else back.current = chip
     setEditing(null)
     const part = next.rows[index]
     if (part?.state === 'checking') checkPart(part)
@@ -814,7 +858,7 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   const open = (target: number | 'when') => setEditing((now) => (now === target ? null : target))
 
   const pressSetUp = () => {
-    if (plan?.kind !== 'agents' || needsNotice) return
+    if (plan?.kind !== 'agents' || needsNotice || previewOnly || !rowsReady || pendingWhen) return
     const problem = nameProblem(nameOf(form, plan))
     if (problem) {
       setRefused([problem])
@@ -958,6 +1002,9 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
     </>
   )
   const chipOf = (row: Row, index: number) => <Chip row={row} index={index} open={editing === index} editorId={id} onOpen={open} />
+  const explainHere = correct && !pendingWhen ? (
+    <button type="button" className={styles['link']} onClick={() => { setEditing(null); correct(EXPLAIN_PLAN) }}>Explain the plan here</button>
+  ) : null
   const editorOf = (index: number) => {
     const row = form.rows[index]
     if (editing !== index || row === undefined) return null
@@ -965,7 +1012,32 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
       back.current = `${id}-chip-${index}`
       setEditing(null)
     }
-    return <Editor id={`${id}-editor`} label={PART_OF[row.kind]} row={row} onSave={(text) => changePart(index, text)} onCancel={close} />
+    const destinations = row.kind === 'where' && summaryReport && operator && tools.isSuccess &&
+      tools.data.some(tool => tool.id === 'jira.create_ticket' && tool.kind === 'write' && tool.in_cards)
+      ? projects.filter(project => /^[A-Z][A-Z0-9]{1,9}$/.test(project))
+      : []
+    const ticket = (project: string) => {
+      if (correct && !pendingWhen) {
+        close()
+        correct(`Put the summary in a new Jira ticket in ${project}.`)
+      } else changePart(index, `Create a Jira ticket in ${project}`)
+    }
+    return (
+      <Editor key={index} id={`${id}-editor`} label={fieldLabel(row)} row={row} onSave={(text) => changePart(index, text)} onCancel={close}>
+        {row.kind === 'where' && summaryReport ? (
+          <>
+            <span className={styles['pnote']}>
+              {destinations.length > 0 ? 'This report can go in a new Jira ticket. ' : ''}
+              Scheduled delivery to this chat or a Teams channel isn’t available on this card.
+            </span>
+            <span className={styles['pick']}>
+              {destinations.map(project => <button type="button" key={project} className={styles['choice']} onClick={() => ticket(project)}>New Jira ticket in {project}</button>)}
+              {explainHere}
+            </span>
+          </>
+        ) : null}
+      </Editor>
+    )
   }
   const noteOf = (row: Row): string | null => (row.state === 'edited' && row.planner?.text ? `Your request said: “${row.planner.text}”.` : row.state === 'changed' || row.state === 'cant_do' ? row.note : null)
   const askedRow = (index: number) => questions.find((q): q is Extract<Question, { kind: 'row' }> => q.kind === 'row' && q.index === index)
@@ -973,15 +1045,19 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   const picker =
     editing === 'when' ? (
       <WhenPicker
-        when={form.when}
-        problems={shown || form.when.often !== '' || form.when.at !== '' ? problems : {}}
+        when={choices.when}
+        problems={shown || choices.when.often !== '' || choices.when.at !== '' ? problems : {}}
         focus
         onWhen={(when) => edit((before) => ({ ...before, when }))}
-        onDone={() => setEditing(null)}
+        onSubmit={correct ? chooseWhen : undefined}
+        onDone={() => {
+          back.current = `${id}-time-opener`
+          setEditing(null)
+        }}
       />
     ) : null
   const whenQs = questions.filter((q): q is Extract<Question, { kind: 'when' }> => q.kind === 'when')
-  const { often, day, at } = form.when
+  const { often, day, at } = choices.when
   const repeat = often === 'week' && day ? `Every ${upperFirst(day)}` : often && often !== 'manual' ? OFTEN_NAMES[often] : ''
   const conflictingTimes = whenQs.some(q => q.field === 'at') && form.marked.some(part => part.mark === 'cant' && part.reason === 'one_time')
   const partialWhen = at && !problems.at && !conflictingTimes
@@ -1001,12 +1077,12 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
                     <>
                       <span className={styles['pick']} role="group" aria-labelledby={`${id}-q-${q.field}`}>
                         {q.choices.map((choice) => (
-                          <button key={choice.label} type="button" className={styles['choice']} onClick={() => choose(choice.set)}>
+                          <button key={choice.label} type="button" className={styles['choice']} onClick={() => chooseWhen({ ...choices.when, ...choice.set })}>
                             {choice.label}
                           </button>
                         ))}
                         {q.field === 'at' ? (
-                          <button type="button" className={styles['link']} aria-expanded={editing === 'when'} onClick={() => open('when')}>
+                          <button type="button" id={`${id}-time-opener`} className={styles['link']} aria-expanded={editing === 'when'} onClick={() => open('when')}>
                             Another time
                           </button>
                         ) : null}
@@ -1017,6 +1093,16 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
                   )}
                 </span>
               ))}
+              {pendingWhen && correct ? (
+                <span className={styles['pnote']}>
+                  Finish choosing the schedule to update the plan.{' '}
+                  <button type="button" className={styles['link']} onClick={() => {
+                    focusNext.current = true
+                    setPendingWhen(null)
+                    setEditing(null)
+                  }}>Cancel</button>
+                </span>
+              ) : null}
             </>
           ),
         }
@@ -1025,7 +1111,7 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
           body: (
             <>
               <span>{form.when.often === 'manual' ? timeText : `${timeText ?? ''}, ${teamTime()}`}</span>
-              <button type="button" className={styles['link']} onClick={reopenWhen}>
+              <button type="button" id={`${id}-time-opener`} className={styles['link']} onClick={reopenWhen}>
                 Change<span className="visually-hidden"> when it runs</span>
               </button>
               {picker}
@@ -1039,9 +1125,8 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
   }
   // Change puts the row's buttons back, with nothing guessed: the schedule, the project and the repository are asked again.
   function reopenWhen() {
-    focusNext.current = true
     setEditing(null)
-    edit((before) => ({ ...before, when: { often: '', day: '', at: '', filledFrom: null } }))
+    chooseWhen(EMPTY_WHEN)
   }
   const reopenProject = () => {
     focusNext.current = true
@@ -1063,8 +1148,8 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
 
   const readInstead = (index: number, row: Row, key: string) => {
     if (row !== summary?.row) return
-    if (correctProject && !edited && /^[A-Z][A-Z0-9]{1,9}$/.test(key)) {
-      correctProject(source ? `Read from ${key} instead.` : `Read from ${key}.`)
+    if (correct && !pendingWhen && /^[A-Z][A-Z0-9]{1,9}$/.test(key)) {
+      correct(source ? `Read from ${key} instead.` : `Read from ${key}.`)
       return
     }
     // Local edits, saved drafts and cards outside this chat use the normal row check.
@@ -1075,8 +1160,8 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
     if (!conflict || !conflict.includes(key) || !projects.includes(key)) return
     // A card with local edits must keep them. A chat correction would rebuild it from the previous turn.
     const pickedHere = form.rows.some(row => isChosenProject(row, form))
-    if (correctProject && !edited && !pickedHere) {
-      correctProject(`Use ${key} for both.`)
+    if (correct && !pendingWhen && !pickedHere) {
+      correct(`Use ${key} for both.`)
       return
     }
     if (key === conflict[1]) {
@@ -1099,6 +1184,12 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
 
   const rowPiece = (row: Row, index: number): { readonly mark: Mark; readonly body: ReactNode } => {
     const project = questions.find((q): q is Extract<Question, { kind: 'project' }> => q.kind === 'project' && q.index === index)
+    if (row.kind === 'where' && previewOnly) {
+      return {
+        mark: 'later',
+        body: <><span>{row.note && row.note !== NOT_SAID_NOTE ? row.note : 'You asked to keep this report here. Nothing has been sent.'}</span>{explainHere}</>,
+      }
+    }
     if (row.state === 'missing' && project) {
       if (pendingTicket && projectStatus) return { mark: 'ask', body: projectStatus }
       return { mark: 'ask', body: asked(project.words, <KeyAsk labelId={`${id}-q-project`} kind="jira_project" picks={projectPicks(project.choices)} other="Another project" boxLabel={PROJECT_BOX} onChoose={chooseJira} />, 'q-project') }
@@ -1115,19 +1206,29 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
     if (chosen && !conflict) return { mark: 'ok', body: chosen }
     if (row.state === 'missing') {
       const row_ = askedRow(index)
-      return row_ ? { mark: 'ask', body: asked(row_.words, <>{chipOf(row, index)}{editorOf(index)}</>, `q-row-${String(index)}`) } : { mark: 'later', body: <span className="muted">{ASKED_NEXT}</span> }
+      return row_ ? { mark: 'ask', body: asked(row_.words, <>
+        {chipOf(row, index)}
+        {row.kind === 'where' && row.note && row.note !== NOT_SAID_NOTE ? <span className={styles['pnote']}>{row.note}</span> : null}
+        {editorOf(index)}
+      </>, `q-row-${String(index)}`) } : { mark: 'later', body: <span className="muted">{ASKED_NEXT}</span> }
     }
     const note = noteOf(row)
     const search = row === summary?.row
     const both = row.kind === 'where' && conflict ? conflict.filter(key => projects.includes(key)) : null
     const choosing = (search && checkSource) || !!both
     return {
-      mark: row.state === 'cant_do' ? 'no' : row.state === 'checking' ? 'later' : choosing ? 'ask' : 'ok',
+      mark: row.state === 'cant_do' ? 'no' : row.state === 'checking' || row.state === 'unchecked' ? 'later' : choosing ? 'ask' : 'ok',
       body: (
         <>
           {chosen ?? chipOf(row, index)}
           {row.state === 'changed' ? <Pill tone="quiet">I guessed</Pill> : null}
           {note ? <span className={styles['pnote']}>{note}</span> : null}
+          {row.state === 'unchecked' ? (
+            <>
+              <span className={styles['pnote']} role="alert">{row.note}</span>
+              {editing !== index ? <button type="button" className={styles['link']} onClick={() => changePart(index, row.text)}>Retry check</button> : null}
+            </>
+          ) : null}
           {!plan && stepRemovedByWords(form) && row.kind === 'do' && row.state === 'understood' && row.text === 'Create 1 Jira ticket' ? (
             <span className={styles['pnote']}>Each run would create a ticket without asking an Approver. Your team’s rules for going live still apply.</span>
           ) : null}
@@ -1393,6 +1494,8 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
     ...crosses,
   ]
   const asks = left.choices.length > 0
+  const needsCheck = form.rows.some(row => row.state === 'unchecked' || row.state === 'checking')
+  const rejectedDestination = form.rows.findIndex(row => row.kind === 'where' && row.state === 'cant_do')
 
   return (
     <div data-card={id}>
@@ -1401,14 +1504,16 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
         pill={<DraftPill label={creating ? 'Building' : 'Draft'} tone={creating ? 'new' : 'quiet'} />}
         status={
           <span id={`${id}-left`} role="status">
-            {creating ? 'Starting…' : retryingPlan ? 'Checking the plan again…' : (pickWords(openCount) ?? leftWords(left))}
+            {creating ? 'Starting…' : retryingPlan ? 'Checking the plan again…' : (pickWords(openCount) ?? (previewOnly ? 'No delivery is scheduled.' : leftWords(left)))}
           </span>
         }
         actions={
           creating ? undefined : (
             <>
               <Button onClick={neverMind}>Never mind</Button>
-              {retryPlan ? (
+              {needsCheck || previewOnly ? null : rejectedDestination >= 0 ? (
+                editing !== rejectedDestination ? <Button variant={main} onClick={() => open(rejectedDestination)}>Change destination</Button> : null
+              ) : retryPlan ? (
                 <Button variant={main} loading={retryingPlan} onClick={() => void planQuery.refetch({ cancelRefetch: false })}>Try again</Button>
               ) : pickWords(openCount) === null ? (
                 <button type="button" id={`${id}-set-up`} disabled={planning} className={buttonClassName(main)} aria-describedby={`${id}-left`} onClick={asks ? pointAtWhatIsLeft : pressSetUp}>
@@ -1448,7 +1553,7 @@ function SettingUp({ start, anyBlock, correctProject }: SetupProps) {
         {savedState?.kind === 'saved' && savedState.retry ? <p role="status">Your draft is saved.</p> : null}
       </Card>
       {/* The alternate drafter sees the original words only. It cannot see this card's decision. */}
-      {creating || conflictingNotice ? null : anyBlock}
+      {creating || previewOnly || conflictingNotice || needsCheck || rejectedDestination >= 0 ? null : anyBlock}
       {asking ? <DiscardDialog name={title} busy={deleteDraft.isPending} problem={discardProblem} onClose={() => setAsking(false)} onConfirm={confirmDiscard} /> : null}
     </div>
   )

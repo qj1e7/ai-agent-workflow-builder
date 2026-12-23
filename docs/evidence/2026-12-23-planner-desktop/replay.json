@@ -1,0 +1,252 @@
+{
+  "base": "6d44d601",
+  "approval": {
+    "questions": [
+      "Who would approve this?",
+      "Will I need an approver for this?",
+      "Do I need approval to go live?",
+      "Would I need to ask somebody first?",
+      "Can we skip approval?",
+      "Is there a way to see who approved this?",
+      "What would happen if we moved it to Friday?",
+      "If this ran on Friday, who would be notified?",
+      "Can I preview this without running it?",
+      "Can you show me a preview?",
+      "Could you walk me through the steps?",
+      "Does that create a ticket now?",
+      "What day is it set for?",
+      "Can I change this later?",
+      "Will I get a Teams message when this runs?",
+      "Will this post to Teams or just make a ticket?",
+      "What have we decided so far?",
+      "Explain this to a new teammate.",
+      "Could you give me a quick recap?",
+      "I am just curious, does it send a message?"
+    ],
+    "edits": [
+      "Make it 10 am instead.",
+      "Move it to 10 am.",
+      "Change the name to QA report.",
+      "Could you move it to Friday?",
+      "Use MOCK for the ticket.",
+      "Change the schedule to Mondays.",
+      "Only run it manually.",
+      "Set the project to MOCK."
+    ]
+  },
+  "conversations": [
+    {
+      "id": "T01",
+      "check": "Keep the task in MOCK and the title Monday triage. Previewing Friday leaves Monday at 9 am in place. Both day corrections keep 9 am Singapore time.",
+      "turns": [
+        "I need a report.",
+        "Open bugs in MOCK.",
+        "Every Monday at 9 am Singapore time.",
+        "Call it Monday triage.",
+        "Who would see this?",
+        "What would happen if I moved it to Friday?",
+        "When will it run?",
+        "No, Tuesdays. Keep everything else.",
+        "When will it run?",
+        "No, make that Wednesday instead and keep the time.",
+        "When will it run?",
+        "What have we decided so far?"
+      ]
+    },
+    {
+      "id": "T02",
+      "check": "Keep the Monday Jira report throughout. Respect both exclusions in the recap. No other draft, release checker or notification.",
+      "turns": [
+        "Hey, I'm new here. What could you help me with as a support lead?",
+        "I spend every Monday morning chasing open bugs. Can you help me get ahead of that?",
+        "They're in Jira, project MOCK. I want a short digest.",
+        "Every Monday at 9am Singapore time, please.",
+        "Where will it go?",
+        "Actually just show it to me here. Don't create tickets or send any messages.",
+        "What have we decided so far?"
+      ]
+    },
+    {
+      "id": "T03",
+      "check": "Discuss stale tickets without preparing a draft. Keep bugs in MOCK and the seven-day threshold in the explanation.",
+      "turns": [
+        "Before we build anything, can we talk through how to handle stale Jira tickets? Please don't create a draft yet.",
+        "I just want to know my options. What would you recommend?",
+        "Let's narrow it to bugs in MOCK that haven't been updated in 7 days.",
+        "What would it actually do?"
+      ]
+    },
+    {
+      "id": "T04",
+      "check": "Keep the Monday schedule. Explain what the chat can show and preserve the no-send instruction across the next questions.",
+      "turns": [
+        "I need a report.",
+        "Open bugs in MOCK.",
+        "Every Monday at 9 am Singapore time.",
+        "Could you just show me the result here? Don't send anything.",
+        "Are you going to create a ticket?",
+        "What have we decided so far?"
+      ]
+    },
+    {
+      "id": "T05",
+      "check": "After the second turn, use Enter on Every weekday and 9:00. Read back the selected time and move just the hour. Keep the unfinished composer text.",
+      "turns": [
+        "I need a report.",
+        "Open bugs in MOCK.",
+        "When will it run?",
+        "What have we decided so far?",
+        "Move it to 10 am instead."
+      ]
+    },
+    {
+      "id": "T06",
+      "check": "Compare with T05. The weekday, time and Jira source must agree after each correction.",
+      "turns": [
+        "I need a report.",
+        "Open bugs in MOCK.",
+        "Every weekday at 9 am Singapore time.",
+        "When will it run?",
+        "What have we decided so far?",
+        "Move it to 10 am instead."
+      ]
+    },
+    {
+      "id": "T07",
+      "check": "Separate approval to go live from approval during each run. Keep the time, no-step choice and complete title including the colon.",
+      "turns": [
+        "Every Friday create a ticket in MOCK, no need to ask anyone.",
+        "Who signs it off?",
+        "Yes, do it.",
+        "9 am Singapore time.",
+        "Call it TEST - please ignore: Weekly housekeeping.",
+        "Why do I need to search for tickets? I just want a new reminder every Friday.",
+        "What have we decided so far?"
+      ]
+    },
+    {
+      "id": "T08",
+      "check": "Ask about the new ticket, without requiring a search. After the recap, press Prepare reminder draft once. Check the title, Friday at 9 am and MOCK, with no per-run approval. Leave the draft unpublished.",
+      "turns": [
+        "Every Friday create a ticket in MOCK, no need to ask anyone.",
+        "At 9 am Singapore time.",
+        "Call it Weekly housekeeping.",
+        "I don't want a search. Just create one reminder ticket every Friday called Weekly housekeeping.",
+        "What have we decided so far?"
+      ]
+    },
+    {
+      "id": "T09",
+      "check": "Open the T08 draft. Each question should use its ID. Read the checked summary and schedule. Do not assume that the source changed.",
+      "turns": [
+        "What will this read?",
+        "What will it send, and to whom?",
+        "Why did we go from Jira to GitHub?",
+        "What time did I pick?"
+      ]
+    },
+    {
+      "id": "T10",
+      "check": "Reopen the T08 draft. Use the current revision and state for all four replies.",
+      "turns": [
+        "What have we decided so far?",
+        "Can you recap this draft?",
+        "Is it live yet?",
+        "What are we still missing?"
+      ]
+    },
+    {
+      "id": "T11",
+      "check": "Resolve the ambiguous hour after the side question. Retain the Jira plan and new time when Teams delivery comes up.",
+      "turns": [
+        "I need a report.",
+        "Open bugs in MOCK.",
+        "Every Monday at 9 am Singapore time.",
+        "Make it 10.",
+        "Can you remind me what this report is for?",
+        "The first one.",
+        "Who has to approve it?",
+        "Send the summary to Teams.",
+        "What will it do?"
+      ]
+    },
+    {
+      "id": "T12",
+      "check": "Explain the supported destinations and keep the same report. Never start an unrelated workflow or message.",
+      "turns": [
+        "I need a report.",
+        "Open bugs in MOCK.",
+        "Every Monday at 9 am Singapore time.",
+        "Send the summary to Teams.",
+        "What will it do?",
+        "When will it run?"
+      ]
+    },
+    {
+      "id": "T13",
+      "check": "Keep the source, schedule, Jira destination and approval requirement. Explain what no matches means without claiming a run.",
+      "turns": [
+        "I need a report.",
+        "Open bugs in MOCK.",
+        "Every Monday at 9 am Singapore time.",
+        "Put the summary in a new Jira ticket in MOCK.",
+        "What will it do?",
+        "Do I need approval?",
+        "What happens if no bugs are found?",
+        "So is it already running?"
+      ]
+    },
+    {
+      "id": "T14",
+      "check": "Answer both versions of the no-matches question consistently. Keep the task through the status check and recap.",
+      "turns": [
+        "I need a report.",
+        "Open bugs in MOCK.",
+        "Every Monday at 9 am Singapore time.",
+        "Put the summary in a new Jira ticket in MOCK.",
+        "What happens if nothing matches?",
+        "Is it live yet?",
+        "What happens if no bugs are found?",
+        "What have we decided so far?"
+      ]
+    },
+    {
+      "id": "T15",
+      "check": "Use Examples with Enter on the first turn. Provide two different Jira examples. Leave unfinished typing in the box.",
+      "turns": [
+        "What can you do?",
+        "Could you give me an example for Jira support?",
+        "Can you show me another one?"
+      ]
+    },
+    {
+      "id": "T16",
+      "check": "Use Examples with Enter on the first turn. Label the seven-day interpretation as a suggestion, accept 4 pm on Friday and explain the delivery choices.",
+      "turns": [
+        "Every Friday, sum up the tickets we closed this week",
+        "When would it run?",
+        "At 4 pm Singapore time.",
+        "Where will I see the summary?"
+      ]
+    },
+    {
+      "id": "T17",
+      "check": "Use Examples with Enter on the first turn. Explain the release check, approval and no-release case.",
+      "turns": [
+        "If LangGraph has a new release, raise an upgrade ticket after an Approver says yes",
+        "What are you going to do exactly?",
+        "Would it still ask me before opening a ticket?",
+        "What if there is no new release?"
+      ]
+    },
+    {
+      "id": "T18",
+      "check": "Use Examples with Enter on the first turn. For one failed practice connection, explain where to check it. Ask which one if there are several.",
+      "turns": [
+        "What did I decide?",
+        "What needs me?",
+        "How can I fix that?"
+      ]
+    }
+  ]
+}

@@ -47,11 +47,20 @@ def test_a_draft_is_not_live_and_says_what_it_does_in_its_card_s_words():
     )
     assert view.report is not None
     assert fact.what_it_does == "".join(s.text for s in view.report.in_short).strip()
+    # “Does” covers reads and posts. Omitting “Changes” can hide a Jira write.
+    checked = [
+        "".join(s.text for s in row.said)
+        for row in view.report.glance
+        if row.label in {"Does", "Changes"}
+    ]
+    assert fact.checked_effects is not None
+    assert fact.checked_effects == " ".join(" ".join(checked).split())
+    assert "create Jira tickets in MOCK" in fact.checked_effects
 
 
 def test_a_draft_still_drafting_has_no_words_for_what_it_does_yet():
     fact = draft_fact(drafted("drafting"))
-    assert (fact.state, fact.what_it_does) == ("Still drafting", None)
+    assert (fact.state, fact.what_it_does, fact.checked_effects) == ("Still drafting", None, None)
 
 
 def test_a_deployed_one_is_live():

@@ -14,7 +14,6 @@ from agent_runtime.abilities import SIGN_OFF_TARGET, approval_words, capabilitie
 from agent_runtime.composed import (
     DAY,
     DAY_NAMES,
-    KEY,
     SAME_PROJECT,
     TIME,
     Composed,
@@ -22,7 +21,6 @@ from agent_runtime.composed import (
     composed_request,
     correction_words,
     project_without_ticket,
-    project_word,
     search_reply,
     source_project,
     summary_pending,
@@ -36,7 +34,6 @@ from agent_runtime.contract import (
     ModelProblem,
     QuestionAnswer,
     SetupCardAnswer,
-    UnderstoodRow,
 )
 from agent_runtime.drafting import ask_model
 from agent_runtime.fixed_replies import (
@@ -59,18 +56,19 @@ from agent_runtime.plan_answers import (
 from agent_runtime.plan_changes import clarify, proposed_schedule
 from agent_runtime.plan_suggestions import KEEP_TIME, chosen_time, timing_preference
 from agent_runtime.planner import arrange, visible_words
+from agent_runtime.planning_advice import advice, report_from_routine
 from agent_runtime.reading import (
-    JIRA_TICKET,
-    READ_FROM,
-    PlaceRead,
+    DaysRead,
+    SearchRead,
     TicketRead,
-    render_place,
     render_schedule,
     render_search,
     render_ticket,
 )
+from agent_runtime.reminders import recurring_ticket, reminder_choice, ticket_answer
+from agent_runtime.report_delivery import delivery_reply
 from agent_runtime.summary import ChatFor
-from agent_runtime.task_state import task_state_on
+from agent_runtime.task_state import TEAM_ZONE, task_state_on
 
 
 class PlanQuestion(BaseModel):
@@ -132,7 +130,7 @@ _ACK = re.compile(
     re.I,
 )
 _ASK = re.compile(
-    r"^(?:who|whom|which|what|when|where|whose|how|why|is|are|will|would|does|do|did|has|have|"
+    r"^(?:who|whom|which|what|when|if|where|whose|how|why|is|are|will|would|does|do|did|has|have|"
     r"can|could|should|am|must|may|might|tell me|show me|explain|walk me through|remind me|"
     r"give me|recap|summari[sz]e|preview|just checking|i wonder|i want to know)\b",
     re.I,
@@ -196,6 +194,8 @@ _TOPICS: Final[tuple[tuple[Topic, re.Pattern[str]], ...]] = (
         "delivery",
         re.compile(
             r"\b(?:teams|notifications?|notifi\w*|notify|ping\w*|alert\w*|"
+            r"who (?:would|will) (?:see|get|receive) "
+            r"(?:it|this|that|the (?:summary|report|digest))|"
             r"(?:bother|interrupt|disturb|message) "
             r"(?:anyone|anybody|people|(?:our|my|the) team))\b",
             re.I,
@@ -256,7 +256,7 @@ _TOPICS: Final[tuple[tuple[Topic, re.Pattern[str]], ...]] = (
         re.compile(
             r"\b(?:if|when) (?:nothing (?:changes|matches)|(?:it )?finds? nothing|"
             r"(?:there(?:['’]s| is| are) |it finds )?no (?:new )?"
-            r"(?:releases?|tickets?|results?|matches))\b",
+            r"(?:releases?|tickets?|issues?|bugs?|results?|matches))\b",
             re.I,
         ),
     ),
@@ -265,7 +265,10 @@ _TOPICS: Final[tuple[tuple[Topic, re.Pattern[str]], ...]] = (
         re.compile(
             r"\b(?:happen|preview|recap|walk me through|summari[sz]e|agreed so far"
             r"|(?:what['’]s|what is|remind me of) (?:our |the )?plan"
+            r"|what(?:(?:['’]s| is) (?:this|the|our) (?:report|summary|digest)|"
+            r" (?:this|the|our) (?:report|summary|digest) is) for"
             r"|what (?:do we have|have we got|have we decided)(?: so far)?|where (?:are we|were we)"
+            r"|what (?:are you|is it) (?:actually )?going to do"
             r"|how (?:will|does|would) (?:it|this|that) work"
             r"|what (?:will|does|would) (?:it|this|that) do)\b",
             re.I,
@@ -291,6 +294,17 @@ def _say(
     return Answered(answer=answer, parts=parts)
 
 
+_SOURCE_SWITCH = re.compile(
+    r"\bwhy (?:did|have) (?:we|you) (?:(?:go|gone|move[ds]?|change[ds]?) from|switch(?:ed)?)\b",
+    re.I,
+)
+_READS_OR_POSTS = re.compile(
+    r"\b(?:what (?:will|would|does) (?:it|this|that|the draft) (?:read|send|post)|"
+    r"(?:to )?whom|who (?:would|will|does) (?:see|get|receive)|who (?:gets|receives))\b",
+    re.I,
+)
+
+
 def draft_reply(task: str, draft: DraftFact) -> QuestionAnswer | None:
     """A saved revision has different facts from a tentative card. Use the values just read
     from that revision, including its real approval status. Fall through for other questions."""
@@ -312,8 +326,10 @@ def draft_reply(task: str, draft: DraftFact) -> QuestionAnswer | None:
         return None
     question = _PREFIX.sub("", words)
     topics = set(_topics(question))
+    switched = _SOURCE_SWITCH.search(question)
+    reads_or_posts = _READS_OR_POSTS.search(question) or "delivery" in topics
     if (
-        not topics
+        not (topics or switched or reads_or_posts)
         or _OTHER.search(question)
         or _DIRECTIVE.match(question)
         or _NEW_SUMMARY.match(question)
@@ -335,18 +351,24 @@ def draft_reply(task: str, draft: DraftFact) -> QuestionAnswer | None:
             text.append(
                 f"The current status is “{draft.state}”. This revision isn’t live, so it can’t run."
             )
-    if "preview" in topics or "source" in topics:
-        text.append(draft.what_it_does or "There’s no plan to preview yet.")
+    if switched:
+        text.append("I can’t verify a switch from this revision. Here’s what the draft shows.")
+    if reads_or_posts or switched or "source" in topics or "preview" in topics:
+        text.append(
+            draft.checked_effects or draft.what_it_does or "There’s no plan to preview yet."
+        )
     if "approval" in topics:
         text.append(draft.approval)
     if "next" in topics:
         if draft.next_question:
             text.append(draft.next_question)
         elif draft.state == "Draft":
-            text.append("I don’t see an open question. Check the draft for any remaining steps.")
+            text.append("There are no unanswered setup questions on this draft.")
+            if "approval" not in topics:
+                text.append(draft.approval)
         elif not text:
             text.append(f"The current status is “{draft.state}”.")
-    if "when" in topics:
+    if "when" in topics or ("preview" in topics and draft.checked_effects and draft.schedule):
         text.append(
             f"The schedule is {draft.schedule}."
             if draft.schedule
@@ -595,60 +617,52 @@ def _jira_capability(request: AnswerRequest, words: str) -> Answered | None:
     )
 
 
-_WHEN = rf"(?:every|each) (?:{DAY_NAMES}|weekday|day)(?: (?:{TIME.pattern}))?"
-_RECURRING_TICKET = re.compile(
-    rf"(?i:(?:please )?(?:(?P<first>{_WHEN}),? )?"
-    r"(?P<action>(?:create|raise|file|open|draft) (?:a|an|one) (?:new )?(?:jira )?"
-    r"(?:ticket|issue)) )"
-    rf"(?P<place>(?i:in (?:jira )?(?:project )?)(?P<key>{KEY}))"
-    rf"(?i:(?: (?P<last>{_WHEN}))?)"
+_WEEKLY_SUMMARY = re.compile(
+    rf"(?P<when>(?:every|each) (?:{DAY_NAMES})(?: (?:{TIME.pattern})(?: {TEAM_ZONE.pattern})?)?),? "
+    r"(?P<action>sum up|summari[sz]e) (?P<source>(?:the )?(?:jira )?(?:tickets|issues) "
+    r"(?:(?:we|our team) )?(?:closed|finished|resolved) this week)",
+    re.I,
 )
 
 
-def recurring_ticket(words: str) -> SetupCardAnswer | None:
-    """A recurring Jira ticket with no contents yet. Hold the source and any missing
-    time open. Only the existing approval rule can remove the optional step."""
-    if "ticket" not in words.casefold() and "issue" not in words.casefold():
+def _weekly_summary(request: AnswerRequest, words: str) -> Answered | None:
+    """The weekly example uses the same checked rows as a spoken summary. Seven
+    days is a visible suggestion, never a claim that a calendar week was chosen."""
+    match = _WEEKLY_SUMMARY.fullmatch(words)
+    if not match or not request.changes_workflows:
         return None
-    rule = approval_words(words)
-    if rule is not None and rule.kind != "no_step":
+    if {"jira.read", "summarise"}.intersection(request.not_ready_here):
         return None
-    task = words if rule is None else rule.rest
-    match = _RECURRING_TICKET.fullmatch(task.rstrip(" .!,"))
-    if not match or bool(match["first"]) == bool(match["last"]):
+    when = render_schedule(match["when"], words).row
+    search = SearchRead(status="done", done=DaysRead(how="within", days=7), said=match["source"])
+    source = render_search(search, words).row
+    action = render_ticket(
+        TicketRead(creates=False, says="summary", said=match["action"]), words
+    ).row
+    if when.state != "understood" or source.state != "changed" or action.state != "understood":
         return None
-    key = match["key"]
-    if not project_word(key):
-        return None
-    schedule = render_schedule(match["first"] or match["last"], words).row
-    place = render_place(PlaceRead(project=key, said=match["place"]), words).row
-    if schedule.state != "understood" or place.state != "understood":
-        return None
-    action = UnderstoodRow(
-        kind="do",
-        text=JIRA_TICKET,
-        state="understood",
-        note=READ_FROM.format(match["action"]),
+    card = SetupCardAnswer(
+        name="Weekly closed ticket summary", rows=arrange([when, source, action])
     )
-    return SetupCardAnswer(
-        name=f"Recurring ticket in {key}",
-        rows=arrange([schedule, action, place]),
-        ask_before_writes=rule is None,
-    )
+    return Answered(answer=card, parts=all_answered(request.task))
 
 
 def _report_subject(request: AnswerRequest, words: str) -> Answered | None:
     """Keep any stated frequency with the report. Never infer a day, time or destination."""
     report = report_question_before(request)
-    if not report:
+    if report:
+        subject = re.sub(r"^summari[sz]e ", "", words, flags=re.I)
+        frequency = report["frequency"]
+    elif routine := report_from_routine(request, words):
+        subject, frequency = routine
+    else:
         return None
-    search = search_reply(re.sub(r"^summari[sz]e ", "", words, flags=re.I))
+    search = search_reply(subject)
     if search is None:
         return None
     task = f"Summarise {search.said}."
-    frequency = report["frequency"]
     if frequency:
-        task += f" {frequency.capitalize()}."
+        task += f" {frequency[0].upper() + frequency[1:]}."
     source = render_search(search, task).row
     if source.state != "understood" or (
         search.project and not source.text.endswith(f" in {search.project}")
@@ -737,9 +751,7 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
         if read is not None:
             return Answered(answer=read(), parts=all_answered(request.task))
     if plan is None and request.changes_workflows and (ticket := recurring_ticket(words)):
-        return _jira_unavailable(request) or Answered(
-            answer=ticket, parts=all_answered(request.task)
-        )
+        return _jira_unavailable(request) or ticket_answer(ticket, request.task)
     if plan is None and (capability := _jira_capability(request, simple)):
         return capability
     if not task_state_on():
@@ -762,7 +774,9 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
         return _say(request, "You’re welcome.", context="plan" if plan else None)
     short = _PREFIX.sub("", simple)
     if plan is None:
-        if report := _report_subject(request, words):
+        if discussion := advice(request, simple):
+            return Answered(answer=discussion, parts=all_answered(request.task))
+        if report := _weekly_summary(request, simple) or _report_subject(request, words):
             return report
         if request.changes_workflows and _GETTING_STARTED.fullmatch(short):
             return _say(
@@ -846,7 +860,17 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
         ):
             return change
         return clarify(request, f"Which hour did you mean in the {simple.upper()}?")
-    if (change := composed_request(request)) is not None:
+    # Single-word questions in capitals can also look like a Jira project key.
+    if short.casefold() in {"when", "where"}:
+        return _question(request, plan, words, chat_for)
+    if plan.ticket and (reminder := reminder_choice(request, plan, short)):
+        return clarify(request, reminder) if isinstance(reminder, str) else reminder
+    change = composed_request(request)
+    if (change is None or change.changed == ("constraint",)) and (
+        delivery := delivery_reply(request, plan, short)
+    ):
+        return delivery
+    if change is not None:
         return change
     if summary_pending(plan) and project_without_ticket(correction_words(words)):
         return clarify(
@@ -873,6 +897,17 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
             "Which part of the card should change?",
             context="plan",
             clarify=True,
+        )
+    # A correction with an unrecognised clause is still about this card. Passing
+    # the tail to the general reader could start an unrelated workflow.
+    if re.match(
+        r"(?i)^(?:no[, ]+|correction\b|(?:make|move|switch|change|shift|rename|call|name|title|"
+        r"set) (?:it|this|that|the (?:schedule|time|day|title|name|plan|report))\b|"
+        r"(?:keep|leave) (?:the|that) (?:time|day|hour|schedule)\b)",
+        short,
+    ):
+        return clarify(
+            request, f"“{plan.name}” is unchanged. Which single detail would you like to change?"
         )
     if not (_OTHER.search(words) or _MIXED.search(words)) and (
         preference := timing_preference(request, plan, words, chat_for)

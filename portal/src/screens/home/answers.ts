@@ -316,6 +316,12 @@ function leadWords(lead: string, reply: { readonly name: string; readonly rows: 
 export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: CardState, again = false, update: string | null = null): string | null {
   switch (reply.answer) {
     case 'setup_card':
+      if (reply.ticket && !reply.also) {
+        if (update) return update
+        return reply.ticket.reminder
+          ? 'The plan is for one reminder ticket.'
+          : 'Should this be a reminder or a summary of existing tickets?'
+      }
       // Once Set up another draws the set-up card, the lead follows the card.
       if (reply.similar && card === undefined) return SAY.alreadyHave
       if (reply.parts.some((part) => part.mark === 'cant')) return leadWords(SAY.setupCrossed, reply, card)

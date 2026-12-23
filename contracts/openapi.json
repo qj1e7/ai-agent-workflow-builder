@@ -5960,6 +5960,11 @@
         "additionalProperties": false,
         "description": "A constraint the person stated for the task, kept on the card (ADR 0083, decision 6).",
         "properties": {
+          "blocks_delivery": {
+            "description": "This instruction keeps the unfinished report in chat without a destination.",
+            "title": "Blocks Delivery",
+            "type": "boolean"
+          },
           "note": {
             "anyOf": [
               {
@@ -7703,6 +7708,20 @@
             ],
             "description": "For a time-only follow-up outside Ask for a change, the chat which showed this revision. Only an unambiguous hour on a single existing schedule may change.",
             "title": "From Chat"
+          },
+          "replace_approval_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for an explicit edit after reviewing a pending approval. The exact approval request the person chose to replace on this revision.",
+            "title": "Replace Approval Id"
           },
           "revision": {
             "description": "The revision the person asks to change.",
@@ -18014,6 +18033,65 @@
         "title": "RecordOut",
         "type": "object"
       },
+      "RecurringTicket": {
+        "additionalProperties": false,
+        "description": "A single recurring Jira ticket whose contents are still being decided.\nA reminder needs no source. A real search switches back to the usual card.",
+        "properties": {
+          "details": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "has_time": {
+            "title": "Has Time",
+            "type": "boolean"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9]{1,9}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
+          "reminder": {
+            "title": "Reminder",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "project",
+          "reminder",
+          "has_time"
+        ],
+        "title": "RecurringTicket",
+        "type": "object"
+      },
       "RefineEventIn": {
         "additionalProperties": false,
         "properties": {
@@ -20757,6 +20835,18 @@
             "title": "Ask Before Writes",
             "type": "boolean"
           },
+          "chat_editable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This single card was saved as the current plan for corrections in this chat.",
+            "title": "Chat Editable"
+          },
           "constraints": {
             "description": "The constraints the person stated for the task, in their own words, kept on the card and never crossed, as Never post to Teams (ADR 0083, decision 6). A note says what on the card needs what one rules out, as the Teams notice of an Ask an Approver step, so the person decides. Left out when there are none, as always unless PLANNER_TASK_STATE is on.",
             "items": {
@@ -20818,6 +20908,16 @@
               }
             ],
             "description": "A workflow of the team's with the same name that watches a GitHub repository, so it is the one asked for. Null when there is none."
+          },
+          "ticket": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecurringTicket"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "trace_id": {
             "anyOf": [
@@ -29610,7 +29710,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/changes": {
       "post": {
-        "description": "A change asked for in the chat. The drafter gets the plan as it stands and these words, and its whole new plan becomes the next revision, drafting now. A setting with the same id and kind keeps its value unless the words change it. A deploy approval still waiting is replaced. Any Operator may ask for a change, and so becomes a party to its deploy. 409 when the revision named is not the newest, with the newest revision's number, when it is still drafting, or when it is being deployed or is on Workflows. A deploy that ended with nothing live leaves it a draft to change. The same Idempotency-Key from the same person on this drafted workflow answers it as it is now, with the revision that key made, and makes no other.",
+        "description": "A change asked for in the chat. The drafter gets the plan as it stands and these words, and its whole new plan becomes the next revision, drafting now. A setting with the same id and kind keeps its value unless the words change it. An edit can replace a pending deploy approval only when replace_approval_id identifies that exact request. Any Operator may ask for a change, and so becomes a party to its deploy. 409 for a question, an unclear change, a missing or stale approval confirmation, when the revision named is not the newest, with the newest revision's number, when it is still drafting, or when it is being deployed or is on Workflows. A deploy that ended with nothing live leaves it a draft to change. The same Idempotency-Key from the same person on this drafted workflow answers it as it is now, with the revision that key made, and makes no other.",
         "operationId": "change_drafted_api_v1_drafted_workflows__drafted_id__changes_post",
         "parameters": [
           {

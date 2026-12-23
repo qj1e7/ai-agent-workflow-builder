@@ -154,6 +154,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   const draftedId = operator ? params.get('drafted') || null : null
   const reopening = useDrafted(draftedId ?? '')
   const reopenedDrafted = useRef<string | null>(null)
+  const writingDrafted = useRef<{ id: string | null } | null>(null)
   /** The draft id the newest card wrote in the address, as opposed to one Resume brought here. */
   const written = useRef<string | null>(null)
   const offline = model.data !== undefined && model.data.active === null
@@ -211,7 +212,13 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   const { arriveRevision } = chat
   const newestDrafted = newest ? draftedIn(newest) : null
   useEffect(() => {
-    if (draftedId !== null && newestDrafted === draftedId) reopenedDrafted.current = draftedId
+    // The next answer can arrive before the router applies our own ?drafted=.
+    // Remember the write until the address arrives, then keep that visit marked
+    // as shown until the address clears. Only a fresh link may insert a card.
+    if (draftedId === null || newestDrafted === draftedId || writingDrafted.current?.id === draftedId) {
+      reopenedDrafted.current = draftedId
+    }
+    if (writingDrafted.current?.id === draftedId || wanted !== null || changeId !== null) writingDrafted.current = null
     const step = draftedStep({
       address: draftedId,
       newest: newestDrafted,
@@ -222,19 +229,20 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
     })
     switch (step.do) {
       case 'write':
+        if (writingDrafted.current?.id === step.id) return
+        writingDrafted.current = { id: step.id }
         setParams({ drafted: step.id }, { replace: true })
         return
       case 'clear':
-        reopenedDrafted.current = null
+      case 'gone':
+        if (writingDrafted.current?.id === null) return
+        writingDrafted.current = { id: null }
         setParams({}, { replace: true })
+        if (step.do === 'gone') setProblem(DRAFT_GONE)
         return
       case 'open':
         reopenedDrafted.current = step.id
         if (reopening.data) arriveRevision(step.id, reopening.data.card_revision)
-        return
-      case 'gone':
-        setParams({}, { replace: true })
-        setProblem(DRAFT_GONE)
         return
       case 'nothing':
         return
@@ -312,7 +320,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   }, [newest])
 
   const page: Page = {
-    ask: (words) => chat.sendWords(words),
+    ask: chat.sendWords,
     edit: (words) => {
       chat.type(words)
       setTimeout(() => boxRef.current?.focus(), 0)

@@ -52,6 +52,7 @@ from agent_runtime.task_state import (
     TITLE,
     ZONE,
     constraints_in,
+    title_colons,
     title_in,
 )
 
@@ -98,6 +99,11 @@ KEEPS_THE_REST: Final = re.compile(
     re.IGNORECASE,
 )
 """A clause that says nothing else changes, as "Keep everything else". It changes nothing."""
+KEEP_CLOCK: Final = re.compile(
+    r"(?:(?:keep|leave) (?:the |that )?(?:same )?(?:time|hour|clock)"
+    r"(?: alone| unchanged| as (?:it is|before)| the same)?|(?:at )?(?:the )?same (?:time|hour))",
+    re.I,
+)
 ADDS: Final = re.compile(
     r"^\s*(?:and|also|plus)\b|\b(?:too|as\s+well|also|besides)[\s.!]*$", re.IGNORECASE
 )
@@ -360,15 +366,21 @@ def change_of(words: str) -> _Change | None:
     """What the words change, when every clause of them is a field phrase or only steers, or
     None when any clause is anything else."""
     change = _Change()
+    keep_clock = False
     for raw in _clauses(words):
         clause = TRAILS.sub("", STEERS.sub("", raw.strip())).strip()
         if not clause or KEEPS_THE_REST.match(clause):
+            continue
+        if KEEP_CLOCK.fullmatch(clause):
+            keep_clock = True
             continue
         if ADDS.search(raw) and _search_of(clause) is not None:
             # "And the open ones too" adds to the search, which a replaced phrase can't say.
             return None
         if not _took(clause, change):
             return None
+    if keep_clock and (change.by_hand or (change.when and (change.when.time or change.when.zone))):
+        return None
     return change
 
 
@@ -376,7 +388,12 @@ def _clauses(words: str) -> list[str]:
     """The words cut into clauses, never inside a list of kinds of ticket, so "Bugs and tasks"
     stays one clause."""
     lists = [m.span() for m in TYPES.finditer(words)]
-    cuts = [m for m in CLAUSE_SPLIT.finditer(words) if not any(a < m.start() < b for a, b in lists)]
+    title_marks = title_colons(words)
+    cuts = [
+        m
+        for m in CLAUSE_SPLIT.finditer(words)
+        if m.start() not in title_marks and not any(a < m.start() < b for a, b in lists)
+    ]
     found: list[str] = []
     at = 0
     for cut in cuts:
@@ -848,6 +865,24 @@ def _for_both(
     return Composed(whole, ("project" if change_source else "destination",), (updated,))
 
 
+def delivery_blocked(plan: CurrentPlan) -> bool:
+    return any(
+        rule.kind == "never" and rule.place is None
+        for rule in constraints_in(plan.request, clauses_of(plan.request))
+    )
+
+
+def _asks_for_ticket(task: str) -> bool:
+    """A ticket named in a title or a negative instruction isn't a destination."""
+    if not CREATE_PHRASE.search(task):
+        return False
+    clauses = clauses_of(task)
+    apart = [rule.span for rule in constraints_in(task, clauses)]
+    if title := title_in(task, clauses):
+        apart.append(title.span)
+    return any(not _inside(m.span(), apart) for m in CREATE_PHRASE.finditer(task))
+
+
 def summary_pending(plan: CurrentPlan) -> bool:
     """A single ticket summary still needs a destination. Reading issues in a project does
     not mean the person wants to create a new ticket there."""
@@ -855,12 +890,12 @@ def summary_pending(plan: CurrentPlan) -> bool:
     return (
         not plan.partial
         and len(rows) == len(plan.rows) == 4
-        and rows["look_for"].state == "understood"
+        and rows["look_for"].state in ("understood", "changed")
         and "tickets" in rows["look_for"].text.casefold()
         and rows["do"].state == "understood"
         and rows["do"].text == "Sum them up"
         and rows["where"].state == "missing"
-        and not CREATE_PHRASE.search(plan.request)
+        and not _asks_for_ticket(plan.request)
     )
 
 
@@ -916,10 +951,7 @@ def _summary_ticket(plan: CurrentPlan, words: str) -> Composed | None:
     match = _SUMMARY_TICKET.fullmatch(words)
     if not match or not plan.ask_before_writes:
         return None
-    if any(
-        rule.kind == "never" and rule.place is None
-        for rule in constraints_in(plan.request, clauses_of(plan.request))
-    ):
+    if delivery_blocked(plan):
         return None
     named = match["key"]
     key = source_project(plan) if named.casefold() == "same project" else named

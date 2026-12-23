@@ -620,7 +620,7 @@
           "type": "boolean"
         },
         "changed": {
-          "description": "With request, the names of the task's fields the follow-up changed, never their values: schedule (its day, time or time zone), by_hand, title, project, destination (the new ticket's project), look_for (what the search looks for) or constraint (ADR 0083, decision 9). The turn's trace records them. Empty, and left out, when the answer was read from the message alone.",
+          "description": "With request, the names of the task's fields the follow-up changed, never their values: schedule (its day, time or time zone), by_hand, title, details, project, destination (the new ticket's project), look_for (what the search looks for) or constraint (ADR 0083, decision 9). The turn's trace records them. Empty, and left out, when the answer was read from the message alone.",
           "items": {
             "$ref": "#/$defs/TaskField"
           },
@@ -1745,6 +1745,11 @@
       "additionalProperties": false,
       "description": "A constraint the person stated for the task, kept on the card and never crossed (ADR 0083,\ndecision 6), as \"Never post to Teams\" or \"Ask before creating it\".",
       "properties": {
+        "blocks_delivery": {
+          "description": "This instruction keeps the unfinished report in chat without a destination.",
+          "title": "Blocks Delivery",
+          "type": "boolean"
+        },
         "note": {
           "anyOf": [
             {
@@ -1866,6 +1871,17 @@
           "maxItems": 4,
           "title": "Schedule Choices",
           "type": "array"
+        },
+        "ticket": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecurringTicket"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1949,6 +1965,19 @@
           "maxLength": 600,
           "title": "Approval",
           "type": "string"
+        },
+        "checked_effects": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Checked Effects"
         },
         "live": {
           "description": "Whether it is deployed to live. A draft never runs on its schedule, and nothing it does happens until Deploy to live puts it live.",
@@ -4192,6 +4221,67 @@
       "title": "QuestionAnswer",
       "type": "object"
     },
+    "RecurringTicket": {
+      "additionalProperties": false,
+      "description": "A single recurring Jira ticket whose contents are still being decided.\nA reminder needs no source. A real search switches back to the usual card.",
+      "properties": {
+        "details": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Details"
+        },
+        "has_time": {
+          "title": "Has Time",
+          "type": "boolean"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z][A-Z0-9]{1,9}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Project"
+        },
+        "reminder": {
+          "title": "Reminder",
+          "type": "boolean"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        }
+      },
+      "required": [
+        "project",
+        "reminder",
+        "has_time"
+      ],
+      "title": "RecurringTicket",
+      "type": "object"
+    },
     "RefusedAnswer": {
       "additionalProperties": false,
       "properties": {
@@ -5050,6 +5140,17 @@
           "minItems": 4,
           "title": "Rows",
           "type": "array"
+        },
+        "ticket": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecurringTicket"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -5414,6 +5515,7 @@
         "schedule",
         "by_hand",
         "title",
+        "details",
         "project",
         "destination",
         "look_for",

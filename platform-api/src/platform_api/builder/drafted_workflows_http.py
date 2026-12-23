@@ -216,8 +216,10 @@ async def read_drafted(
     response_model=DraftedWorkflowView,
     description="A change asked for in the chat. The drafter gets the plan as it stands and these "
     "words, and its whole new plan becomes the next revision, drafting now. A setting with the "
-    "same id and kind keeps its value unless the words change it. A deploy approval still waiting "
-    "is replaced. Any Operator may ask for a change, and so becomes a party to its deploy. 409 "
+    "same id and kind keeps its value unless the words change it. An edit can replace a pending "
+    "deploy approval only when replace_approval_id identifies that exact request. Any Operator "
+    "may ask for a change, and so becomes a party to its deploy. 409 for a question, an "
+    "unclear change, a missing or stale approval confirmation, "
     "when the revision named is not the newest, with the newest revision's number, when it is "
     "still drafting, or when it is being deployed or is on Workflows. A deploy that ended with "
     "nothing live leaves it a draft to change. The same Idempotency-Key from the same person on "
@@ -242,6 +244,7 @@ async def change_drafted(
             body.words,
             idempotency_key,
             from_chat=body.from_chat,
+            replace_approval_id=body.replace_approval_id,
         )
     )
 

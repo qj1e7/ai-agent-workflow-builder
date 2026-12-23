@@ -183,8 +183,6 @@ class SettingNow:
     """For the Approvers, a key and a step's number: the block it is for, shown in quotes."""
     writes: bool = False
     """It fills where Propose a change writes, which takes only the team's own Jira projects."""
-    asks: bool = False
-    """For the Approvers: the plan has an Ask an Approver step, so two Approvers can be asked."""
     numbered: bool = False
     """For the Approvers: a step there has a number of records, so it may not ask on each run
     (ADR 0070, section 5). The safety check's report says when it asks."""
@@ -242,7 +240,7 @@ def key_id(block: str) -> str:
 
 def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
     """Every setting of the revision: the plan's, then a write key for each of n8n's own blocks
-    that writes, then who says yes on each run to the writes through our blocks."""
+    that writes, then who says yes on an actual Ask an Approver step."""
     proposes = {b.name for b in plan.blocks if b.type == TYPE_OF["propose"]}
     settings = [
         _from_plan(s, sources.get(s.id), any(f.block in proposes for f in s.fills))
@@ -257,12 +255,11 @@ def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
             )
     writes = [b.name for b in plan.blocks if b.type == TYPE_OF["write"]]
     steps = [b for b in plan.blocks if b.type == TYPE_OF["ask"]]
-    asks = bool(steps)
     numbered = any(number_of(step.parameters) is not None for step in steps)
     given = sources.get(APPROVERS)
     filled = given is not None and given.value in APPROVER_COUNTS
-    filled = filled and (asks or given is not None and given.value == ANY_APPROVER)
-    if writes or (asks and filled):
+    # Only an actual step uses this setting. Deployment approval is independent (ADR 0061).
+    if steps and (writes or filled):
         defaulted = given is not None and given.how == "default"
         mark: Mark = "needed" if not filled else "guessed" if defaulted else "filled"
         settings.append(
@@ -274,7 +271,6 @@ def settings_of(plan: WorkflowPlan, sources: Sources) -> tuple[SettingNow, ...]:
                 mark,
                 given if filled else None,
                 writes[0] if len(writes) == 1 else None,
-                asks=asks,
                 numbered=numbered,
             )
         )
@@ -298,9 +294,8 @@ def counted(plan: WorkflowPlan, sources: Sources) -> WorkflowPlan:
 
 
 def as_read_back(plan: WorkflowPlan, sources: Sources) -> Sources:
-    """The sources of a plan read back from n8n: two Approvers is dropped when a step there asks
-    fewer, as a person who lowered it left it, so their change stands and the card asks again."""
-    if counted(plan, sources) == plan:
+    """Forget a stale approval choice if the step was removed or lowered in n8n."""
+    if any(b.type == TYPE_OF["ask"] for b in plan.blocks) and counted(plan, sources) == plan:
         return sources
     return {k: v for k, v in sources.items() if k != APPROVERS}
 
@@ -452,8 +447,9 @@ def _asking(setting: SettingNow, facts: DrafterFacts, listed_at: str | None) -> 
         case "approvers":
             about = "its writes" if setting.block is None else f"“{setting.block}”"
             words = f"Who approves {about}{'' if setting.numbered else ' on each run'}?"
-            counts = (ANY_APPROVER, TWO_APPROVERS) if setting.asks else (ANY_APPROVER,)
-            return Asking("Approval from", words, tuple(Choice(c, c) for c in counts), None, None)
+            return Asking(
+                "Approval from", words, tuple(Choice(c, c) for c in APPROVER_COUNTS), None, None
+            )
         case "key":
             return Asking(
                 "Key", f"Which write key should “{setting.block}” use?", (), None, KEYS_LATER

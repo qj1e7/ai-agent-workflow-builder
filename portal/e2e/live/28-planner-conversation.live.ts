@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import type { Page } from '@playwright/test'
 import { expect, test } from '../support/test'
-import { homeOf, mockApi } from './support/mockApi'
+import { homeOf, jiraReportPlan, mockApi } from './support/mockApi'
 
 const fixture = (name: string): unknown => JSON.parse(readFileSync(new URL(`../../../contracts/fixtures/${name}.json`, import.meta.url), 'utf8'))
 
@@ -70,6 +70,46 @@ test('a question keeps the card open and only the corrected plan is saved when t
   expect(saved[0]).toMatchObject({ content: { form: { text: request, constraints: original.constraints } } })
 })
 
+test('questions in an open editor leave a new approval alone and a stale edit keeps the words', async ({ page }) => {
+  await open(page)
+  const { drafted_id, revision } = DRAFT
+  const path = '**/api/v1/drafted-workflows/' + drafted_id
+  const pending = fixture('builder/drafted.waiting')
+  let waiting = false
+  const reads: unknown[] = []
+  const changes: unknown[] = []
+  const detail = 'The approval request changed. Check the latest approval before editing. I haven’t changed the draft.'
+  await page.route(path, route => route.fulfill({ json: waiting ? pending : DRAFT }))
+  await page.route('**/api/v1/planner/answer', async route => {
+    reads.push(route.request().postDataJSON())
+    await route.fulfill({ json: {
+      trace_id: null, answer: 'question', text: explanation, draft_focus: { drafted_id, revision },
+      looked_at: ['workflows'], about_software: [], parts: [],
+    } })
+  })
+  await page.route(path + '/changes', async route => {
+    changes.push(route.request().postDataJSON())
+    await route.fulfill({ status: 409, json: { detail } })
+  })
+  await page.goto('/?drafted=' + drafted_id)
+  await page.getByRole('button', { name: 'Ask for a change', exact: true }).last().click()
+  // Another Operator sends this exact revision for approval while the editor stays open.
+  waiting = true
+  const questions = ['Will I need an approver for this?', 'Could you move it to Friday? Please don’t change anything yet.']
+  for (const [index, text] of questions.entries()) {
+    await ask(page, text)
+    await expect(thread(page).getByText(explanation, { exact: true })).toHaveCount(index + 1)
+  }
+  expect(reads).toMatchObject(questions.map(text => ({ text, drafted_id })))
+  expect(changes).toEqual([])
+  const words = 'Move it to 10 am.'
+  await ask(page, words)
+  await expect(page.getByRole('alert').filter({ hasText: detail })).toBeVisible()
+  await expect(box(page)).toHaveValue(words)
+  await expect(page.getByText('Waiting for approval', { exact: true }).first()).toBeVisible()
+  expect(changes).toEqual([{ words, revision }])
+})
+
 test('a saved draft answers questions and retries a lost time change on its precise revision', async ({ page }) => {
   await open(page)
   const id = DRAFT.drafted_id
@@ -119,6 +159,50 @@ test('a saved draft answers questions and retries a lost time change on its prec
   expect(sent).toHaveLength(2)
 })
 
+test('a slow answer keeps the task, times the wait and retries only the same question', async ({ page }) => {
+  await open(page)
+  const sent: { text: string; chat: string }[] = []
+  const rows = PLAN.rows.map(row => {
+    if (row.kind === 'where') return { ...row, text: '', state: 'missing', note: null }
+    if (row.kind === 'do') return { ...row, text: 'Sum them up', state: 'understood', note: null }
+    return row
+  })
+  let release = (): void => undefined
+  const waiting = new Promise<void>(resolve => { release = resolve })
+  await page.route('**/api/v1/planner/answer', async route => {
+    sent.push(route.request().postDataJSON() as { text: string; chat: string })
+    if (sent.length === 2) await waiting
+    const json = sent.length === 1
+      ? { ...PLAN, rows, name: 'Monday triage', chat_editable: true, similar: null }
+      : sent.length === 2 ? fixture('planner/answer.offline.too_slow') : aside
+    await route.fulfill({ json })
+  })
+  await page.goto('/')
+  await ask(page, TASK)
+  await expect(thread(page)).toContainText('Monday triage')
+  await ask(page, question)
+  try {
+    await expect(thread(page)).toContainText('Waiting for a reply…', { timeout: 5000 })
+    await expect(thread(page)).toContainText('return to Home without resending', { timeout: 11000 })
+  } finally {
+    release()
+  }
+  const failed = thread(page).locator(':scope > li').last()
+  await expect(failed).toContainText('I kept “Monday triage”')
+  await expect(failed.getByRole('button', { name: /Build it with any n8n block/ })).toHaveCount(0)
+  await box(page).fill('Unfinished next question')
+  await failed.getByRole('button', { name: 'Try again', exact: true }).click()
+  await expect(thread(page)).toContainText(explanation)
+  await expect(box(page)).toHaveValue('Unfinished next question')
+  expect(sent.map(s => s.text)).toEqual([TASK, question, question])
+  expect(sent[2]?.chat).toBe(sent[0]?.chat)
+  const measures = await page.evaluate(() => performance.getEntriesByType('measure')
+    .filter(m => m.name.startsWith('planner.'))
+    .map(m => [m.name, Math.round(m.duration), ((m as PerformanceMeasure).detail as { route: string } | null)?.route] as const))
+  expect(measures.some(([key, duration, route]) => key === 'planner.response' && duration >= 8000 && route === 'offline')).toBe(true)
+  expect(measures.some(([key, , route]) => key === 'planner.actionable' && route === 'offline')).toBe(false)
+})
+
 test('the message limit explains the wait and keeps the original words ready to send', async ({ page }) => {
   await open(page)
   const sent: string[] = []
@@ -149,7 +233,7 @@ test('a Teams exception must be chosen on the current plan, even after a yes in 
     if (!json) throw new Error('Unexpected Planner request')
     await route.fulfill({ json })
   })
-  const plan = { decision: 'use_one', reason: '', questions: [], agents: [{ card: { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }, values: {} }] }
+  const plan = jiraReportPlan('MOCK')
   await page.route('**/api/v1/builder/plan', route => route.fulfill({ json: plan }))
   await page.goto('/')
   await ask(page, TASK)
@@ -420,7 +504,12 @@ test('a weekly report keeps its clock when the day is chosen later', async ({ pa
   const rows = reportRows('MOCK').map(row => row.kind === 'schedule' ? { ...row, text: 'Weekly at 9 am Singapore time' } : row)
   const plans: unknown[] = []
   await page.route('**/api/v1/tools', route => route.fulfill({ json: { ...(fixture('cards/tools') as object), jira_projects: ['MOCK'] } }))
-  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: { ...PLAN, rows, request, name: 'TEST - please ignore', similar: null } }))
+  const sent: { text: string; chat: string; release_plan?: boolean }[] = []
+  await page.route('**/api/v1/planner/answer', route => {
+    sent.push(route.request().postDataJSON() as typeof sent[number])
+    const corrected = sent.length === 2 ? { rows: reportRows('MOCK'), request: request.replace('Weekly', 'Every Monday') } : { rows, request }
+    return route.fulfill({ json: { ...PLAN, ...corrected, name: 'TEST - please ignore', similar: null } })
+  })
   await page.route('**/api/v1/builder/plan', async route => {
     plans.push(route.request().postDataJSON())
     await route.abort()
@@ -434,6 +523,8 @@ test('a weekly report keeps its clock when the day is chosen later', async ({ pa
   await expect(when).not.toContainText('At what time?')
   await when.getByRole('button', { name: 'Monday', exact: true }).press('Enter')
   await expect(when).toContainText('Every Monday at 9:00, Singapore time')
+  expect(sent[1]).toMatchObject({ text: 'Every Monday at 09:00.', chat: sent[0]?.chat })
+  expect(sent[1]?.release_plan).toBeFalsy()
   await expect(when).not.toContainText('Which day?')
   await expect(chat).toContainText('Where should the result go?')
   await expect(chat).toContainText('Pick 1 more to finish')
@@ -603,8 +694,7 @@ for (const pick of ['MOCK', 'OPS']) {
     })
     await page.route('**/api/v1/builder/plan', route => {
       plans.push(route.request().postDataJSON())
-      const card = { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }
-      return route.fulfill({ json: { decision: 'use_one', reason: '', questions: [], agents: [{ card, values: {} }] } })
+      return route.fulfill({ json: jiraReportPlan(pick) })
     })
     await page.goto('/')
     await ask(page, 'Every weekday at 3pm, find bug tickets in MOCK with no update for 10 days and create one ticket that lists them')
@@ -652,8 +742,7 @@ for (const [kind, pick] of [['summary', 'MOCK'], ['summary', 'OPS'], ['list', 'O
     const plans: unknown[] = []
     await page.route('**/api/v1/builder/plan', async route => {
       plans.push(route.request().postDataJSON())
-      const card = { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }
-      await route.fulfill({ json: { decision: 'use_one', reason: '', questions: [], agents: [{ card, values: {} }] } })
+      await route.fulfill({ json: jiraReportPlan(pick) })
     })
     await page.goto('/')
     await ask(page, `Put the ${kind} in one new Jira ticket in OPS.`)
@@ -689,8 +778,7 @@ test('a report in a known project waits for the destination before building any 
   await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: replies.shift() }))
   await page.route('**/api/v1/builder/plan', async route => {
     plans.push(route.request().postDataJSON())
-    const card = { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }
-    await route.fulfill({ json: { decision: 'use_one', reason: '', questions: [], agents: [{ card, values: {} }] } })
+    await route.fulfill({ json: jiraReportPlan('MOCK') })
   })
   await page.goto('/')
   await ask(page, 'TEST - please ignore. Summarise open bugs in MOCK every Monday at 9 am.')
@@ -720,8 +808,7 @@ for (const failure of ['model response', 'HTTP error']) {
         return
       }
       await waiting
-      const card = { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }
-      await route.fulfill({ json: { decision: 'use_one', reason: '', questions: [], agents: [{ card, values: {} }] } })
+      await route.fulfill({ json: jiraReportPlan('MOCK') })
     })
     await page.goto('/')
     await ask(page, TASK)
@@ -756,7 +843,7 @@ test('a slow plan finishing above a short follow-up keeps the newest answer in v
   await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: replies.shift() }))
   let release = (): void => undefined
   const waiting = new Promise<void>(resolve => { release = resolve })
-  const plan = { decision: 'use_one', reason: '', questions: [], agents: [{ card: { card_id: 'test', name: 'TEST - please ignore', inputs: [], blocks: [{ tool: 'jira.create_ticket', say: 'Create a ticket' }] }, values: {} }] }
+  const plan = jiraReportPlan('MOCK')
   await page.route('**/api/v1/builder/plan', async route => {
     await waiting
     await route.fulfill({ json: plan })

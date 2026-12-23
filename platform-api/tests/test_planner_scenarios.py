@@ -26,12 +26,14 @@ from platform_api.orchestration import (
     Answered,
     CantAnswer,
     CantRow,
+    Constraint,
     EditAnswer,
     FreeReplyAnswer,
     ModelProblem,
     PauseAnswer,
     PreviousTurn,
     QuestionAnswer,
+    RecurringTicket,
     RefusedAnswer,
     RequestPart,
     ScheduleBook,
@@ -530,6 +532,70 @@ async def test_c10_a_follow_up_the_drafter_builds_gets_the_whole_request(chat: C
 
     assert reply["answer"] == "draft_started" and reply["drafted_id"] is not None
     assert [words for words, _, _ in chat.drafter.asked] == [f"{MAIL_WORDS} {FOLLOW_UP}"]
+
+
+@pytest.mark.parametrize("chat", [True], indirect=True)
+async def test_an_unresolved_follow_up_cannot_start_an_unrelated_draft(chat: Chat):
+    chat_id = str(uuid.uuid4())
+
+    async def send(text: str) -> dict[str, Any]:
+        response = await chat.client.post(
+            ANSWER, json={"text": text, "chat": chat_id}, headers={"X-Dev-User": "carol"}
+        )
+        assert response.status_code == 200
+        return cast(dict[str, Any], response.json())
+
+    chat.answers.result = a_task(KAN_CARD)
+    card = await send(TASK)
+    assert card["chat_editable"] is True
+    chat.answers.result = mail_task()
+    result = await send("Send the summary to Teams.")
+    assert result["answer"] == "reply" and result["context"] == "plan"
+    assert "Weekly review" in result["text"]
+    assert chat.drafter.asked == [] and await chat.kept() == []
+    # A deliberate new task still has its own workflow.
+    chat.answers.result = Answered(
+        answer=FreeReplyAnswer(form="answer", text="OK", context="reset")
+    )
+    await send("Start over.")
+    chat.answers.result = mail_task()
+    fresh = await send(MAIL_WORDS)
+    assert fresh["answer"] == "draft_started"
+    await chat.drafted.settle()
+    assert len(await chat.kept()) == 1
+
+
+@pytest.mark.parametrize("chat", [True], indirect=True)
+async def test_a_reminder_needs_all_fields_and_a_private_summary_has_no_draft_link(chat: Chat):
+    chat_id = str(uuid.uuid4())
+
+    async def send(card: SetupCardAnswer, words: str) -> dict[str, Any]:
+        chat.answers.result = Answered(answer=card, request=words)
+        response = await chat.client.post(
+            ANSWER, json={"text": "Weekly review", "chat": chat_id}, headers={"X-Dev-User": "carol"}
+        )
+        assert response.status_code == 200, response.text
+        return cast(dict[str, Any], response.json())
+
+    words = (
+        "Every Friday at 09:00 Singapore time, create one reminder ticket in Jira project KAN. "
+        "Call it Weekly review. No need to ask anyone."
+    )
+    ticket = RecurringTicket(project="KAN", reminder=True, title="Weekly review", has_time=True)
+    for change in ({"reminder": False}, {"title": None}, {"project": None}, {"has_time": False}):
+        partial = KAN_CARD.model_copy(update={"ticket": ticket.model_copy(update=change)})
+        assert not (await send(partial, words)).get("draft_words")
+    full = KAN_CARD.model_copy(update={"ticket": ticket, "ask_before_writes": False})
+    ready = await send(full, words)
+    assert ready["chat_editable"] and ready["draft_words"] == words
+    assert ready["ticket"]["project"] == "KAN"
+    facts = chat.answers.facts[-1]
+    assert facts and facts.current_plan and facts.current_plan.ticket
+    assert facts.current_plan.ticket.has_time is False
+    rule = Constraint(text="Don't send anything", blocks_delivery=True)
+    private = KAN_CARD.model_copy(update={"constraints": [rule]})
+    assert not (await send(private, "Keep this here.")).get("draft_words")
+    assert chat.drafter.asked == [] and await chat.kept() == []
 
 
 # C11: the response is lost after the draft is made, then Retry is clicked twice.

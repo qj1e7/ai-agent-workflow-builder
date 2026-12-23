@@ -7,7 +7,7 @@ go through the full reader. Its interpretation must still match the fields the p
 
 import re
 
-from agent_runtime.composed import Composed, schedule_in
+from agent_runtime.composed import Composed, schedule_in, summary_pending
 from agent_runtime.contract import (
     Answered,
     AnswerRequest,
@@ -24,6 +24,7 @@ from agent_runtime.contract import (
 )
 from agent_runtime.parts import all_answered, all_asked
 from agent_runtime.reading import clauses_of, render_schedule, schedule_clashes
+from agent_runtime.reminders import revised_ticket
 from agent_runtime.task_state import (
     TEAM_ZONE,
     TEAMS_NOTICE,
@@ -53,7 +54,13 @@ def _constraints(plan: CurrentPlan, task: str) -> list[Constraint] | None:
         if c.said not in plan.restrictions:
             continue
         notice = c.kind == "never" and c.place == "Teams" and plan.ask_before_writes
-        kept.append(Constraint(text=c.said, note=TEAMS_NOTICE if notice else None))
+        kept.append(
+            Constraint(
+                text=c.said,
+                note=TEAMS_NOTICE if notice else None,
+                blocks_delivery=c.kind == "never" and c.place is None and summary_pending(plan),
+            )
+        )
     if [c.text for c in kept] != plan.restrictions or any(c.note for c in kept) != plan.conflict:
         return None
     return kept
@@ -82,6 +89,8 @@ def revise_details(request: AnswerRequest, plan: CurrentPlan, change: Composed) 
     if plan.partial or not request.changes_workflows:
         return None
     if fields - {"title", "schedule", "by_hand"} and not change.filled:
+        if plan.ticket:
+            return clarify(request, "I’ve kept the ticket as it is. Which part should change?")
         return None
     task = change.request
     name = plan.name
@@ -101,6 +110,8 @@ def revise_details(request: AnswerRequest, plan: CurrentPlan, change: Composed) 
         if isinstance(when, Answered):
             return when
         rows = [when if row.kind == "schedule" else row for row in rows]
+    if plan.ticket and (ticket := revised_ticket(plan, rows, name, task, list(change.changed))):
+        return clarify(request, ticket) if isinstance(ticket, str) else ticket
     kept = _constraints(plan, task)
     if kept is None:
         return clarify(request, "I couldn’t keep all your restrictions. Which part should change?")

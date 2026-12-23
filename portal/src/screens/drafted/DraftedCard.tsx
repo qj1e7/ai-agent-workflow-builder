@@ -1,4 +1,4 @@
-import { Fragment, useContext } from 'react'
+import { Fragment, useContext, useEffect } from 'react'
 import { useDrafted } from '../../api/draftedQueries'
 import type { DraftedWorkflowView } from '../../api/types'
 import { Button } from '../../ui/Button'
@@ -6,6 +6,7 @@ import { Card } from '../../ui/Card'
 import { OpenButton } from '../../ui/OpenItem'
 import { OpensInPanel } from '../../ui/sidePanel'
 import { AskTheTeam } from '../home/AskTheTeam'
+import { recordDraft } from '../home/plannerTiming'
 import { useShowBesideOnWide } from '../home/autoOpen'
 import { offerLabel } from '../home/answers'
 import { useAsker } from '../home/asker'
@@ -93,6 +94,7 @@ export function DraftedCard({ draftedId, revision, pressed = null }: { draftedId
   const query = useDrafted(draftedId)
   const opener = useContext(OpensInPanel)
   const view = query.data
+  useEffect(() => recordDraft(pressed, revision, view), [pressed, revision, view])
   if (view === undefined) {
     return (
       <Card title="Drafting it as an n8n workflow" pill={<Head view={{ state: 'drafting' }} revision={revision} />}>

@@ -39,7 +39,14 @@ from agent_runtime.planner import (
     said_in,
     visible_words,
 )
-from agent_runtime.task_state import BY_HAND_ROW, MANUAL, TEAM_ZONE, task_state_on, title_in
+from agent_runtime.task_state import (
+    BY_HAND_ROW,
+    MANUAL,
+    TEAM_ZONE,
+    task_state_on,
+    title_colons,
+    title_in,
+)
 
 
 def _per_task_state[**P, R](read: Callable[P, R]) -> Callable[P, R]:
@@ -3025,7 +3032,8 @@ def _clause_ends(text: str) -> list[tuple[int, int]]:
         (m.start(), m.end()) for m in JOIN.finditer(text) if not _schedule_token(m.group("next"))
     ]
     left = [m.span() for m in LEFT_OUT.finditer(text)]
-    ends = [(m.start(), m.end()) for m in CLAUSE_END.finditer(text)] + joins
+    title_marks = title_colons(text)
+    ends = [m.span() for m in CLAUSE_END.finditer(text) if m.start() not in title_marks] + joins
     return sorted(end for end in ends if not any(a < end[0] < b for a, b in left))
 
 

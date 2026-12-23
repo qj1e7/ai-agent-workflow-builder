@@ -38,6 +38,14 @@ describe('a long paste in the Planner’s box (review F22)', () => {
     expect(overLimit(`  ${'a'.repeat(BOX_LIMIT)}  `)).toBe(0)
     expect(draw('a'.repeat(BOX_LIMIT))).not.toContain('too long')
   })
+
+  it.each([1999, 2000, 2001])('P12: counts %i Unicode code points like the API and keeps the original paste', (count) => {
+    const words = 'a'.repeat(count - 1) + '🛠'
+    const html = draw(words)
+    expect(html).toContain(words)
+    expect(overLimit('  ' + words + '\n')).toBe(Math.max(count - 2000, 0))
+    expect(html.includes('aria-invalid="true"')).toBe(count > 2000)
+  })
 })
 
 describe('the Planner box foot', () => {

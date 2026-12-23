@@ -20,13 +20,14 @@ import { asksOnCard, cantOnCard, crossesInstead, crossesOnCard, followedNothing,
 import { PartsList, type Part } from './PartsList'
 import { SetupCard, type CardStart } from './SetupCard'
 import { AskPlanner, CardLive, NewestAnswer, useMainButton } from './primary'
+import { TicketCard } from './TicketCard'
 import { AddToWatchlist, WhichSoftware } from './WatchlistCard'
 import { SoftwareActions } from './WatchlistActions'
 import { ExplainAnswer } from '../explain/ExplainAnswer'
 import { RemoveSoftwareAnswer } from './RemoveSoftware'
 import { AnyBlockLink } from '../drafted/AnyBlockLink'
 import { HandsOver } from './handOver'
-import { readFailed } from './threadState'
+import { readFailed, type ReadRetry } from './threadState'
 import { DraftedCard } from '../drafted/DraftedCard'
 import partsStyles from './PartsList.module.css'
 import styles from './Planner.module.css'
@@ -34,7 +35,7 @@ import styles from './Planner.module.css'
 /** What a card can ask the page to do. Both go through the Planner or the box, so nothing here reaches a set-up on its own. */
 export interface Page {
   /** Sends words to the Planner as a new question. */
-  readonly ask: (text: string) => void
+  readonly ask: (text: string, retryRead?: ReadRetry) => void
   /** Puts words back in the box for the person to change. */
   readonly edit: (text: string) => void
   /** Puts focus back in the box, as when they back out of a card. */
@@ -62,8 +63,9 @@ export function startOf(reply: SetupCardReply | PartReply, typed: string, offere
 /** A set-up card, and a part answer as one: what it can’t do is a cross on the card itself, with Ask the team. */
 export function SetupCardAnswer({ reply, typed, anyBlock }: { reply: SetupCardReply | PartReply; typed: string; anyBlock?: ReactNode }) {
   const ask = useContext(AskPlanner)
-  const canCorrect = reply.answer === 'setup_card' && !!reply.request && !reply.also
-  return <SetupCard start={startOf(reply, typed)} anyBlock={anyBlock} correctProject={canCorrect ? ask : null} />
+  if (reply.answer === 'setup_card' && reply.ticket && !reply.also) return <TicketCard reply={reply} />
+  const canCorrect = reply.answer === 'setup_card' && (reply.chat_editable ?? !!reply.request) && !reply.also
+  return <SetupCard start={startOf(reply, typed)} anyBlock={anyBlock} correctPlan={canCorrect ? ask : null} />
 }
 
 /**
@@ -540,7 +542,7 @@ export const EDIT_FIRST = 'Change it first'
  * box, and the drafter can take the same words, so a timeout never leaves them retyping a long request (review F30). The platform
  * offers no starter then, as nothing ties one to their task (C16). When the same words failed just before, Change it first leads.
  */
-export function OfflineAnswer({ reply, typed = '', page = null, again = false }: { reply: OfflineReply; typed?: string; page?: Page | null; again?: boolean }) {
+export function OfflineAnswer({ reply, typed = '', page = null, again = false, retryRead = null }: { reply: OfflineReply; typed?: string; page?: Page | null; again?: boolean; retryRead?: ReadRetry | null }) {
   const main = useMainButton()
   const admin = canChangeSettings(useMe().data)
   const button = admin ? MODEL_BUTTON[reply.why] : undefined
@@ -549,24 +551,26 @@ export function OfflineAnswer({ reply, typed = '', page = null, again = false }:
     <>
       {retry ? (
         <>
+          {retryRead && 'planId' in retryRead ? <p>I kept “{retryRead.name}” in this chat. Try again to ask about that plan.</p> : null}
+          {retryRead && 'draftedId' in retryRead ? <p>Try again checks the same draft. It won’t make a change.</p> : null}
           <div className={styles['buttons']}>
             {again ? (
               <>
                 <Button variant={main} onClick={() => page.edit(typed)}>
                   {EDIT_FIRST}
                 </Button>
-                <Button onClick={() => page.ask(typed)}>{TRY_AGAIN}</Button>
+                <Button onClick={() => page.ask(typed, retryRead ?? undefined)}>{TRY_AGAIN}</Button>
               </>
             ) : (
               <>
-                <Button variant={main} onClick={() => page.ask(typed)}>
+                <Button variant={main} onClick={() => page.ask(typed, retryRead ?? undefined)}>
                   {TRY_AGAIN}
                 </Button>
                 <Button onClick={() => page.edit(typed)}>{EDIT_FIRST}</Button>
               </>
             )}
           </div>
-          <AnyBlockLink words={typed} />
+          {retryRead ? null : <AnyBlockLink words={typed} />}
         </>
       ) : null}
       {reply.starters.length > 0 ? (
@@ -681,10 +685,11 @@ interface AnswerProps {
   readonly pressed?: number | null
   /** Whether it is a second failed read in a row of the same words (failedAgain in threadState). */
   readonly again?: boolean
+  readonly retryRead?: ReadRetry | null
 }
 
 /** The body of one Planner answer, past its sentence. The state answers are in StateAnswers, and the edit card draws its own sentence. */
-export function Answer({ reply, typed, page, focus = null, pressed = null, again = false }: AnswerProps) {
+export function Answer({ reply, typed, page, focus = null, pressed = null, again = false, retryRead = null }: AnswerProps) {
   const asker = useAsker()
   switch (reply.answer) {
     case 'setup_card':
@@ -726,7 +731,7 @@ export function Answer({ reply, typed, page, focus = null, pressed = null, again
     case 'ideas':
       return <IdeasAnswer page={page} />
     case 'offline':
-      return asker === 'operator' ? <OfflineAnswer reply={reply} typed={typed} page={page} again={again} /> : null
+      return asker === 'operator' ? <OfflineAnswer reply={reply} typed={typed} page={page} again={again} retryRead={retryRead} /> : null
     case 'question': {
       const names = questionActions(reply, asker)
       if (names.length === 0) return <LookedAt sections={reply.looked_at} />

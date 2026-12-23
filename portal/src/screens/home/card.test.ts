@@ -67,6 +67,7 @@ import {
   reusedAgents,
   rowBlockers,
   savedCopyOf,
+  scheduleCorrection,
   scheduleOf,
   setUp,
   valueOf,
@@ -131,11 +132,12 @@ const partWords = (part: Pick<Row, 'kind' | 'text'>) => `${ROW_LABEL[part.kind]}
 const readTeams = (): Form => read(TEAMS, 'Post a summary of stale tickets in Teams')
 const partRead = (_kind: RowKind, _text: string, state: RowState, note: string | null = null): PartResult =>
   state === 'understood' ? { state: 'fits' } : { state: 'cant_do', ...(note === null ? {} : { note }) }
-const NOT_CHECKED = 'I couldn’t check your new words just now. Change them to try again.'
+const NOT_CHECKED = 'I couldn’t check this field just now. Your words are still here.'
 const CAN = 'I can only read Jira tickets, sum up what I find, check software for new releases, create a Jira ticket after a yes, and ask Approvers for a yes in Teams.'
 const fixed = (form: Form, index: number, text: string): Form => {
   const kind = form.rows[index]?.kind ?? 'where'
-  return afterPartCheck(changeRow(form, index, text), { kind, text }, partRead(kind, text, 'understood'))
+  const changed = changeRow(form, index, text)
+  return afterPartCheck(changed, changed.rows[index] as Row, partRead(kind, text, 'understood'))
 }
 const agentOf = (answer: PlanOut, form: Form): PlanAgent => {
   const view = planView(answer, form.rows)
@@ -181,21 +183,36 @@ describe('step 2, check what I understood', () => {
   })
 
   it('clears a changed can’t-do part only when the Planner reads the new words as something it can do', () => {
-    const cleared = afterPartCheck(changeRow(readTeams(), 3, 'Jira project MOCK'), { kind: 'where', text: 'Jira project MOCK' }, partRead('where', 'Jira project MOCK', 'understood'))
+    const cleared = fixed(readTeams(), 3, 'Jira project MOCK')
     expect(cleared.rows[3]).toMatchObject({ text: 'Jira project MOCK', state: 'edited', note: null })
     expect(cleared.rows[3]?.planner?.text).toBe('Post it in Teams')
     const words = 'Post it in the team’s Teams channel'
-    const still = afterPartCheck(changeRow(readTeams(), 3, words), { kind: 'where', text: words }, partRead('where', words, 'cant_do', 'I can’t post it in the team’s Teams channel yet.'))
+    const changed = changeRow(readTeams(), 3, words)
+    const still = afterPartCheck(changed, changed.rows[3] as Row, partRead('where', words, 'cant_do', 'I can’t post it in the team’s Teams channel yet.'))
     expect(still.rows[3]).toMatchObject({ text: words, state: 'cant_do', note: 'I can’t post it in the team’s Teams channel yet.' })
     expect(rowBlockers(still.rows)).toContainEqual({ index: 3, words: 'you change what I can’t do' })
   })
 
-  it('keeps the part red when the Planner could not check the new words, and drops an answer for words changed since', () => {
+  it('leaves an unavailable check retryable, keeps the text and blocks setup until it fits', () => {
+    const checking = changeRow(enterWhen(read(ROWS)), 3, 'Jira project ABC')
+    const part = checking.rows[3] as Row
+    const failed = afterPartCheck(checking, part, null)
+    expect(failed.rows[3]).toMatchObject({ state: 'unchecked', text: part.text, note: NOT_CHECKED })
+    expect(cardBlockers(failed.rows)).toHaveLength(1)
+    expect(leftWords(setupLeft(failed, TICKET_PLAN))).toBe('Retry the field check to continue.')
+    const retry = changeRow(failed, 3, part.text)
+    expect(retry.rows[3]).toMatchObject({ state: 'checking', text: part.text })
+    expect(afterPartCheck(retry, retry.rows[3] as Row, { state: 'fits' }).rows[3]?.state).toBe('edited')
+  })
+
+  it('ignores a late answer even if the same words are entered a second time', () => {
     const checking = changeRow(readTeams(), 3, 'Jira project MOCK')
-    const part = { kind: 'where', text: 'Jira project MOCK' } as const
-    expect(afterPartCheck(checking, part, null).rows[3]).toMatchObject({ state: 'cant_do', note: NOT_CHECKED })
-    const changedAgain = changeRow(checking, 3, 'Jira project ABC')
-    expect(afterPartCheck(changedAgain, part, partRead('where', 'Jira project MOCK', 'understood'))).toEqual(changedAgain)
+    const first = checking.rows[3] as Row
+    const other = changeRow(checking, 3, 'Jira project ABC')
+    expect(afterPartCheck(other, first, { state: 'fits' })).toEqual(other)
+    const same = changeRow(other, 3, first.text)
+    expect(afterPartCheck(same, first, { state: 'fits' })).toEqual(same)
+    expect(afterPartCheck(same, first, null)).toEqual(same)
   })
 
   it('sends “Where it goes” changed to a Teams channel post back to the Planner, and keeps it red when the tools can’t do it', () => {
@@ -205,7 +222,7 @@ describe('step 2, check what I understood', () => {
     expect(form.rows[3]).toMatchObject({ text: words, state: 'checking', note: null })
     expect(form.rows.filter((row) => row.state === 'checking').map(partWords)).toEqual([`Where it goes: ${words}`])
     expect(nextBlockers(form, null).words).toBe('Next opens when I’ve checked your new words.')
-    const checked = afterPartCheck(form, { kind: 'where', text: words }, partRead('where', words, 'cant_do', note))
+    const checked = afterPartCheck(form, form.rows[3] as Row, partRead('where', words, 'cant_do', note))
     expect(checked.rows[3]).toMatchObject({ text: words, state: 'cant_do', note })
     expect(nextBlockers(checked, null).words).toBe('Next opens when you change what I can’t do.')
     expect(checkedRows({ ...enterWhen(checked), step: 4 }).map((row) => row.words)).not.toContain(`Where it goes: ${words}. You changed this.`)
@@ -221,7 +238,7 @@ describe('step 2, check what I understood', () => {
     expect(form.rows.filter((row) => row.state === 'checking').map(partWords)).toEqual([`Does: ${words}`])
     expect(taskWithoutSchedule(form.rows)).toContain(words)
     expect(nextBlockers(form, null).words).toBe('Next opens when I’ve checked your new words.')
-    const checked = afterPartCheck(form, { kind: 'do', text: words }, partRead('do', words, 'cant_do', note))
+    const checked = afterPartCheck(form, form.rows[2] as Row, partRead('do', words, 'cant_do', note))
     expect(checked.rows[2]).toMatchObject({ state: 'cant_do', note })
     expect(rowBlockers(checked.rows)).toEqual([{ index: 2, words: 'you change what I can’t do' }])
   })
@@ -229,7 +246,7 @@ describe('step 2, check what I understood', () => {
   it('checks a part that was understood too, and shows it as changed by you once the Planner can do it', () => {
     const form = changeRow(read(ROWS), 3, 'Jira project ABC')
     expect(form.rows[3]).toMatchObject({ text: 'Jira project ABC', state: 'checking' })
-    expect(afterPartCheck(form, { kind: 'where', text: 'Jira project ABC' }, partRead('where', 'Jira project ABC', 'understood')).rows[3]).toMatchObject({ state: 'edited', note: null })
+    expect(afterPartCheck(form, form.rows[3] as Row, partRead('where', 'Jira project ABC', 'understood')).rows[3]).toMatchObject({ state: 'edited', note: null })
   })
 
   it('leaves out a part only when another of its kind stays', () => {
@@ -366,6 +383,21 @@ describe('step 3, when it runs', () => {
     expect(whenProblems({ often: 'week', day: '', at: '09:00', filledFrom: null })).toEqual({ day: 'Choose a day.' })
     expect(whenProblems({ often: 'weekdays', day: '', at: '09:03', filledFrom: null }).at).toBe('Pick a time on a 5-minute step, such as 9:00.')
     expect(whenProblems({ often: 'weekdays', day: '', at: '15:00', filledFrom: null })).toEqual({})
+  })
+
+  it.each([
+    ['Every weekday at 9 am', 'Every weekday at 09:00.'],
+    ['Friday at 9 am Singapore time', 'Every Friday at 09:00.'],
+    ['Every day at 12:15', 'Every day at 12:15.'],
+    ['Every Thursday at 17:05', 'Every Thursday at 17:05.'],
+    ['Only when I run it', 'Only run it manually.'],
+    ['Friday at 9', null],
+    ['Every weekday', null],
+    ['Weekly at 9 am', null],
+    ['Every day at 09:01', null],
+    ['At 9 am', null],
+  ])('sends only a complete schedule correction for “%s”', (text, expected) => {
+    expect(scheduleCorrection(readWhen(text))).toBe(expected)
   })
 
   it('says the schedule and sends the platform its day', () => {
@@ -579,10 +611,18 @@ describe('a draft', () => {
     expect(restoreDraft(saved(2, content)).form.carriedOn).toBe(true)
   })
 
-  it('saves a part still being checked as one I can’t do yet, so the reopened draft asks again', () => {
+  it('keeps a no-delivery instruction on a reopened draft and rejects malformed restrictions', () => {
+    const constraints = [{ text: 'Keep this here.', blocks_delivery: true }]
+    const content = draftContent({ ...read(ROWS), constraints }, null)
+    expect(restoreDraft(saved(2, content)).form.constraints).toEqual(constraints)
+    const bad = { ...read(ROWS), constraints: [{ ...constraints[0], blocks_delivery: 'false' }] }
+    expect(restoreDraft(saved(2, { form: bad })).form.rows).toEqual([])
+  })
+
+  it('keeps an unfinished check retryable after a saved draft is reopened', () => {
     const checking = changeRow(readTeams(), 3, 'Jira project MOCK')
     const content = JSON.parse(JSON.stringify(draftContent(checking, null))) as Record<string, unknown>
-    expect(restoreDraft(saved(2, content)).form.rows[3]).toMatchObject({ text: 'Jira project MOCK', state: 'cant_do', note: NOT_CHECKED })
+    expect(restoreDraft(saved(2, content)).form.rows[3]).toMatchObject({ text: 'Jira project MOCK', state: 'unchecked', note: NOT_CHECKED })
   })
 
   it('keeps the name at the top, from what was typed, the plan, or the task', () => {
@@ -677,12 +717,12 @@ describe('the Planner’s set-up card', () => {
     })
   })
 
-  it('checks a changed part again: a part that fits becomes yours, and one that does not, or gets no answer, stays one I can’t do', () => {
+  it('distinguishes a confirmed edit, an unsupported edit and a check that got no answer', () => {
     const edited = changeRow(fresh(), 2, 'Sum them up in two tickets')
     const part = edited.rows[2] as Row
     expect(afterPartCheck(edited, part, { state: 'fits' }).rows[2]).toMatchObject({ state: 'edited', note: null })
     expect(afterPartCheck(edited, part, checkCant as never).rows[2]).toMatchObject({ state: 'cant_do' })
-    expect(afterPartCheck(edited, part, null).rows[2]).toMatchObject({ state: 'cant_do', note: NOT_CHECKED })
+    expect(afterPartCheck(edited, part, null).rows[2]).toMatchObject({ state: 'unchecked', note: NOT_CHECKED })
   })
 
   describe('nextQuestion', () => {
@@ -783,6 +823,27 @@ describe('the Planner’s set-up card', () => {
       expect(conflictingReportProjects(chooseProject(form, 'OPS_DEV').rows)).toEqual(['MOCK', 'OPS_DEV'])
       expect(needsTicketProject(clearProject(picked).rows)).toBe(true)
       expect(conflictingReportProjects(chooseProject(clearProject(picked), 'MOCK').rows)).toBeNull()
+    })
+
+    it('requires the checked Jira report to search there and propose one ticket, even when reusing a saved agent', () => {
+      const rows = cardFrom('Bug report', [missing('schedule'), missing('look_for', 'Open bug tickets in MOCK'), missing('do', 'Create one ticket that sums them up'), missing('where', 'Jira project MOCK')], '').rows
+      if (CLEAN_DRAFT.decision !== 'new_agent') throw Error('Expected a drafted card')
+      const search = { say: 'Find open bugs.', tool: 'jira.search' }
+      const write = { say: 'Propose a ticket.', tool: 'jira.create_ticket' }
+      const read = { say: 'Read each one.', tool: 'jira.read_ticket' }
+      const summary = { say: 'Write the summary.', tool: null }
+      const other = { say: 'Check releases.', tool: 'github.read_releases' }
+      const view = (blocks: NonNullable<typeof CLEAN_DRAFT.draft.blocks>, project = 'MOCK') =>
+        planView({ ...CLEAN_DRAFT, draft: { ...CLEAN_DRAFT.draft, blocks }, project }, rows)
+      expect(view([search, read, summary, write]).kind).toBe('agents')
+      expect(view([search, write], 'OPS').kind).toBe('trouble')
+      const unrelated = planView(USE_ONE, rows)
+      if (unrelated.kind !== 'trouble') throw Error('An unrelated agent should stop setup')
+      expect(unrelated.message).toContain('MOCK')
+      for (const blocks of [[write], [search], [write, search], [search, other, write], [search, write, write]]) {
+        expect(view(blocks).kind).toBe('trouble')
+      }
+      expect(planView(USE_ONE, []).kind).toBe('agents')
     })
 
     it('only asks to reconcile two clear project keys on a single ticket summary', () => {
@@ -1011,6 +1072,13 @@ describe('the Planner’s set-up card', () => {
       expect(softwareOf(changed)).toBe('React')
       expect(repoMissing(changed), 'the finder is asked again for the new software').toBe(true)
       expect(valueOf(changed, agent, name), 'no stale repository goes to the agent').toBe('')
+    })
+
+    it.each(['New releases of React', 'django/django'])('keeps %s out of repository choices if its check failed', (words) => {
+      const checking = changeRow(watch('New releases of FastAPI'), 1, words)
+      const failed = afterPartCheck(checking, checking.rows[1] as Row, null)
+      expect(softwareOf(failed)).toBeNull()
+      expect(effectiveRepo(failed)).toBeNull()
     })
 
     it('sends the agent the owner/name the person types in the Watch part', () => {

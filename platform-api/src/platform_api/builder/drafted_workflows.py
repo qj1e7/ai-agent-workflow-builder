@@ -22,6 +22,7 @@ import asyncio
 import logging
 import re
 from collections.abc import Awaitable, Callable, Iterable, Mapping, Sequence
+from contextlib import AsyncExitStack
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
@@ -69,6 +70,7 @@ from platform_api.builder.deploys import (
     Pressing,
     Renewal,
     Stop,
+    going_on,
     last_yes_at,
     never_approved,
     never_live,
@@ -338,6 +340,13 @@ REFUSED_THERE: Final = (
     "n8n refused this draft, so it can’t be edited there. Ask for a change first."
 )
 NEWER_BELOW: Final = "A newer revision is below."
+NEED_CHANGE: Final = (
+    "I haven’t changed the draft. Ask a question in the Planner or say what you want to change."
+)
+REVIEW_APPROVAL: Final = (
+    "The approval request changed. Check the latest approval before editing. "
+    "I haven’t changed the draft."
+)
 SET_UP_ALREADY: Final = "It’s on Workflows now. Change it from there."
 CHANGED_SINCE_SET_UP: Final = (
     "It changed after it was set up, so it can’t go live as it is. Delete it and draft it again."
@@ -1355,21 +1364,28 @@ class DraftedWorkflows:
         idempotency_key: str | None = None,
         *,
         from_chat: str | None = None,
+        replace_approval_id: str | None = None,
     ) -> DraftedWorkflowView | Refused | NotFound:
         """A change from a chat selection may move only the time. With Ask for a change open,
         the drafter gets the plan as it stands and the words,
-        and its whole new plan is the next revision. A deploy approval still waiting is replaced.
+        and its whole new plan is the next revision. Only an explicitly named request is replaced.
         The same key from the same person on this drafted workflow answers it as it is now, with
         the revision that key made, and makes no other. A change of an older revision is refused
         with the newest revision's number."""
         if PASTED_KEY.search(words):
             return Refused(KEY_PASTED)
         if from_chat is not None:
+            if replace_approval_id is not None:
+                return Refused(REVIEW_APPROVAL)
             return await self._change_time(
                 drafted_id, asker, revision, words, idempotency_key, from_chat
             )
-        async with self._db.transaction("builder") as uow:
-            await hold_workflow(uow.conn, f"drafted:{drafted_id}", alone=True)
+        # Take the draft lock before the request lock, but hold the request until the builder
+        # has committed. A concurrent decision either wins first or sees the replaced request.
+        async with (
+            AsyncExitStack() as pending,
+            self._db.holding("builder", f"drafted:{drafted_id}") as uow,
+        ):
             kept = await _kept(uow.conn, drafted_id)
             if kept is None:
                 return NotFound()
@@ -1385,8 +1401,27 @@ class DraftedWorkflows:
                     return Refused(STILL_DRAFTING)
                 if kept.in_n8n is not None:
                     return Refused(IN_N8N_NOW)
-                if _lived(await self._going(kept)) == "deploying":
+                if not _asks_for_draft_change(words):
+                    return Refused(NEED_CHANGE)
+                going = await going_on(uow.conn, kept.use_case_id)
+                if _lived(going) == "deploying":
                     return Refused(SETTING_UP)
+                if going is not None:
+                    if (
+                        going.state != "waiting"
+                        or going.approval_id is None
+                        or going.approval_id != replace_approval_id
+                        or going.subject_id != drafted_id
+                        or going.revision != revision
+                    ):
+                        return Refused(REVIEW_APPROVAL)
+                    replacing = self._approvals.replacing_request(
+                        going.approval_id, drafted_id, revision
+                    )
+                    if not await pending.enter_async_context(replacing):
+                        return Refused(REVIEW_APPROVAL)
+                elif replace_approval_id is not None:
+                    return Refused(REVIEW_APPROVAL)
                 number = kept.newest.number + 1
                 await _begin(
                     uow.conn, drafted_id, number, asker.user_id, words, uow.now, idempotency_key
@@ -1394,8 +1429,7 @@ class DraftedWorkflows:
         if number is None:
             # The key made its revision before. Viewed once the transaction ends, as start's is.
             return await self._viewed(drafted_id, asker)
-        await self._approvals.replace_waiting(drafted_id)
-        if self._deploys is not None:
+        if replace_approval_id is not None and self._deploys is not None:
             await self._deploys.follow(kept.use_case_id)
         self._draft_in_the_background(drafted_id, number)
         return await self._viewed(drafted_id, asker)
@@ -4155,6 +4189,70 @@ def _sources_of(held: Mapping[str, Any] | None) -> dict[str, Source]:
         )
         for setting_id, s in (held or {}).items()
     }
+
+
+DRAFT_OPENING: Final = re.compile(
+    r"^(?:(?:ok(?:ay)?|so|and|but|hi|hey|also|then|quick question|one more thing|sorry|actually|"
+    r"no(?=[,:;]|- ))\b[\s,:;-]*)*"
+)
+DRAFT_REQUEST: Final = re.compile(
+    r"^(?:please )?(?:(?:can|could|would) (?:you|we|u)|let's|why not|"
+    r"(?:is|would) it (?:be )?possible to|i (?:want|need) you to) "
+)
+DRAFT_EDIT: Final = re.compile(
+    r"^(?:please |just |also |only )?(?:add|apply|ask|call|change|copy|create|delay|delete|deliver|"
+    r"drop|edit|email|exclude|fetch|filter|group|include|increase|keep (?:only|just)|limit|"
+    r"lower|mail|make|move|notify|post|put|raise|reduce|remove|rename|replace|reschedule|route|"
+    r"run|schedule|send|separate|set|shift|skip|sort|split|stop|swap|switch|trigger|update|use|"
+    r"write) \S"
+)
+DRAFT_CLOCK: Final = r"(?:at )?\d{1,2}(?::\d{2})? ?(?:am|pm)(?: singapore time)?"
+DRAFT_TIME: Final = re.compile(
+    r"(?:(?:what|how) about )?(?:(?:every day|(?:every )?(?:week|mon|tues|wednes|thurs|fri|"
+    rf"satur|sun)days?)(?: at {DRAFT_CLOCK})?|{DRAFT_CLOCK})[.?!]*"
+)
+DRAFT_HOUR_INSTEAD: Final = re.compile(
+    r"should it run at \d{1,2}(?::\d{2})?(?: ?[ap]m)? instead[.?!]*"
+)
+# Check the whole turn before acting. A final “don't change anything” cancels the request,
+# while “don't change anything else” allows the one edit the person named.
+DRAFT_NO_CHANGE: Final = re.compile(
+    r"(?:^|[.!?,;] +)(?:(?:but|please|just|actually|and) )*(?:no changes?\b(?! to )|"
+    r"(?:don't|do not|never) (?:make (?:any )?changes|(?:change|edit|update|touch) "
+    r"(?:anything|it|this|the draft))\b(?! (?:else|except|apart|other than)\b))"
+)
+DRAFT_READ_ACTION: Final = re.compile(
+    r"^(?:(?:please|just|also|only) )*(?:(?:run|make|send|create|write) (?:me )?(?:a |"
+    r"the )?(?:quick |short )?(?:preview|test|recap|dry run|explanation)\b|make (?:the |"
+    r"your )?(?:answer|reply|explanation)\b|(?:change|edit|update) (?:it|this|that|"
+    r"the draft) (?:later|after|once|when)\b|(?:run|send|post|create|open|raise|"
+    r"trigger) [^.!?]*\bnow[.!?]*$)"
+)
+APPROVAL_QUESTION: Final = re.compile(
+    r"^(?:(?:can|could|may|would|will|should) (?:i|we|you) )?(?:(?:please|just|also|only) )*"
+    r"(?:approve\b|(?:skip|bypass|avoid|turn off|disable)\b.*\bapproval)"
+)
+
+
+def _asks_for_draft_change(words: str) -> bool:
+    """Editing mode identifies the draft, but an explicit instruction must identify the edit.
+    Treat unclear words as a read even if a client sent them to the change endpoint."""
+    normalized = " ".join(words.lower().replace("’", "'").split())
+    opening = DRAFT_OPENING.sub("", normalized)
+    if APPROVAL_QUESTION.match(opening) or DRAFT_NO_CHANGE.search(opening):
+        return False
+    for sentence in re.split(r"(?<=[.?!]) ", normalized):
+        said = DRAFT_OPENING.sub("", sentence)
+        command = DRAFT_REQUEST.sub("", said)
+        if APPROVAL_QUESTION.match(command) or DRAFT_READ_ACTION.match(command):
+            continue
+        if (
+            DRAFT_EDIT.match(command)
+            or DRAFT_TIME.fullmatch(said)
+            or DRAFT_HOUR_INSTEAD.fullmatch(said)
+        ):
+            return True
+    return False
 
 
 ASKS_FOR_APPROVAL: Final = re.compile(
