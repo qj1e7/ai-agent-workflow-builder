@@ -47,6 +47,15 @@ from platform_api.builder.deploys import (
     repositories_moved,
     waiting_for_an_approver,
 )
+from platform_api.builder.discovery_store import (
+    DiscoveryConflict,
+    DiscoveryStore,
+    DiscoveryUnavailable,
+    Receipt,
+    Review,
+    Snapshot,
+    operator,
+)
 from platform_api.builder.draft_tests import NOT_STARTED, TEST_GOING, TESTS_IT_FIRST, DraftTests
 from platform_api.builder.draft_tests import Refused as DraftTestRefused
 from platform_api.builder.drafted_workflows import needs_view
@@ -286,7 +295,7 @@ _USE_CASE_ROW = (
     "SELECT current_version, paused_at, paused_by, deleted_at, deleted_by, draft,"
     " changed_outside_at, changed_outside, engine, n8n_workflow_id, n8n_draft_id,"
     " deleted_in_n8n_at, made_in_n8n_by FROM builder.use_cases"
-    " WHERE use_case_id = %s"
+    " WHERE use_case_id = %s AND current_version > 0"
 )
 _IN_N8N = (
     "SELECT name, document, n8n_version_id, also FROM builder.use_case_versions"
@@ -366,7 +375,7 @@ async def _an_own_draft(conn: Connection, use_case_id: str) -> bool:
     row = await (
         await conn.execute(
             "SELECT 1 FROM builder.use_cases WHERE use_case_id = %s AND draft"
-            " AND deleted_at IS NULL AND engine = 'own'",
+            " AND current_version > 0 AND deleted_at IS NULL AND engine = 'own'",
             (use_case_id,),
         )
     ).fetchone()
@@ -632,6 +641,14 @@ class LaidOut:
 
     checked: Checked
     log: tuple[BuildLineView, ...]
+
+
+@dataclass(frozen=True)
+class _AgentDraft:
+    use_case_id: str
+    body: CreateAgentUseCase
+    chosen: Sequence[tuple[CardView, Mapping[str, str]]]
+    laid: LaidOut | None
 
 
 PUT_BACK_TRIES: Final = 3
@@ -2501,12 +2518,9 @@ class Builder:
         library = (await self._cards.list())[:LIBRARY_LIMIT]
         return await plan(self._planner, library, task, self._jira_projects)
 
-    async def create_agent_use_case(
-        self, principal: Principal, body: CreateAgentUseCase
-    ) -> UseCaseCreated | AgentUseCaseRefused | DraftRefused | N8nNotReady:
-        """A new use case is born a Draft. Where this platform lays workflows out in n8n, it is
-        laid out as a workflow of its own (ENGINE-PLAN 2.5) and kept here: only Deploy to live
-        moves it into the platform's n8n (ADR 0061)."""
+    async def _agent_draft(
+        self, body: CreateAgentUseCase
+    ) -> _AgentDraft | AgentUseCaseRefused | DraftRefused | N8nNotReady:
         errors: list[tuple[tuple[str | int, ...], str]] = []
         chosen: list[tuple[CardView, dict[str, str]]] = []
         for index, agent in enumerate(body.agents):
@@ -2532,7 +2546,20 @@ class Builder:
             laid = await self._laid_out_new(use_case_id, body, chosen)
             if isinstance(laid, DraftRefused | N8nNotReady):
                 return laid
-        claimed = await self._insert_agent_use_case(use_case_id, principal, body, chosen, laid)
+        return _AgentDraft(use_case_id, body, chosen, laid)
+
+    async def create_agent_use_case(
+        self, principal: Principal, body: CreateAgentUseCase
+    ) -> UseCaseCreated | AgentUseCaseRefused | DraftRefused | N8nNotReady:
+        """A new use case is born a Draft. Where this platform lays workflows out in n8n, it is
+        laid out as a workflow of its own (ENGINE-PLAN 2.5) and kept here: only Deploy to live
+        moves it into the platform's n8n (ADR 0061)."""
+        draft = await self._agent_draft(body)
+        if not isinstance(draft, _AgentDraft):
+            return draft
+        use_case_id, body, laid = draft.use_case_id, draft.body, draft.laid
+        async with self._db.transaction("builder") as uow:
+            claimed = await self._insert_agent_use_case(uow, principal, draft)
         await self.simulations.start(claimed)
         if body.schedule is not None:
             try:
@@ -2558,6 +2585,98 @@ class Builder:
                 for step in approval_steps(document)
             ],
         )
+
+    async def reviewed_result(
+        self, viewer: Principal, chat: str, review: Review, key: str
+    ) -> Receipt | None:
+        """Recover the same draft after a lost reply, even after its chat has expired."""
+        saved = await DiscoveryStore(self._db).result(operator(viewer, chat), review, key)
+        return await self._finish_reviewed(viewer, saved) if saved else None
+
+    async def create_reviewed(
+        self,
+        viewer: Principal,
+        chat: str,
+        review: Review,
+        key: str,
+        checked: Snapshot,
+        body: CreateAgentUseCase,
+        versions: Mapping[str, int],
+    ) -> Receipt | AgentUseCaseRefused | DraftRefused | N8nNotReady:
+        """Only the server's rechecked plan can reach the layout and safety checks here."""
+        owner = operator(viewer, chat)
+        store = DiscoveryStore(self._db)
+        prior = await store.result(owner, review, key)
+        if prior:
+            return await self._finish_reviewed(viewer, prior)
+        if self._n8n is None:
+            return N8nNotReady(NO_ERROR_WORKFLOW)
+        draft = await self._agent_draft(body)
+        if not isinstance(draft, _AgentDraft):
+            return draft
+        if versions != {card.card_id: card.version for card, _ in draft.chosen}:
+            raise DiscoveryConflict
+        schedule = (
+            Schedule(body.schedule.day, body.schedule.at, self._zone) if body.schedule else None
+        )
+        receipt = Receipt("structured", draft.use_case_id, draft.body.name, schedule)
+        claimed = None
+        async with store.claim(owner, review, key, checked, receipt) as won:
+            if isinstance(won, Receipt):
+                receipt = won
+            else:
+                pinned = {c.card_id: c.version for c, _ in draft.chosen if not c.starter}
+                if pinned:
+                    rows = await (
+                        await won.conn.execute(
+                            "SELECT card_id, current_version FROM builder.cards"
+                            " WHERE card_id = ANY(%s) FOR SHARE",
+                            (list(pinned),),
+                        )
+                    ).fetchall()
+                    if pinned != {r["card_id"]: r["current_version"] for r in rows}:
+                        raise DiscoveryConflict
+                claimed = await self._insert_agent_use_case(
+                    won, viewer, draft, pending_schedule=schedule is not None
+                )
+        if claimed:
+            await self.simulations.start(claimed)
+        return await self._finish_reviewed(viewer, receipt)
+
+    async def _finish_reviewed(self, viewer: Principal, receipt: Receipt) -> Receipt:
+        """A schedule uses the orchestration connection. If its save committed before a crash,
+        the next attempt finds it by workflow ID and finishes only the builder transaction."""
+        schedule = receipt.pending_schedule
+        if schedule is None:
+            return receipt
+        workflow = UseCaseId(receipt.draft_id)
+        done = replace(receipt, pending_schedule=None)
+        async with self._db.holding("builder", workflow) as uow:
+            pending = await uow.conn.execute(
+                "UPDATE builder.planner_receipts SET pending_schedule = NULL"
+                " WHERE draft_id = %s AND pending_schedule IS NOT NULL",
+                (workflow,),
+            )
+            if not pending.rowcount:
+                return done
+            updated = await uow.conn.execute(
+                "UPDATE builder.use_cases SET current_version = 1 WHERE use_case_id = %s"
+                " AND owner = %s AND draft AND current_version = 0 AND deleted_at IS NULL",
+                (workflow, viewer.user_id),
+            )
+            if not updated.rowcount:
+                raise DiscoveryUnavailable
+            try:
+                saved = await self._schedules.get(workflow)
+                if saved is None:
+                    saved = await self._schedules.save(workflow, schedule, viewer)
+            except Exception:
+                raise DiscoveryUnavailable from None
+            if saved.schedule != schedule or saved.owner != viewer.user_id:
+                raise DiscoveryUnavailable
+            claimed = await self.simulations.claim(uow.conn, workflow, uow.now)
+        await self.simulations.start(claimed)
+        return done
 
     async def _laid_out_new(
         self,
@@ -2614,50 +2733,53 @@ class Builder:
 
     async def _insert_agent_use_case(
         self,
-        use_case_id: str,
+        uow: UnitOfWork,
         principal: Principal,
-        body: CreateAgentUseCase,
-        chosen: Sequence[tuple[CardView, Mapping[str, str]]],
-        laid: LaidOut | None,
+        draft: _AgentDraft,
+        *,
+        pending_schedule: bool = False,
     ) -> Claimed | None:
-        """With its version laid out and graded, its try on practice systems is claimed in the
-        same transaction."""
-        async with self._db.transaction("builder") as uow:
+        """Version 1 becomes current only once its schedule is stored. Until then no version
+        joins the use case, including for edits, deployment and practice runs."""
+        use_case_id, body, laid = draft.use_case_id, draft.body, draft.laid
+        await uow.conn.execute(
+            "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
+            " left_out, draft, engine) VALUES (%s, %s, %s, %s, %s, true, %s)",
+            (
+                use_case_id,
+                principal.user_id,
+                uow.now,
+                0 if pending_schedule else 1,
+                body.left_out,
+                "shared_run" if laid is None else "own",
+            ),
+        )
+        await uow.conn.execute(
+            "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
+            " instruction, params, created_at, n8n_version_id, grade, document, digest)"
+            " VALUES (%s, 1, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
+            (
+                use_case_id,
+                AGENT_CARDS.key,
+                body.name,
+                body.instruction,
+                json({}),
+                uow.now,
+                None,
+                None if laid is None else laid.checked.graded.grade,
+                None if laid is None else json(laid.checked.document),
+                None if laid is None else run_digest(laid.checked.document),
+            ),
+        )
+        for position, (card, values) in enumerate(draft.chosen):
             await uow.conn.execute(
-                "INSERT INTO builder.use_cases (use_case_id, owner, created_at, current_version,"
-                " left_out, draft, engine) VALUES (%s, %s, %s, 1, %s, true, %s)",
-                (
-                    use_case_id,
-                    principal.user_id,
-                    uow.now,
-                    body.left_out,
-                    "shared_run" if laid is None else "own",
-                ),
+                "INSERT INTO builder.use_case_cards (use_case_id, version, position,"
+                ' card_id, card_version, "values") VALUES (%s, 1, %s, %s, %s, %s)',
+                (use_case_id, position, card.card_id, card.version, json(dict(values))),
             )
-            await uow.conn.execute(
-                "INSERT INTO builder.use_case_versions (use_case_id, version, template, name,"
-                " instruction, params, created_at, n8n_version_id, grade, document, digest)"
-                " VALUES (%s, 1, %s, %s, %s, %s, %s, %s, %s, %s, %s)",
-                (
-                    use_case_id,
-                    AGENT_CARDS.key,
-                    body.name,
-                    body.instruction,
-                    json({}),
-                    uow.now,
-                    None,
-                    None if laid is None else laid.checked.graded.grade,
-                    None if laid is None else json(laid.checked.document),
-                    None if laid is None else run_digest(laid.checked.document),
-                ),
-            )
-            for position, (card, values) in enumerate(chosen):
-                await uow.conn.execute(
-                    "INSERT INTO builder.use_case_cards (use_case_id, version, position,"
-                    ' card_id, card_version, "values") VALUES (%s, 1, %s, %s, %s, %s)',
-                    (use_case_id, position, card.card_id, card.version, json(dict(values))),
-                )
-            return await self.simulations.claim(uow.conn, use_case_id, uow.now)
+        if pending_schedule:
+            return None
+        return await self.simulations.claim(uow.conn, use_case_id, uow.now)
 
     @staticmethod
     def suggest(text: str) -> SuggestOut:
@@ -3238,7 +3360,7 @@ async def _lifecycle_now(conn: Connection, use_case_id: str) -> Lifecycle | None
         await conn.execute(
             "SELECT paused_at, paused_by, deleted_at, deleted_by, draft, changed_outside_at,"
             " changed_outside FROM builder.use_cases"
-            " WHERE use_case_id = %s",
+            " WHERE use_case_id = %s AND current_version > 0",
             (use_case_id,),
         )
     ).fetchone()

@@ -122,3 +122,25 @@ async def test_expiry_is_checked_again_on_write_and_next_save_clears_expired_con
     assert old.plan_id != next_plan.plan_id
     with pytest.raises(DiscoveryConflict):
         await store.save(OWNER, old, old, "late", "late", {})
+
+
+async def test_side_answers_cannot_extend_the_deadline_of_an_existing_review(
+    db: Database, monkeypatch: pytest.MonkeyPatch
+):
+    at = db.clock()
+    monkeypatch.setattr(db, "_clock", lambda: at)
+    store = DiscoveryStore(db)
+    ready = replace(plan(), review_id=str(uuid4()))
+    await store.save(OWNER, None, ready, "ready", "ready", {})
+    current = await store.read(OWNER)
+    assert current
+    at += LASTS / 2
+    await store.save(OWNER, current, current, "side", "side", {})
+    after_side = await store.read(OWNER)
+    assert after_side and after_side.review_id == ready.review_id
+    at += LASTS / 2
+    assert await store.read(OWNER) == replace(after_side, review_id=None)
+    with pytest.raises(DiscoveryConflict):
+        await store.replay(OWNER, "side", "side")
+    with pytest.raises(DiscoveryConflict):
+        await store.save(OWNER, after_side, ready, "again", "again", {})
