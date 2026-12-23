@@ -589,3 +589,73 @@ def test_a_general_correction_keeps_both_restrictions_and_the_new_schedule(words
     assert plan.day == "monday" and plan.at == "09:00" and not plan.issues
     assert plan.no_teams and plan.no_jira and "No Teams. No Jira tickets." in plan.request
     assert "Friday" not in plan.request and "18:00" not in plan.request
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I’d like to monitor Kubernetes releases.",
+        "I'd like you to keep an eye on Kubernetes releases for me.",
+        "I would like to check for new releases of Kubernetes on GitHub.",
+        "Can you help me set up a workflow to monitor Kubernetes releases?",
+        "Can we create a workflow that checks for new Kubernetes releases?",
+        "Can you track new releases of Kubernetes?",
+    ],
+)
+def test_conversational_openers_ask_for_the_outcome_without_interpreting_filler(text: str):
+    assert turn(text).plan == DiscoveryPlan(kind="release", request=text, subject="Kubernetes")
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "I want you to open a ticket in the KAN project after approval.",
+        "I'd like a Jira ticket opened in KAN after someone approves it.",
+        "Just open a ticket in KAN and ask for approval beforehand.",
+        "Create a Jira ticket in KAN, but only after it's approved.",
+    ],
+)
+def test_conversational_ticket_answers_name_the_project_and_approval(text: str):
+    goal = turn(WATCH).plan
+    change = turn(text, goal, "outcome")
+    assert change.plan == goal.model_copy(
+        update={"outcome": "ticket", "project": "KAN", "ask": True}
+    )
+
+
+def test_conversational_conditions_keep_the_new_release_gate_and_every_other_limit():
+    goal = "Please check Kubernetes for new releases and create a Jira issue in KAN"
+    text = f"{goal} if a new release is found."
+    plan = turn(text).plan
+    assert plan == DiscoveryPlan(
+        kind="release", request=text, subject="Kubernetes", outcome="ticket", project="KAN"
+    )
+    assert turn(f"{goal} if a new release is found and email the team.").plan.issues
+    assert turn(f"{goal} if a new major release is found.").plan.issues
+    assert turn(f"{goal} if no new release is found.").plan.issues
+    # An unspecified approver may approve. A requested individual must stay open.
+    assert turn(f"{goal} after Morgan approves it.").plan.issues
+    assert turn("Can you help me choose a project?", plan, "approval").side
+
+
+@pytest.mark.parametrize(
+    ("text", "approval"),
+    [
+        ("Yes, every weekday at 9 am.", True),
+        ("Yes please, and run it every weekday at 9 am.", True),
+        ("No. Run it every weekday at 9 am.", False),
+    ],
+)
+def test_conversational_approval_answer_can_also_supply_the_schedule(text: str, approval: bool):
+    pending = REVIEW.model_copy(update={"day": None, "at": None, "ask": None})
+    assert turn(text, pending, "approval").plan == REVIEW.model_copy(update={"ask": approval})
+    assert turn(text, pending, "schedule").plan.ask is None
+
+
+def test_conversational_corrections_preserve_the_time_and_unrelated_permissions():
+    friday = turn("Change it to Friday at the same time.", REVIEW)
+    assert friday.plan == REVIEW.model_copy(update={"day": "friday"})
+    assert turn("No, make it manual.", REVIEW).plan.ask is True
+    assert turn("No, run a report instead.", REVIEW, "approval").plan.issues
+    assert turn("Yes, but don't skip approval.", REVIEW, "approval").plan.ask is True
+    assert turn("No, on Monday only if approved by Taylor.", REVIEW, "approval").plan.issues

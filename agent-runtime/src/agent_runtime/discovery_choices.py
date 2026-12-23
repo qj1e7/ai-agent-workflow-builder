@@ -73,7 +73,7 @@ _NO_FILTER = (
 )
 _NOT_A_NAME = (
     rf"(?!(?:{WATCH}|{RELEASE}|all|any|latest|new|a|for|it|this|the|our|my|software|github|"
-    r"instead|please|on|if|unless|before|after|demand|from|to|as|of|is|has|no|updates?|about|"
+    r"me|us|you|instead|please|on|if|unless|before|after|demand|from|to|as|of|is|has|no|updates?|about|"
     r"every|daily|weekly|when|whenever|in|use|and|only|that|jira|teams|project|ticket|workflow)\b)"
 )
 
@@ -99,6 +99,9 @@ def _source(plan: DiscoveryPlan, words: Words, field: str | None) -> None:
     if filters := words.take(_FILTER):
         phrase = plain(", ".join(m[0] for m in filters), 150)
         plan.issues["filter"] = f"I can check the latest release. I can’t apply “{phrase}”."
+    # A new release is the built-in condition. Keep extra conditions, including
+    # “if no new release is found”, for clarification.
+    words.take(rf"if (?:a )?new {RELEASE} (?:is found|is available|comes out)")
     names = words.take(
         rf"(?:{WATCH}|(?:change|switch) (?:the )?(?:source|repo|software) to|"
         rf"(?:repository|repo)) (?:for )?(?:only )?(?:the )?(?:new |latest )?"
@@ -136,7 +139,7 @@ def _source(plan: DiscoveryPlan, words: Words, field: str | None) -> None:
             plan.issues["source"] = "Choose one software name or GitHub repository to check."
     words.take(
         rf"{WATCH}|(?:the )?(?:latest |new |github )?(?:releases?|versions?)|"
-        r"published|comes out|is released|"
+        r"published|comes out|is released|for me|"
         r"is available|there(?:'s| is) (?:a )?new|for (?:new )?updates?|for new|on github|"
         r"whenever|about new releases?"
     )
@@ -149,12 +152,13 @@ def _project(plan: DiscoveryPlan, words: Words, field: str | None) -> bool:
     key = KEY if short else rf"(?-i:{KEY})"
     rule = (
         rf"\b(?:jira )?(?:project|board)(?: key)? (?P<named>{KEY})\b|"
+        rf"\b(?:in|into|under|for|use) (?:the )?(?P<before>{key}) (?:jira )?(?:project|board)\b|"
         rf"(?:\b(?:in|into|under|for|use|choose|pick|to|or) |^|(?<=[,.;])\s*)(?P<key>{key})\b"
     )
     projects: set[str] = set()
 
     def keep_other_words(match: re.Match[str]) -> str:
-        key = (match["named"] or match["key"]).upper()
+        key = (match["named"] or match["before"] or match["key"]).upper()
         if not project_word(key) or key in {
             "SGT",
             "GMT",
@@ -189,10 +193,11 @@ def _project(plan: DiscoveryPlan, words: Words, field: str | None) -> bool:
 
 _ASK = (
     r"(?:only )?(?:after|with|upon) (?:an? )?(?:approver(?:'s|’s)? )?(?:approval|approves?)|"
-    r"(?:once|if|after|when) approved|(?:always )?(?:(?:ask|check with)(?: (?:an? |the )?"
+    r"(?:once|if|after|when) (?:(?:it is|it['’]s) approved|(?:someone|an approver) approves it|"
+    r"approved)|(?:always )?(?:(?:ask|check with)(?: (?:an? |the )?"
     r"(?:approver|someone|me|us))?(?: for approval)?|"
     r"(?:require|needs?|get|request|wait for) (?:an? )?approval)"
-    r"(?: first)?(?: before (?:you |it )?"
+    r"(?: first| beforehand)?(?: before (?:you |it )?"
     r"(?:(?:creat(?:e|es|ing)|open(?:ing)?|fil(?:e|ing)|rais(?:e|ing)|writing) "
     r")?(?:it|one|anything|(?=(?:a |the |each )?(?:jira )?tickets?)))?|"
     r"approval (?:first|required|before (?:each )?ticket)"
@@ -331,7 +336,7 @@ def _outcome(plan: DiscoveryPlan, words: Words, field: str | None) -> None:
     both = words.take(r"(?:do )?both")
     tickets = words.take(
         rf"(?:(?:create|make|file|open|raise|draft|log|add|write) )?"
-        rf"(?:{_TICKET}(?: for me)?|jira|reminder)"
+        rf"(?:{_TICKET}(?: for me| opened)?|jira|reminder)"
     )
     posts = words.take(
         r"(?:(?:send|post|publish|share) )?(?:an? |the )?(?:microsoft )?teams "

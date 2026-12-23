@@ -74,6 +74,13 @@ def with_schedule(plan: DiscoveryPlan, zone: str) -> None:
 
 
 def _prepared(words: str, plan: DiscoveryPlan) -> str:
+    if plan.at:
+        words = re.sub(
+            rf"\b(?:change|move|switch) (?:it |that )?to ({DAY_NAMES}) at the same time\b",
+            r"every \1",
+            words,
+            flags=re.I,
+        )
     short = words.strip(" .!?")
     if plan.ambiguous_time and (half := _HALF.fullmatch(short)):
         return f"at {plan.ambiguous_time} {half['half']}m"

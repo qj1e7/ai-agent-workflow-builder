@@ -39,8 +39,13 @@ _QUESTION = re.compile(
     re.I,
 )
 _INSTRUCTION = re.compile(
-    r"^(?:(?:can|could|would|will) (?:you|we) (?:please )?)"
-    r"(?:watch|monitor|check|create|make|set|switch|change|move|plan|open|notify|post|use|run)\b",
+    r"^(?:can|could|would|will) (?:you|we) (?:please )?(?:help (?:me|us) (?:to )?)?"
+    rf"(?:{WATCH}|create|make|set|switch|change|move|plan|open|notify|post|use|run|build|raise)\b",
+    re.I,
+)
+_WORKFLOW_GOAL = re.compile(
+    r"\b(?:set up|build|create|make|draft|design) (?:me )?(?:(?:a|the) )?"
+    r"(?:workflow|automation) (?:that|which|to) (check|watch|monitor|track|follow|scan)(?:es|s)?\b",
     re.I,
 )
 _RECAP = re.compile(
@@ -94,7 +99,8 @@ _EXTRA = re.compile(
     re.I,
 )
 _STEER = re.compile(
-    r"\b(?:can you|could you|would you|can we|could we|will you|i want(?: to)?|i need(?: to)?|"
+    r"\b(?:(?:can|could|would|will) (?:you|we)(?: please)?(?: help (?:me|us))?|"
+    r"(?:i(?: would|['’]d) like|i want|i need)(?: you)?(?: to)?|"
     r"please|actually|instead|thanks|and|then|but|also|now|use|it|this|that|the|a|an|"
     r"for|to|in|on|when|from|only|just|each|every|make|set(?: up)?|switch|move|change|run|"
     r"schedule|check|both|keep everything else(?: the same)?|keep the restriction|"
@@ -217,17 +223,18 @@ def _opening(text: str) -> DiscoveryPlan | None:
         r"\b(?:watchlist|unwatch|stop watching|disable|pause|resume|deploy now)\b", text, re.I
     ):
         return None
+    goal = _WORKFLOW_GOAL.sub(r"\1", text)
     if re.fullmatch(
         r"(?:watch|monitor|track) (?!(?:it|them|this|that|me|workflows?|tickets?)\b)"
         r"(?:[\w.-]+/)?[\w.-]+(?: for (?:new )?updates?)?[.!]?",
-        text,
+        goal,
         re.I,
     ) or (
-        re.search(rf"\b{RELEASE}\b|\b{WATCH} [\w.-]+/[\w.-]+\b", text, re.I)
+        re.search(rf"\b{RELEASE}\b|\b{WATCH} [\w.-]+/[\w.-]+\b", goal, re.I)
         and re.search(
             rf"\b(?:{WATCH}|whenever|github|every|daily|weekly|notify|"
             r"when|on demand|manually|release check|release monitor)\b",
-            text,
+            goal,
             re.I,
         )
     ):
@@ -379,6 +386,29 @@ def _general(
     return DiscoveryReading(plan=plan)
 
 
+def _approval_and_schedule(
+    plan: DiscoveryPlan, text: str, context: DiscoveryContext
+) -> DiscoveryReading | None:
+    """A yes or no answers just the pending approval question. Account for all other words."""
+    if context.field != "approval" or plan.kind == "general":
+        return None
+    match = re.fullmatch(
+        r"(yes|yep|no|nope)(?: please)?[,.!] +(?:and )?(?:(?:run|check)(?: it)? )?(.+)",
+        text,
+        re.I,
+    )
+    if not match:
+        return None
+    candidate = plan.model_copy(deep=True)
+    when = match[2]
+    rest = schedule(candidate, when, context.zone)
+    if rest == when or rest.strip(" ,.!"):
+        return None
+    candidate.ask = match[1].lower().startswith("y")
+    candidate.issues.pop("approval", None)
+    return DiscoveryReading(plan=candidate)
+
+
 def _reading(
     request: AnswerRequest,
     plan: DiscoveryPlan,
@@ -406,6 +436,10 @@ def _reading(
         text,
         flags=re.I,
     )
+    if answer := _approval_and_schedule(plan, text, context):
+        return answer
+    if plan.kind == "release":
+        text = _WORKFLOW_GOAL.sub(r"\1", text)
     rest = choices(plan, text, field)
     rest = schedule(plan, rest, context.zone)
     if rest.strip(" ,.;!?") and not _EXTRA.search(rest):
