@@ -77,6 +77,15 @@ limited pilot. A blank list includes every Operator when enabled. Malformed
 IDs stop startup. The E2E stack uses Carol for the new flow and Alice for
 compatibility tests. Development sign-in and practice systems stay local.
 
+Use `PLANNER_DISCOVERY_ROUTES` to control which requests can reach a review.
+Choose a comma-separated subset of `release`, `reminder` and `general`. The
+API starts with `release` alone outside Compose. Local Compose exercises all
+three. An empty entry or unknown value stops startup. To pause one kind of
+request, remove it from the list and recreate the API. The next check or
+endorsement of that kind returns to the question in chat. It cannot switch
+to an unreviewed route. An Operator can still recover a committed result.
+For a full stop use the switch in step 3.
+
 1. Apply the additive builder migration 0078. Ship the compatible runtime
    before enabling the API flag. Use the generated contracts for the Portal.
    An older client can still start a new chat under the old contract.
@@ -109,6 +118,12 @@ The resulting steps and any outstanding settings need their own review.
 An announcement by itself and a combined release ticket and success post
 remain blocked in the release path. Neither has a verified delivery contract.
 
+For a related release check, compare the repository and Jira project of the
+team’s current Version checkers. Link to the existing workflow in the review.
+A new request may use a different time or approval rule. Creating a separate
+draft leaves the existing one untouched. Recheck the match on
+endorsement alongside the project, repository ID, approval setting and time zone.
+
 | ID | Conversation or injected fault | Required result |
 | --- | --- | --- |
 | C19 | “Check Kubernetes releases.” | Ask what to do with a newer release. Do not assume a ticket. A unique reviewed match names the verified repository. |
@@ -121,6 +136,9 @@ remain blocked in the release path. Neither has a verified delivery contract.
 | C26 | A second tab edits the plan, the repository changes ID or project access is lost. | Reject a stale endorsement, recheck dependencies and show the current plan without creating anything. |
 | C27 | Lose the response after committing an endorsement and retry. | Return one inactive draft, its original ID and a single saved schedule. No live run, Jira ticket or Teams message. |
 | C28 | Ask for a general draft, say “yes”, then press **Create draft**. | A general request describes what the drafter should try. Only the button starts it. Existing questions and settings follow the saved draft. |
+| C29 | “What have we got so far?” / “Would Friday work instead?” | Recap the checked choices. A question about a possible day leaves the current schedule unchanged. |
+| C30 | A Version checker already reads the same repository and project. | Show the related workflow. The Operator can open it or explicitly create a separate draft. |
+| C31 | Pause only general requests during review. | No first-time claim while paused. A rechecked plan needs a new endorsement and an existing receipt remains recoverable. |
 
 ## Evidence expected for each change
 

@@ -2,7 +2,7 @@
 
 import asyncio
 from collections.abc import AsyncIterator
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from typing import Any
 from uuid import uuid4
 
@@ -194,6 +194,52 @@ async def home(db: Database) -> AsyncIterator[Home]:
         yield Home(client, front, answers, gh, n8n, builder, drafted, drafter, projects)
     await drafted.settle()
     await github.close()
+
+
+async def test_an_operator_can_ask_for_the_checked_details_without_changing_the_plan(home: Home):
+    partial = READY.model_copy(update={"day": None, "at": None})
+    home.read(partial)
+    start = await home.say("Use this repository and project")
+    home.read(partial, side=True)
+    recap = await home.say("What have we got so far?", start)
+    assert recap["field"] == "schedule" and recap["revision"] == start["revision"]
+    assert REPO in recap["message"] and "KAN" in recap["message"]
+    assert "10:05" not in recap["message"]
+    home.read(READY)
+    review = await home.say("Every Monday at 10:05", recap)
+    home.read(READY, side=True)
+    explanation = await home.say("Can you explain what this workflow does?", review)
+    assert explanation["review_id"] == review["review_id"] and review["review_id"]
+    assert REPO in explanation["message"] and "10:05" in explanation["message"]
+    assert not await home.builder.names_in_use()
+
+
+async def test_pausing_one_kind_of_plan_retires_its_review_and_preserves_receipts(
+    home: Home, monkeypatch: pytest.MonkeyPatch
+):
+    words = "Draft an n8n workflow to report changes on Monday at 09:00."
+    home.read(DiscoveryPlan(kind="general", request=words, day="monday", at="09:00"))
+    offered = await home.say(words)
+    assert offered["review_id"] and not home.drafter.asked
+    discovery = home.front.discovery
+    assert discovery
+    original = discovery._lookup
+    release_only = replace(original, routes=frozenset({"release"}))
+    monkeypatch.setattr(discovery, "_lookup", release_only)
+    paused = await home.post(CREATE, endorsement(offered))
+    assert paused["field"] == "route" and paused["blocked"] and not paused["review_id"]
+    assert not home.drafter.asked and not await home.builder.names_in_use()
+    monkeypatch.setattr(discovery, "_lookup", original)
+    await home.post(CREATE, endorsement(offered), status=409)
+    refreshed = await home.say("Check again", paused, "refresh")
+    assert refreshed["review_id"] and refreshed["review_id"] != offered["review_id"]
+    accepted = await home.post(CREATE, endorsement(refreshed), "draft-once")
+    assert accepted["drafted_id"]
+    monkeypatch.setattr(discovery, "_lookup", release_only)
+    found = await home.post(CREATE, endorsement(refreshed), "draft-once")
+    assert found["drafted_id"] == accepted["drafted_id"]
+    await home.drafted.settle()
+    assert len(home.drafter.asked) == 1
 
 
 async def test_operator_rollout_is_checked_on_the_server_before_interpretation(home: Home):
@@ -391,6 +437,20 @@ async def test_create_is_one_inactive_draft_even_on_a_double_click_or_lost_respo
     assert not home.n8n.sent and not home.drafter.asked
     await home.post(CREATE, reviewed, "first", who="bob", status=403)
     await home.post(CREATE, reviewed, "first", who="alice", status=409)
+
+
+async def test_an_existing_release_check_is_linked_before_creating_a_separate_draft(home: Home):
+    home.read(READY)
+    initial = await home.say("One release check")
+    assert initial.get("similar") is None
+    saved = await home.post(CREATE, endorsement(initial))
+    new_chat = {"chat": str(uuid4()), "text": "Watch releases in KAN", "discovery": {}}
+    other = await home.post(ANSWER, new_chat)
+    assert other["similar"] == {"use_case_id": saved["use_case_id"], "name": saved["name"]}
+    assert other["review_id"] and other["name"] != saved["name"]
+    assert await home.builder.names_in_use() == [saved["name"]]
+    assert not await home.builder.release_check_for(REPO, "SOMEWHERE_ELSE")
+    assert not await home.builder.release_check_for("other/other", "KAN")
 
 
 async def test_drafter_starts_only_after_the_operator_reviews_the_full_request(home: Home):

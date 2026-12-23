@@ -7937,6 +7937,17 @@
             "title": "Revision",
             "type": "integer"
           },
+          "similar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SimilarWorkflow"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A current release check for this repository and Jira project. The new draft would be separate and can have different timing or approval."
+          },
           "trace_id": {
             "anyOf": [
               {

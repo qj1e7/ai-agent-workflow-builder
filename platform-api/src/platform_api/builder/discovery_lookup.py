@@ -7,7 +7,7 @@ from dataclasses import dataclass, replace
 from platform_api.builder.discovery_checks import Bindings, Checked, Gap
 from platform_api.builder.models import FoundProjects, NoProjectChecked
 from platform_api.builder.names import NAME_LIMIT, free_name
-from platform_api.builder.planner import ConnectionStates, DiscoveryChoice
+from platform_api.builder.planner import ConnectionStates, DiscoveryChoice, SimilarWorkflow
 from platform_api.builder.service import Builder
 from platform_api.builder.watchlist import Watchlist
 from platform_api.orchestration import (
@@ -51,6 +51,7 @@ class DiscoveryLookup:
     approval: ApprovalControl
     zone: str
     layout_ready: bool
+    routes: frozenset[str] = frozenset({"release", "reminder", "general"})
 
     async def check(
         self, plan: DiscoveryPlan, known: Bindings | None = None, *, fresh: bool = False
@@ -68,6 +69,22 @@ class DiscoveryLookup:
             # selection may bind the same name to a different repository.
             repository_id=known.repository_id if known else None,
         )
+        if plan.kind not in self.routes:
+            name_of_route = {
+                "release": "Release checks",
+                "reminder": "Jira reminders",
+                "general": "General draft requests",
+            }[plan.kind]
+            return Checked(
+                bound,
+                problem=Gap(
+                    "route",
+                    f"{name_of_route} are paused for this team. Would you like to pause here?",
+                    "Your answers stay in this chat for up to two hours. Check again when "
+                    "your team makes this type of draft available.",
+                    True,
+                ),
+            )
         result = Checked(bound)
         needed = {"model"}
         if plan.kind == "release":
@@ -91,6 +108,10 @@ class DiscoveryLookup:
                         result.bound.agent_version = card.version
                 if ticket or plan.project:
                     result = await self._project(plan, result)
+                if plan.kind == "release" and bound.repository and bound.project:
+                    match = await self.builder.release_check_for(bound.repository, bound.project)
+                    if match:
+                        bound.similar = SimilarWorkflow(use_case_id=match[0], name=match[1])
                 if not self.layout_ready and (ticket or plan.kind != "release"):
                     return replace(result, problem=_unavailable("the workflow builder"))
         except TimeoutError:

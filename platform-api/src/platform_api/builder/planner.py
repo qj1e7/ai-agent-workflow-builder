@@ -908,6 +908,12 @@ class DiscoveryReply(Reply):
     blocked: bool
     allow_notice: bool
     can_pause: bool
+    similar: SimilarWorkflow | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="A current release check for this repository and Jira project. The new "
+        "draft would be separate and can have different timing or approval.",
+    )
     facts: list[DiscoveryFact]
     choices: list[DiscoveryChoice]
     day: str | None

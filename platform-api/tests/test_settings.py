@@ -383,6 +383,12 @@ def test_plan_review_is_enabled_explicitly_with_an_optional_rollout_list():
     enabled = {**LOCAL_ENV, "PLANNER_DISCOVERY": "on"}
     settings = settings_from_env(enabled)
     assert settings.planner_discovery and not settings.planner_discovery_operators
+    assert settings.planner_discovery_routes == {"release"}
+    routes = {**enabled, "PLANNER_DISCOVERY_ROUTES": "release, reminder"}
+    assert settings_from_env(routes).planner_discovery_routes == {"release", "reminder"}
+    for invalid in ("", "releases", "release,", "general,unknown"):
+        with pytest.raises(ConfigError, match="PLANNER_DISCOVERY_ROUTES"):
+            settings_from_env({**enabled, "PLANNER_DISCOVERY_ROUTES": invalid})
     scoped = settings_from_env({**enabled, "PLANNER_DISCOVERY_OPERATORS": "alice, carol"})
     assert scoped.planner_discovery_operators == {"alice", "carol"}
     assert not settings_from_env({**LOCAL_ENV, "PLANNER_DISCOVERY": "off"}).planner_discovery

@@ -15,6 +15,7 @@ from platform_api.builder.discovery_checks import (
     draft_words,
     facts,
     next_gap,
+    recap,
     summary,
 )
 from platform_api.builder.discovery_effects import ReviewedEffects
@@ -138,7 +139,7 @@ def _question(gap: Gap, stalled: bool) -> str:
         "source": "You can give me the GitHub owner/name, find a repository or pause here.",
         "schedule": "You can set a time beside the message box or pause here.",
         "half": "You can use a 24-hour time such as 09:00 or 21:00, or pause here.",
-        "outcome": "For example, I can create a Jira ticket for a newer release. Would that help?",
+        "outcome": "You can say “Create a Jira ticket” or pause here.",
     }
     return options.get(gap.field, "We can pause here. What would you like to clarify first?")
 
@@ -150,9 +151,11 @@ def _reply(
     gap: Gap | None,
     message: str | None,
     trace: str | None,
+    prior: Conversation | None,
 ) -> DiscoveryReply:
     plan, bound = current.plan, checked.bound
-    stalled = current.stalls >= 2
+    paused_route = current.field == "route"
+    stalled = current.stalls >= 2 and not paused_route
     choices = ()
     if gap and gap.field == "project":
         choices = checked.projects
@@ -163,10 +166,17 @@ def _reply(
             message = summary(plan, bound)
         elif gap.field == "outcome" and not plan.outcome and bound.repository:
             message = f"I found {bound.repository} on GitHub."
-        elif gap.field == "project" and plan.ask:
+        elif gap.field == "project" and plan.ask and not (prior and prior.plan.ask):
             message = "I’ll include an approval step before creating a ticket."
         elif gap.field == "schedule" and bound.project:
-            message = f"I’ve got the Jira project, {bound.project}."
+            if not prior or prior.bound.project != bound.project:
+                message = f"I’ve got the Jira project, {bound.project}."
+            elif prior.plan.ask != plan.ask:
+                message = (
+                    "I’ll ask an Approver before each ticket."
+                    if plan.ask
+                    else "Tickets won’t wait for approval on each run."
+                )
     return DiscoveryReply(
         plan_id=snapshot.plan_id,
         revision=snapshot.revision,
@@ -178,7 +188,8 @@ def _reply(
         why=gap.why if gap else None,
         blocked=bool(gap and gap.blocked),
         allow_notice=current.allow_notice,
-        can_pause=stalled,
+        can_pause=stalled or paused_route,
+        similar=bound.similar,
         facts=facts(plan, bound, current.allow_notice),
         choices=list(choices),
         day=plan.day,
@@ -301,6 +312,15 @@ class Discovery:
             and prior
             and (action == "allow_notice" or prior.allow_notice)
         )
+        message = reading.message
+        # A side question with no proposed prose asks for the checked details.
+        if (
+            reading.side
+            and not message
+            and not reading.uncertain
+            and (plan.kind == "general" or next_gap(plan, checked, allow))
+        ):
+            message = recap(plan, checked.bound, allow)
         return await self._save(
             owner,
             before,
@@ -310,7 +330,7 @@ class Discovery:
             plan,
             checked,
             allow,
-            reading.message,
+            message,
             reading.uncertain,
             trace,
         )
@@ -352,7 +372,7 @@ class Discovery:
             review_id=None if gap else old_review or str(uuid4()),
             content=current.model_dump(mode="json"),
         )
-        reply = _reply(current, after, checked, gap, message, trace)
+        reply = _reply(current, after, checked, gap, message, trace, prior)
         saved = await self._store.save(
             owner, before, after, key, fingerprint, reply.model_dump(mode="json")
         )

@@ -10,7 +10,7 @@ from dataclasses import dataclass
 
 from platform_api.builder.layout import PROJECT_INPUT
 from platform_api.builder.models import AgentChoice, CreateAgentUseCase, ScheduleIn
-from platform_api.builder.planner import DiscoveryChoice, DiscoveryFact
+from platform_api.builder.planner import DiscoveryChoice, DiscoveryFact, SimilarWorkflow
 from platform_api.orchestration import (
     REPO_INPUT,
     VERSION_CHECKER_ID,
@@ -33,6 +33,7 @@ class Bindings(WireModel):
     project: str | None = None
     project_name: str | None = None
     agent_version: int | None = None
+    similar: SimilarWorkflow | None = None
 
 
 @dataclass(frozen=True)
@@ -112,6 +113,8 @@ def next_gap(plan: DiscoveryPlan, checked: Checked, allow_notice: bool) -> Gap |
     """Return one decision that changes what we need next. None permits review."""
 
     bound = checked.bound
+    if checked.problem and checked.problem.field == "route":
+        return checked.problem
     if plan.issues:
         field, words = next(iter(plan.issues.items()))
         if field in {"extra", "unread", "filter"}:
@@ -321,6 +324,44 @@ def facts(plan: DiscoveryPlan, bound: Bindings, allow_notice: bool) -> list[Disc
     for issue, words in plan.issues.items():
         add(f"issue_{issue}", "Unresolved", words)
     return rows
+
+
+def recap(plan: DiscoveryPlan, bound: Bindings, allow_notice: bool) -> str:
+    """Repeat only the details we actually have. A partial plan is not a draft."""
+    if plan.kind == "general":
+        return f"Here’s the request so far. “{plan.request}” No draft has been created."
+    parts: list[str] = []
+    if plan.kind == "release":
+        if bound.repository:
+            parts.append(f"You want to check {bound.repository} for new releases.")
+        elif plan.subject:
+            parts.append(f"You mentioned {plan.subject}. I still need to confirm the repository.")
+        if plan.outcome == "ticket":
+            parts.append("You want a Jira ticket only when there’s a newer release.")
+        elif plan.outcome:
+            parts.append("The requested channel update is still unresolved.")
+    else:
+        title = f" called “{plan.title}”" if plan.title else ""
+        parts.append(f"You want a Jira reminder ticket{title} on each run.")
+    if bound.project:
+        parts.append(f"The Jira project is {bound.project}.")
+    elif plan.project:
+        parts.append(f"I still need to verify the Jira project {plan.project}.")
+    if plan.ask is True:
+        parts.append("You asked for approval before each ticket.")
+    elif plan.ask is False:
+        parts.append("You opted out of approval on each run.")
+    if plan.day == "manual":
+        parts.append("You’d start it manually.")
+    elif when := _when(plan, bound.zone):
+        parts.append(f"You chose {when.replace(' · ', ' in ')}.")
+    if plan.no_teams:
+        parts.append(
+            "Only the approval notice can go to Teams." if allow_notice else "No Teams posts."
+        )
+    if plan.no_jira:
+        parts.append("You ruled out Jira tickets.")
+    return " ".join(parts) or "I still need a few details before I can describe the plan."
 
 
 def draft_body(plan: DiscoveryPlan, bound: Bindings) -> CreateAgentUseCase:

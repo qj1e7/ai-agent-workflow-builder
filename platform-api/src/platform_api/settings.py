@@ -235,6 +235,8 @@ class Settings:
     """Offer the conversation and review to Operators where server-side task state is on."""
     planner_discovery_operators: frozenset[str] = frozenset()
     """Optional staged rollout by effective person ID. Empty offers it to all Operators."""
+    planner_discovery_routes: frozenset[str] = frozenset({"release"})
+    """Each reviewed creation path can be qualified and stopped separately."""
     planner_task_state: bool = True
     """Keep each chat's task on the server by default (ADR 0083). Both services must read
     the same PLANNER_TASK_STATE value. With off, the Portal supplies the previous turn."""
@@ -496,6 +498,14 @@ def discovery_operators(env: Mapping[str, str]) -> frozenset[str]:
     if any(not PERSON_ID_PATTERN.fullmatch(person) for person in people):
         raise ConfigError("PLANNER_DISCOVERY_OPERATORS takes comma-separated person IDs.")
     return people
+
+
+def discovery_routes(env: Mapping[str, str]) -> frozenset[str]:
+    raw = env.get("PLANNER_DISCOVERY_ROUTES", "release")
+    routes = frozenset(item.strip() for item in raw.split(","))
+    if not routes <= {"release", "reminder", "general"}:
+        raise ConfigError("PLANNER_DISCOVERY_ROUTES takes release, reminder or general.")
+    return routes
 
 
 def watchlist_jira_project_from_env(env: Mapping[str, str]) -> str:
@@ -782,6 +792,7 @@ def settings_from_env(env: Mapping[str, str]) -> Settings:
         planner_answers_per_minute=answers_per_minute_from_env(env),
         planner_discovery=on_or_off(env, "PLANNER_DISCOVERY", default=False),
         planner_discovery_operators=discovery_operators(env),
+        planner_discovery_routes=discovery_routes(env),
         planner_task_state=on_or_off(env, "PLANNER_TASK_STATE", default=True),
         node_key=env.get("WAB_NODE_KEY", "").strip() or None,
         start_secret=env.get("WAB_START_SECRET", "").strip() or None,

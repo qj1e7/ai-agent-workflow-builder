@@ -1558,6 +1558,7 @@ async def build(settings: Settings) -> Services:
         approval_control,
         settings.team_time_zone.key,
         layout_ready=n8n.drafts is not None,
+        routes=settings.planner_discovery_routes,
     )
     discovery = Discovery(
         DiscoveryStore(db),

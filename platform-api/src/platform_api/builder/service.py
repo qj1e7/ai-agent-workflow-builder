@@ -65,7 +65,7 @@ from platform_api.builder.fixes import STALE
 from platform_api.builder.held_before import HeldBefore, held_before
 from platform_api.builder.in_n8n import put_back, write_in_n8n
 from platform_api.builder.last_run import RunHistory, last_run_view
-from platform_api.builder.layout import LayoutPlan, PlannedAgent, lay_out, made_words
+from platform_api.builder.layout import PROJECT_INPUT, LayoutPlan, PlannedAgent, lay_out, made_words
 from platform_api.builder.lifecycle import (
     AlreadyDeleted,
     ChangedOutside,
@@ -216,8 +216,10 @@ from platform_api.builder.workflow_report import (
 )
 from platform_api.db import Connection, Database, UnitOfWork, hold_workflow, json
 from platform_api.orchestration import (
+    REPO_INPUT,
     STARTS_LOOK_BACK,
     TYPE_OF,
+    VERSION_CHECKER_ID,
     CardRun,
     CardsTask,
     ChangedInN8n,
@@ -1025,6 +1027,29 @@ class Builder:
             rows = await cursor.fetchall()
         schedules = {saved.use_case_id: saved for saved in await self._schedules.all()}
         return UseCaseList(use_cases=await self._views(rows, schedules, viewer))
+
+    async def release_check_for(self, repository: str, project: str) -> tuple[str, str] | None:
+        """Find a related current Version checker without loading runs or matching by name."""
+        async with self._db.connection("builder") as conn:
+            match = await (
+                await conn.execute(
+                    """
+                    SELECT u.use_case_id, v.name
+                    FROM builder.use_cases u
+                    JOIN builder.use_case_versions v
+                      ON v.use_case_id = u.use_case_id AND v.version = u.current_version
+                    JOIN builder.use_case_cards c
+                      ON c.use_case_id = u.use_case_id AND c.version = u.current_version
+                    WHERE u.deleted_at IS NULL AND c.card_id = %s
+                      AND lower(c.values ->> %s::text) = lower(%s)
+                      AND c.values ->> %s::text = %s
+                    ORDER BY u.draft, u.created_at DESC, u.use_case_id
+                    LIMIT 1
+                    """,
+                    (VERSION_CHECKER_ID, REPO_INPUT, repository, PROJECT_INPUT, project),
+                )
+            ).fetchone()
+        return (match["use_case_id"], match["name"]) if match else None
 
     async def names_in_use(self) -> list[str]:
         """Every name a new workflow's set-up keeps clear of."""
