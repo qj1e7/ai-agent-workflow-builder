@@ -2,7 +2,7 @@
 
 **Date.** 23 Dec 2026 (Singapore time).
 **Code.** Branch `ci/container-scan`, from `main` at `57771d63`.
-**What runs.** The `container-scan` job in `.github/workflows/ci.yml`, on every pull request and every push to `main`. It builds the four images `deploy.yml` builds (platform-api, agent-runtime, portal and n8n), pulls the two public images `deploy.yml` copies (n8n's task runner and PostgreSQL, from `infra/public-images.json`), and scans each one with Trivy.
+**What runs.** `.github/workflows/container-scan.yml`, on every pull request, every push to `main` and every day at 09:00 Singapore time, since new vulnerabilities are published while the code stands still. It builds the four images `deploy.yml` builds (platform-api, agent-runtime, portal and n8n), pulls the two public images `deploy.yml` copies (n8n's task runner and PostgreSQL, from `infra/public-images.json`), and scans each one with Trivy.
 **Result.** Our three own images have no critical or high finding that a newer package fixes. n8n's findings stay until we move to a newer n8n release.
 
 ## How the scan works
@@ -51,6 +51,14 @@ What changed:
 - **platform-api and agent-runtime.** The Python base image moved to its 19 Dec 2026 rebuild, which brings Debian's fixes. The runtime images also drop pip. The apps run from `/opt/venv` and never install anything, and pip's own bundled copies of certifi, urllib3, msgpack and setuptools were the old Python libraries the scan found. The apps' own libraries come from `uv.lock` and were already current.
 - **portal.** nginx moved from 1.27, which no longer gets new builds, to 1.30, the current stable line (Alpine 3.24). busybox is brought up to date when the image is built, since the nginx image can lag Alpine's fixes for it.
 - **PostgreSQL.** The pin moved to the 19 Dec 2026 build of the same `postgres:17` tag, PostgreSQL 17.12. The fixable findings left, 1 critical and 29 high, are all in the Go runtime of `gosu`, a helper the image ships.
+
+## Keeping the fixes coming
+
+`.github/dependabot.yml` has Dependabot open a pull request each Monday when a pinned base image, Python library (`uv.lock`), npm package or GitHub Action has a newer version. The container scan runs on each one, so its table shows what the bump fixes, and a person merges it.
+
+- A new release waits 7 days before Dependabot proposes it, so a hijacked release has time to be found.
+- n8n's images and `n8n-workflow` stay where they are, since moving n8n is its own change. Major versions of PostgreSQL and Python wait for a person.
+- Security updates, which don't wait for Monday, need "Dependabot security updates" turned on in the repository's settings. A person does that.
 
 ## What is left
 

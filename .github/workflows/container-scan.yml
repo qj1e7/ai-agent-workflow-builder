@@ -1,0 +1,81 @@
+name: container-scan
+
+# Every image we ship, scanned for known vulnerabilities on each pull request and push to main, and
+# again every day, since new vulnerabilities are published while the code stands still. It reports
+# in the run summary and never fails on a finding (docs/evidence/container-scan/README.md).
+on:
+  pull_request:
+  push:
+    branches: [main]
+  schedule:
+    # 09:00 Singapore time.
+    - cron: "0 1 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+env:
+  # Trivy's releases were attacked in March 2026 (GHSA-69fq-xp46-6x23), so this is a later release, pinned
+  # by digest. Docker Hub and ghcr.io serve the same digest, and cosign checks that Aqua's release
+  # workflow signed it: docs/evidence/container-scan/README.md says how.
+  TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+
+jobs:
+  # Every image we ship, as deploy.yml builds or copies it, scanned for known vulnerabilities. It only
+  # reports: a finding never fails the run, but an image that can't be built, saved or scanned does.
+  # Trivy reads each image from a saved file, so it gets no Docker socket and no secret.
+  container-scan:
+    concurrency:
+      group: container-scan-${{ github.ref }}
+      cancel-in-progress: true
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - name: Test the scan summary
+        run: python3 -I -B -m unittest discover -s scripts -p test_container_scan.py
+
+      - name: Build our images, and pull the public ones deploy.yml copies
+        run: |
+          docker build --quiet --target runtime --tag wab/platform-api:scan platform-api
+          docker build --quiet --target runtime --build-context contracts=contracts --tag wab/agent-runtime:scan agent-runtime
+          docker build --quiet --file portal/Dockerfile --tag wab/portal:scan .
+          docker build --quiet --file deploy/n8n/Dockerfile --tag wab/n8n:scan .
+          # n8n is not copied: our n8n image above builds on its pin.
+          jq -r 'to_entries[] | select(.key != "n8n") | "\(.key) docker.io/\(.value.repository)@\(.value.digest)"' infra/public-images.json |
+            while read -r name ref; do
+              docker pull --quiet "$ref" >/dev/null
+              docker tag "$ref" "wab/$name:scan"
+            done
+
+      - name: Scan each image
+        run: |
+          mkdir -p "$RUNNER_TEMP/images" reports
+          for image in platform-api agent-runtime portal n8n n8n-runners postgres; do
+            docker save --output "$RUNNER_TEMP/images/$image.tar" "wab/$image:scan"
+            docker run --rm --network bridge \
+              --volume "$RUNNER_TEMP/images:/images:ro" --volume "$PWD/reports:/reports" \
+              --volume trivy-cache:/cache "$TRIVY_IMAGE" \
+              image --quiet --cache-dir /cache --scanners vuln \
+                --input "/images/$image.tar" --format json --output "/reports/$image.json"
+            rm "$RUNNER_TEMP/images/$image.tar"
+            echo "Scanned $image"
+          done
+
+      - name: Sum up the findings
+        run: |
+          python3 -I -B scripts/container_scan.py \
+            reports/platform-api.json reports/agent-runtime.json reports/portal.json \
+            reports/n8n.json reports/n8n-runners.json reports/postgres.json | tee -a "$GITHUB_STEP_SUMMARY"
+
+      - name: Keep the Trivy reports
+        if: ${{ !cancelled() }}
+        uses: actions/upload-artifact@043fb46d1a93c77aae656e7c1c64a875d1fc6a0a # v7.0.1
+        with:
+          name: container-scan-reports
+          path: reports
+          if-no-files-found: ignore

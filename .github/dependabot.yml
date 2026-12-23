@@ -1,0 +1,121 @@
+# Dependabot opens a pull request when a pinned image, library or action has a newer version. CI,
+# the container scan included, runs on each one, and a person merges it (AGENTS.md).
+#
+# - Version updates come once a week, grouped, so they don't flood the pull requests.
+# - A new release waits 7 days first, so a hijacked release (as Trivy's in March 2026) has time to be
+#   found. Security updates don't wait. They need "Dependabot security updates" turned on in the
+#   repository's settings, which a person does.
+# - n8n stays where it is. Its version is also in infra/public-images.json, the block catalogue and the
+#   node pack, so moving it is its own change. Major versions of PostgreSQL and Python wait for a person too.
+version: 2
+
+updates:
+  - package-ecosystem: docker
+    directories:
+      - /platform-api
+      - /agent-runtime
+      - /portal
+      - /portal/e2e
+      - /deploy/n8n
+      - /deploy/n8n-mcp
+      - /deploy/service-health/grafana
+      - /deploy/service-health/prometheus
+      - /e2e
+      - /e2e/mock_confluence
+      - /e2e/mock_github
+      - /e2e/mock_model
+      - /e2e/mock_slack
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Singapore
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: n8nio/*
+      - dependency-name: python
+        update-types: [version-update:semver-major, version-update:semver-minor]
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
+    groups:
+      images:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore(infra)
+
+  - package-ecosystem: docker-compose
+    directories:
+      - /deploy
+      - /n8n-project
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Singapore
+    cooldown:
+      default-days: 7
+    ignore:
+      - dependency-name: n8nio/*
+      - dependency-name: postgres
+        update-types: [version-update:semver-major]
+    groups:
+      compose-images:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore(infra)
+
+  - package-ecosystem: uv
+    directories:
+      - /platform-api
+      - /agent-runtime
+      - /e2e
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Singapore
+    cooldown:
+      default-days: 7
+    groups:
+      python:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore(infra)
+
+  - package-ecosystem: npm
+    directories:
+      - /portal
+      - /n8n-node-pack
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Singapore
+    cooldown:
+      default-days: 7
+    ignore:
+      # The node pack builds against the n8n it runs in, so it moves with n8n.
+      - dependency-name: n8n-workflow
+    groups:
+      npm:
+        patterns: ["*"]
+        update-types: [minor, patch]
+    commit-message:
+      prefix: chore(infra)
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+      time: "09:00"
+      timezone: Asia/Singapore
+    cooldown:
+      default-days: 7
+    groups:
+      actions:
+        patterns: ["*"]
+    commit-message:
+      prefix: chore(ci)
