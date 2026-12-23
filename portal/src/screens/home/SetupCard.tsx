@@ -94,12 +94,12 @@ import {
   type CardPhase,
 } from './card'
 import { DiscardDialog } from '../workflows/Sections'
-import { CardMemoryContext, PriorSearch, type Keeping } from './cardMemory'
+import { CardMemoryContext, PriorPlan, type Keeping } from './cardMemory'
 import { useHandOver } from './handOver'
 import { ASKED_NEXT, partMark, type Mark } from './parts'
 import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP, stepWords } from './approvalStep'
 import { crossParts, PartsList, type Part } from './PartsList'
-import { CardLive, CardUpdated, useMainButton } from './primary'
+import { CardLive, CardUpdated, NewestAnswer, useMainButton } from './primary'
 import { DraftSaveProblem, SAVED_DRAFTS } from './SavedDrafts'
 import styles from './SetupCard.module.css'
 import { teamPlace, teamTime } from '../workflows/times'
@@ -534,25 +534,35 @@ function repoFind(software: string | null, notAllowed: boolean, found: ReturnTyp
 function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {
   const main = useMainButton()
   const live = useContext(CardLive)
+  const newest = useContext(NewestAnswer)
   const memory = useContext(CardMemoryContext)
   const session = useSession()
   // The person the card was drawn for. Its draft is theirs, so nothing is saved once someone else has signed in.
   const [owner] = useState(session.cacheScope)
   const [kept] = useState(memory.kept)
   const [form, setForm] = useState(kept?.form ?? start.form)
+  const prior = useContext(PriorPlan)
+  // A checked reply takes over an autosaved schedule, never a reopened draft or a manual edit.
+  const [continuing] = useState(() => {
+    if (kept || start.draftId || !prior?.schedule || !prior.draft || prior.edited) return null
+    if (prior.phase.kind !== 'open' || prior.keeping !== 'keeps') return null
+    return { draft: prior.draft, writes: prior.schedule.writes }
+  })
+  const [draftOrder] = useState(() => kept?.schedule?.writes ?? continuing?.writes ?? draftWrites())
+  const [schedule, setSchedule] = useState(() => kept?.schedule ?? (continuing ? { pending: null, writes: draftOrder } : null))
   const updated = useContext(CardUpdated)
   const [dirty, setDirty] = useState(false)
   const edited = dirty || kept?.edited === true
-  const correct = !edited && !kept?.draft && !start.draftId ? correctPlan : null
-  const [pendingWhen, setPendingWhen] = useState<When | null>(null)
-  const choices = pendingWhen && correct ? { ...form, when: pendingWhen } : form
+  const followsPlan = !edited && !start.draftId && (!kept?.draft || !!schedule)
+  const correct = followsPlan ? correctPlan : null
+  const pendingWhen = schedule?.pending
+  const choices = useMemo(() => pendingWhen ? { ...form, when: pendingWhen } : form, [form, pendingWhen])
   const [saving, setKeeping] = useState<Keeping>(kept?.keeping ?? (start.offered === true ? 'unpicked' : 'keeps'))
   // A correction needs one draft, but a manual edit or a previously saved draft belongs to the person.
-  const keeping = updated && !edited && !kept?.draft && !start.draftId && saving === 'keeps' ? 'updated' : saving
+  const keeping = updated && followsPlan && saving === 'keeps' ? 'updated' : saving
   const handOver = useHandOver()
   // A save names the draft before React draws the card again, so Set up and Never mind read the id here, not from the last drawing (#190).
-  const draft = useRef(kept ? kept.draft : start.draftId)
-  const [draftOrder] = useState(draftWrites)
+  const draft = useRef(kept ? kept.draft : continuing?.draft ?? start.draftId)
   const [held, act] = useReducer(cardPhase, kept?.phase ?? { kind: 'open' })
   // A press of Set up keeps what it came to under its own key, so a card drawn again while the platform answered settles from it.
   const press = useMadeBySetUp(held.kind === 'creating' ? held.key : null)
@@ -597,9 +607,8 @@ function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {
   // The list names write destinations. A read can use another project that Jira can see.
   const summary = summarySearch(planRows)
   const source = summary?.key ?? null
-  const priorSearch = useContext(PriorSearch)
   const [keptSource, setKeptSource] = useState(() => {
-    const confirmed = kept ? kept.keptSource : priorSearch
+    const confirmed = kept ? kept.keptSource : prior?.keptSource
     return source && confirmed === source ? source : null
   })
   const checkSource = !!summary && !projectList.isError && projects.length > 0 && (!source || (source !== keptSource && !projects.includes(source)))
@@ -673,48 +682,73 @@ function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {
     // eslint-disable-next-line react-hooks/set-state-in-effect
     setForm((before) => fillProjectDefault(before, plan, projects, teamProject))
   }, [phase.kind, plan, projects, teamProject])
-  const latest = useRef({ form, plan: null as Planned | null, phase, live, keeping })
+  const snapshot = { form, choices, schedule, edited, keptSource, plan: planData ? { task, answer: planData } : null, phase, live, newest, keeping }
+  const latest = useRef(snapshot)
   useEffect(() => {
-    latest.current = { form, plan: planData ? { task, answer: planData } : null, phase, live, keeping }
+    latest.current = snapshot
   })
 
-  // What the last save that landed held, so leaving the page right after New chat saved it doesn't save it a second time.
-  const landed = useRef<{ form: Form; plan: Planned | null } | null>(null)
+  // The debounce, leaving Home and New chat can all reach the same save. Share its result until the card changes.
+  const lastSave = useRef<{ form: Form; plan: Planned | null; request: Promise<string> } | null>(null)
+  const flushing = useRef(false)
   /** Saves the card as a draft, or null when it keeps nothing. It rejects when the save fails, after the card says why. */
-  const save = (retry = false): Promise<string> | null => {
+  const save = (reason: 'auto' | 'leave' | 'flush' | 'retry'): Promise<string> | null => {
     const now = latest.current
     if (now.phase.kind !== 'open' || settingUp.current || now.keeping !== 'keeps' || session.cacheScope() !== owner) return null
+    const previous = lastSave.current
+    if (previous?.form === now.choices && previous.plan?.answer === now.plan?.answer) {
+      if (memory.save.get()?.kind === 'saving' || reason === 'auto' || reason === 'leave') return previous.request
+    }
     const saved = draft.current ?? newIdempotencyKey()
     draft.current = saved
-    memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps', edited, keptSource })
+    memory.keep({ form: now.form, draft: saved, phase: now.phase, keeping: 'keeps', edited: now.edited, keptSource: now.keptSource, schedule: now.schedule })
     const pending = { kind: 'saving' } as const
     memory.save.set(pending)
-    return draftOrder.saved(saveDraft.mutateAsync({ draftId: saved, draft: { content: draftContent(now.form, now.plan) } })).then(
+    const request = draftOrder.save(() => {
+      // A previous save may have been in flight when the person signed out.
+      if (session.cacheScope() !== owner) throw new Error('The signed-in person changed before the draft could be saved.')
+      return saveDraft.mutateAsync({ draftId: saved, draft: { content: draftContent(now.choices, now.plan) } })
+    }).then(
       () => {
         if (memory.save.get() === pending) {
-          landed.current = { form: now.form, plan: now.plan }
-          memory.save.set({ kind: 'saved', retry })
+          memory.save.set({ kind: 'saved', retry: reason === 'retry' })
+          // A late answer must not navigate back to a card the person already left.
+          const current = latest.current
+          if ((reason === 'auto' || reason === 'retry') && alive.current && !flushing.current && current.live && current.newest &&
+            current.phase.kind === 'open' && current.keeping === 'keeps' && session.cacheScope() === owner && params.get('draft') !== saved) {
+            setParams({ draft: saved }, { replace: true })
+          }
         }
         return saved
       },
       (error: unknown) => {
-        if (memory.save.get() === pending) memory.save.set({ kind: 'failed', full: error instanceof ApiError && error.status === 409, reason: words(error) })
+        if (memory.save.get() === pending) {
+          lastSave.current = null
+          memory.save.set({ kind: 'failed', full: error instanceof ApiError && error.status === 409, reason: words(error) })
+        }
         throw error
       },
     )
+    lastSave.current = { form: now.choices, plan: now.plan, request }
+    return request
   }
-  const persist = (onDone?: (saved: string) => void) => void save()?.then((saved) => onDone?.(saved), () => undefined)
+  const persist = (reason: 'auto' | 'leave' | 'retry') => void save(reason)?.catch(() => undefined)
   // New chat waits for this save before it clears the chat, so it never says a draft is saved when the save failed.
   useEffect(() => {
     memory.flush.keep(async () => {
       // A folded card cannot change. Never recreate one the person discarded to make room.
       if (!latest.current.live && memory.save.get()?.kind === 'saved') return
-      await save()
+      flushing.current = true
+      try {
+        await save('flush')
+      } finally {
+        flushing.current = false
+      }
     })
   })
 
   useEffect(() => {
-    memory.keep({ form, draft: draft.current, phase, keeping, edited, keptSource })
+    memory.keep({ form, draft: draft.current, phase, keeping, edited, keptSource, schedule })
   })
 
   const made = held.kind === 'creating' ? press.made : undefined
@@ -725,19 +759,13 @@ function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {
   }, [made])
 
   useEffect(() => {
-    if (phase.kind !== 'open' || !dirty) return
-    const timer = setTimeout(
-      () =>
-        persist((saved) => {
-          // Read when the save lands, not when it started: a newer answer may have replaced this card since, and its address is the chat's.
-          if (latest.current.live && params.get('draft') !== saved) setParams({ draft: saved }, { replace: true })
-        }),
-      SAVE_PAUSE_MS,
-    )
+    const changedSchedule = schedule && schedule !== kept?.schedule
+    if (!live || phase.kind !== 'open' || (!dirty && !changedSchedule)) return
+    const timer = setTimeout(() => persist('auto'), SAVE_PAUSE_MS)
     return () => clearTimeout(timer)
     // The pause restarts on every change to the card or its plan.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [form, planData, dirty])
+  }, [choices, planData, dirty, schedule, live])
 
   useEffect(() => {
     alive.current = true
@@ -745,8 +773,7 @@ function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {
       alive.current = false
       setTimeout(() => {
         const now = latest.current
-        const unchanged = landed.current?.form === now.form && landed.current.plan?.answer === now.plan?.answer
-        if (!alive.current && now.live && now.phase.kind === 'open' && !unchanged) persist()
+        if (!alive.current && now.live && now.phase.kind === 'open') persist('leave')
       }, 0)
     }
     // Leaving the page keeps what is on the card as a draft. A card a newer answer replaced was kept when it was replaced.
@@ -770,7 +797,7 @@ function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {
 
   const wasLive = useRef(live)
   useEffect(() => {
-    if (wasLive.current && !live) persist()
+    if (wasLive.current && !live) persist('leave')
     wasLive.current = live
     // A newer answer replaces this card, which is kept as a draft. Drawn again after that, it has nothing new to keep.
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -788,7 +815,7 @@ function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {
     setDirty(true)
     setKeeping(picked)
     setForm(before => next(pendingWhen ? { ...before, when: pendingWhen } : before))
-    setPendingWhen(null)
+    setSchedule(null)
   }
 
   // After a choice, focus moves on to the next question, or to the button once nothing is left to ask.
@@ -818,8 +845,8 @@ function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {
         correct(words)
         return
       }
-      // A partial choice is visible only here. The current plan stays authoritative until the checked reply replaces it.
-      setPendingWhen(when)
+      // Save their progress without telling the Planner a partial schedule is confirmed.
+      setSchedule({ pending: when, writes: draftOrder })
     } else edit(before => ({ ...before, when }))
     focusNext.current = true
   }
@@ -842,7 +869,7 @@ function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {
 
   const changePart = (index: number, text: string) => {
     const next = changeRow(choices, index, text)
-    setPendingWhen(null)
+    setSchedule(null)
     allowNotice(false)
     setDirty(true)
     setKeeping(picked)
@@ -984,7 +1011,7 @@ function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {
         <Building useCaseId={phase.useCaseId} title={title} parts={[...frozenParts(form, plan, youRun), ...crosses]} newAgents={phase.newAgents} draftKept={phase.draftKept} />
       </div>
     )
-  const failure = savedState?.kind === 'failed' ? <DraftSaveProblem full={savedState.full} reason={savedState.reason} retry={() => void save(true)?.catch(() => undefined)} /> : null
+  const failure = savedState?.kind === 'failed' ? <DraftSaveProblem full={savedState.full} reason={savedState.reason} retry={() => persist('retry')} /> : null
   if (!live) {
     if (keeping !== 'keeps') return <p className="muted">{SETTLED[keeping]}</p>
     if (failure) return <div><p>{title}</p>{failure}</div>
@@ -1098,7 +1125,7 @@ function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {
                   Finish choosing the schedule to update the plan.{' '}
                   <button type="button" className={styles['link']} onClick={() => {
                     focusNext.current = true
-                    setPendingWhen(null)
+                    setSchedule(draft.current ? { pending: null, writes: draftOrder } : null)
                     setEditing(null)
                   }}>Cancel</button>
                 </span>

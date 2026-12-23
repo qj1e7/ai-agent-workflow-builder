@@ -6,7 +6,7 @@ import { workflowInFocus } from '../explain/explain'
 import { AboutRows } from './AboutRows'
 import { Answer, type Page } from './AnswerCards'
 import { EditCard } from './EditCard'
-import { CardMemoryContext, NO_MEMORY, PriorSearch, type CardMemory } from './cardMemory'
+import { CardMemoryContext, NO_MEMORY, PriorPlan, type CardMemory } from './cardMemory'
 import { Leftovers } from './PartsList'
 import { AskPlanner, CardLive, CardUpdated, NewestAnswer } from './primary'
 import { changedPlan, planThread } from './planThread'
@@ -131,7 +131,7 @@ export function Thread({ thread, now, page, memory }: ThreadProps) {
           }
           const prior = plans.before.get(message.id)
           const update = prior && message.kind === 'reply' && (message.reply.answer === 'setup_card' || message.reply.answer === 'part') ? changedPlan(prior.plan, message.reply) : null
-          const keptSource = prior ? memory?.(prior.id).kept()?.keptSource ?? null : null
+          const priorCard = prior ? memory?.(prior.id).kept() : undefined
           const state: BotState = message.kind === 'thinking' ? 'thinking' : message.kind === 'reply' && isSorry(message.reply) ? 'sorry' : 'idle'
           return (
             <li key={message.id} className={styles['said']} tabIndex={-1} data-answer={isAnswer(message) || undefined} inert={pending && (plans.live === message.id || plans.choice === message.id)}>
@@ -176,9 +176,9 @@ export function Thread({ thread, now, page, memory }: ThreadProps) {
                   <NewestAnswer.Provider value={message.id === newest}>
                     <CardLive.Provider value={message.id === newest || message.id === plans.live || message.id === plans.choice}>
                       <CardUpdated.Provider value={plans.replaced.has(message.id)}>
-                        <PriorSearch.Provider value={keptSource}>
+                        <PriorPlan.Provider value={priorCard}>
                           <ReplyBody update={update} message={message} now={now} page={page} say={message.id === newest ? sayFor(message.id) : () => undefined} about={aboutBefore(thread.messages, index, memory)} focus={focusBefore(thread.messages, index, panel)} again={failedAgain(thread.messages, index)} />
-                        </PriorSearch.Provider>
+                        </PriorPlan.Provider>
                       </CardUpdated.Provider>
                     </CardLive.Provider>
                   </NewestAnswer.Provider>

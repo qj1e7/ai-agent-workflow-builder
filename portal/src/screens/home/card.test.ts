@@ -1324,11 +1324,29 @@ describe('the card’s draft saves and deletes', () => {
   }
   const tick = () => new Promise((resolve) => setTimeout(resolve, 0))
 
+  it('keeps a slow partial schedule from landing after the checked schedule, even if the first save fails', async () => {
+    for (const succeeds of [true, false]) {
+      const { handled, pending } = server()
+      const writes = draftWrites()
+      const partial = pending('partial')
+      void writes.save(() => partial.request).catch(() => undefined)
+      const checked = writes.save(() => {
+        handled.push('checked')
+        return Promise.resolve()
+      })
+      await tick()
+      expect(handled).toEqual([])
+      partial.answer(succeeds)
+      await checked
+      expect(handled).toEqual(['partial', 'checked'])
+    }
+  })
+
   it('deletes only after a save still on its way has landed, so the save can’t bring the draft back (#190)', async () => {
     const { handled, pending } = server()
     const writes = draftWrites()
     const save = pending('save')
-    void writes.saved(save.request)
+    void writes.save(() => save.request)
     const deleted = writes.afterSaves(() => {
       handled.push('delete')
       return Promise.resolve()
@@ -1344,7 +1362,7 @@ describe('the card’s draft saves and deletes', () => {
     const { handled, pending } = server()
     const writes = draftWrites()
     const save = pending('save')
-    writes.saved(save.request).catch(() => undefined)
+    writes.save(() => save.request).catch(() => undefined)
     const deleted = writes.afterSaves(() => {
       handled.push('delete')
       return Promise.resolve()

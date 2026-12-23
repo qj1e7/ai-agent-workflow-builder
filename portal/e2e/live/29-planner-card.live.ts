@@ -81,6 +81,99 @@ test('the schedule buttons submit one checked correction and keep the report for
   expect(api.writes).toEqual([])
 })
 
+type SavedWhen = { often: string; day: string; at: string }
+
+function trackSchedules(page: Page) {
+  const saves: { url: string; when: SavedWhen }[] = []
+  page.on('request', request => {
+    if (request.method() !== 'PUT' || !request.url().includes('/api/v1/drafts/')) return
+    const { content } = request.postDataJSON() as { content: { form: { when: SavedWhen } } }
+    saves.push({ url: request.url(), when: content.form.when })
+  })
+  return saves
+}
+
+test('an unfinished week survives leaving Home and the checked schedule updates the same draft', async ({ page }) => {
+  const { sent } = await open(page, report(), () => Promise.resolve(monday))
+  const saves = trackSchedules(page)
+  const when = chat(page).locator('[data-part="When"]').last()
+  await when.getByRole('button', { name: 'Every week', exact: true }).press('Enter')
+  await expect(when.getByRole('button', { name: 'Monday' })).toBeFocused()
+  await expect(page).toHaveURL(/\?draft=/)
+  const id = new URL(page.url()).searchParams.get('draft')
+  expect(saves.at(-1)?.when).toMatchObject({ often: 'week', day: '', at: '' })
+  expect(sent).toHaveLength(1)
+  const rail = page.getByRole('navigation', { name: 'Browse' }).filter({ visible: true })
+  await rail.getByRole('link', { name: /^Workflows/ }).click()
+  await rail.getByRole('link', { name: /^Home/ }).click()
+  await expect(when).toContainText('Which day?')
+  await when.getByRole('button', { name: 'Monday' }).press('Enter')
+  await expect.poll(() => saves.at(-1)?.when.day).toBe('monday')
+  expect(sent).toHaveLength(1)
+  await when.getByRole('button', { name: '9:00', exact: true }).press('Enter')
+  await expect(when).toHaveAttribute('data-mark', 'ok')
+  expect(sent).toHaveLength(2)
+  expect(sent[1]?.text).toBe('Every Monday at 09:00.')
+  expect(sent[1]?.release_plan).toBeFalsy()
+  await expect.poll(() => saves.at(-1)?.when.at).toBe('09:00')
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  await expect(chat(page)).toHaveCount(0)
+  expect(saves.at(-1)?.when).toMatchObject({ often: 'week', day: 'monday', at: '09:00' })
+  expect(new Set(saves.map(save => new URL(save.url).pathname))).toEqual(new Set(['/api/v1/drafts/' + id]))
+})
+
+test('retry restores the draft link and Cancel saves the original schedule over the partial choice', async ({ page }) => {
+  const { sent } = await open(page, report())
+  const saves = trackSchedules(page)
+  await page.route('**/api/v1/drafts/*', route => route.fulfill({ status: 503, json: {} }), { times: 1 })
+  const when = chat(page).locator('[data-part="When"]').last()
+  await when.getByRole('button', { name: 'Every week', exact: true }).click()
+  await chat(page).getByRole('button', { name: 'Try saving again' }).click()
+  await expect(chat(page)).toContainText('Your draft is saved.')
+  await expect(page).toHaveURL(/\?draft=/)
+  expect(saves.at(-1)?.when.often).toBe('week')
+  await when.getByRole('button', { name: 'Cancel', exact: true }).click()
+  await expect(when.getByRole('button', { name: 'Every week', exact: true })).toBeVisible()
+  await expect.poll(() => saves.at(-1)?.when.often).toBe('')
+  expect(new Set(saves.map(save => save.url)).size).toBe(1)
+  expect(sent).toHaveLength(1)
+})
+
+for (const leave of ['Workflows', 'New chat']) {
+  test('a slow schedule save finishes once and stays out of the way of ' + leave, async ({ page }) => {
+    await open(page, report())
+    const saves = trackSchedules(page)
+    let finish = () => {}
+    const delayed = new Promise<void>(resolve => { finish = resolve })
+    await page.route('**/api/v1/drafts/*', async route => {
+      await delayed
+      await route.fulfill({ json: {} })
+    }, { times: 1 })
+    const saved = page.waitForResponse(response => response.request().method() === 'PUT' && response.url().includes('/drafts/'))
+    await chat(page).getByRole('button', { name: 'Every week', exact: true }).click()
+    try {
+      if (leave === 'Workflows') {
+        await expect.poll(() => saves.length).toBe(1)
+        await page.getByRole('navigation', { name: 'Browse' }).getByRole('link', { name: /^Workflows/ }).click()
+        await expect(page).toHaveURL(/\/workflows$/)
+      } else {
+        await page.getByRole('button', { name: 'New chat', exact: true }).click()
+        await expect(page.getByRole('button', { name: 'Saving drafts…' })).toBeDisabled()
+        // Hold the flush past the card's 800 ms autosave.
+        await page.waitForTimeout(1000)
+      }
+    } finally {
+      finish()
+    }
+    await saved
+    await expect(chat(page)).toHaveCount(0)
+    // Give an accidental second write or a late address change time to arrive.
+    await page.waitForTimeout(1000)
+    expect(saves).toHaveLength(1)
+    await expect(page).toHaveURL(leave === 'Workflows' ? /\/workflows$/ : /\/$/)
+  })
+}
+
 test('a saved chat plan without a composed request accepts a custom time only on Done', async ({ page }) => {
   const card = { ...report(), request: null, chat_editable: true }
   const { sent } = await open(page, card, () => Promise.resolve(report('Every weekday at 09:35')))
