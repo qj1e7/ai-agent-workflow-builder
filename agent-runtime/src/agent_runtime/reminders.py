@@ -104,7 +104,11 @@ def _literal(text: str, limit: int) -> bool:
     )
 
 
-def _title(text: str) -> str | None:
+def reminder_details(text: str) -> bool:
+    return _literal(text, 200)
+
+
+def reminder_title(text: str) -> str | None:
     phrase = f"Call it {text}"
     title = title_in(phrase, clauses_of(phrase))
     if title and title.title == text.strip("\"'“”‘’") and _literal(title.title, 60):
@@ -118,8 +122,8 @@ def reminder_fields(words: str) -> re.Match[str] | None:
     if (
         not match
         or not project_word(match["key"])
-        or not _title(match["title"])
-        or (match["body"] and not _literal(match["body"], 200))
+        or not reminder_title(match["title"])
+        or (match["body"] and not reminder_details(match["body"]))
     ):
         return None
     return match
@@ -157,7 +161,7 @@ def recurring_ticket(words: str) -> SetupCardAnswer | None:
         return None
     key = match["key"]
     reminder = bool(match["reminder"])
-    title = _title(match["title"]) if match["title"] else None
+    title = reminder_title(match["title"]) if match["title"] else None
     if key is None and (
         not reminder or not re.search(r"(?i)\b(?:jira|ticket|issue)\b", match["action"])
     ):
@@ -228,7 +232,7 @@ def revised_ticket(
         return None
     if set(changed) - {"title", "schedule"}:
         return "Which project, title or schedule should I change for this recurring ticket?"
-    if "title" in changed and not _title(name):
+    if "title" in changed and not reminder_title(name):
         return _NAME_HELP
     clock = when_said(rows[0].text)
     if not clock.day or clock.left_out or (target.has_time and not clock.at):
@@ -296,14 +300,14 @@ def reminder_choice(request: AnswerRequest, plan: CurrentPlan, words: str) -> An
         if choice["day"] and when_said(choice["day"]).day != when_said(plan.rows[0].text).day:
             return f"Should I keep “{plan.rows[0].text}” or change the day first?"
         if choice["title"]:
-            title = _title(choice["title"])
+            title = reminder_title(choice["title"])
             if not title:
                 return _NAME_HELP
             if title != ticket.title:
                 changes.append("title")
     if detail:
         body = detail[1].strip()
-        if not _literal(body, 200):
+        if not reminder_details(body):
             return "Please give me one line of plain text for the details, up to 200 characters."
         changes.append("details")
     if not changes:

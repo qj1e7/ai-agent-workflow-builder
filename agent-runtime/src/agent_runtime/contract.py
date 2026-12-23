@@ -1156,6 +1156,7 @@ class DiscoveryPlan(WireModel):
     outcome: Literal["ticket", "notify", "both"] | None = None
     project: str | None = Field(default=None, min_length=1, max_length=80)
     title: str | None = Field(default=None, min_length=1, max_length=200)
+    details: str | None = Field(default=None, min_length=1, max_length=600)
     day: (
         Literal[
             "manual",
