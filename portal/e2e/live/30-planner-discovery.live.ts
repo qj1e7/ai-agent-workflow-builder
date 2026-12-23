@@ -176,6 +176,27 @@ test('the optional helpers keep unsent words, keyboard focus and a narrow review
   expect(await backend.workflowIds()).toEqual(before)
 })
 
+test('one answer can resolve both approval and timing after a conversational opening', async ({ page, backend }, info) => {
+  const before = await backend.workflowIds()
+  const goal = await say(page, 'Can you help me set up a workflow to monitor Kubernetes releases?')
+  expect(goal.field).toBe('outcome')
+  const ticket = await say(page, 'I’d like a ticket in the MOCK project.')
+  expect(ticket.field).toBe('approval')
+  expect(ticket.review_id).toBeNull()
+  const review = await say(page, 'Yes please, and run it every weekday at 9 am.')
+  expect(review).toMatchObject({ plan_id: goal.plan_id, day: 'weekdays', at: '09:00' })
+  expect(review.facts.some(f => f.field === 'approval' && f.value.includes('Teams'))).toBeTruthy()
+  expect(review.facts.some(f => f.field === 'project' && f.value.includes('MOCK'))).toBeTruthy()
+  await expect(create(page)).toBeEnabled()
+  const changed = await say(page, 'Change it to Friday at the same time.')
+  expect(changed).toMatchObject({ plan_id: goal.plan_id, day: 'friday', at: '09:00' })
+  expect(changed.review_id).not.toBe(review.review_id)
+  expect(changed.facts.some(f => f.field === 'approval' && f.value.includes('Teams'))).toBeTruthy()
+  await expect(create(page)).toBeEnabled()
+  await shot(page, info, 'discovery-combined-answer')
+  expect(await backend.workflowIds()).toEqual(before)
+})
+
 test('a polite request, a recap and a manual correction keep the same Jira decision', async ({ page, backend }, info) => {
   const before = await backend.workflowIds()
   const goal = await say(page, 'Can you monitor Kubernetes releases?')
