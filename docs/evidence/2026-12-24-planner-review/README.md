@@ -50,13 +50,19 @@ See the [design principles](../../design/ai-native-principles.md) and
 | Area | Evidence |
 | --- | --- |
 | Agent Runtime | 1,706 checks in the Planner, answer, composition, discovery, contract, conversation, task state and wording suites passed. They include 113 discovery tests. Ruff and Pyright found no issues in the changed files. |
-| Platform API | In the 822-case selection, 821 passed together. A synthetic slow-Jira test exceeded its two-second limit under concurrent load. All 40 cases in `test_metrics_cause.py` passed when rerun separately. The 618-case Planner compatibility selection and all 1,019 API safety checks passed. Ruff, formatting, Pyright and all seven import contracts passed. |
-| Portal | The full run passed 4,162 of 4,166 cases together. Four source scans timed out at five seconds. All 115 cases in `tokens.test.ts`, `retiredWords.test.ts` and `words.test.ts` passed with one worker on rerun, including the four scans. The focused chat and recovery selection passed all 135 cases. The production build passed. Vite warned about the large main chunk. The resulting entry script was 1,031 kB before compression and 334 kB with gzip. |
+| Platform API | All 822 selected checks passed in a single run, including contracts, migrations, metrics, rollout settings and all five discovery suites. The 618-case Planner compatibility selection and all 1,019 API safety checks passed. Ruff, formatting, Pyright and all seven import contracts passed. |
+| Portal | All 4,166 tests in 224 files passed in one run with a single worker. The focused chat and recovery selection passed all 135 cases. The production build passed. Vite warned about the large main chunk. The resulting entry script was 1,031 kB before compression and 334 kB with gzip. |
 | Browser | All seven new scenarios, 59 earlier conversation stories, the general drafting approval-threshold scenario and the 13 design-rule cases passed. The latter exercise the original behavior with enrollment turned off for Alice. The new scenarios use Carol. |
 | Practice services | All 44 tests of the GitHub fixture passed. Seven end-to-end safety checks passed on the standalone stack. The remaining sandbox copy case passed with a linked simulation. The isolation check covered 60 local addresses and verified the sandbox held no real credentials and could only use mock systems. |
 | API contracts and CI | Generating contracts changed only the agent and OpenAPI schemas. The test assignment covered 15,998 API tests in four groups with no omissions or duplicates. This checks assignment only. All five checks for the readiness script passed with local fixtures in Linux. |
 
-The timing and source-scan reruns retained their original test limits.
+When the suites ran concurrently, a synthetic Jira timing check exceeded
+two seconds and four Portal source scans took over five seconds. The 40
+API metrics cases and 115 Portal source checks passed on their own.
+A second Portal run with two workers passed 4,165 tests. The wording scan
+still exceeded five seconds. The final runs kept the same limits and used
+one Portal worker. API and Portal ran in sequence.
+
 These checks cover examples and specific failure conditions. They do not
 establish a completion rate for real Operators. Release announcements without
 a ticket and success posts following a ticket remain blocked. Endorsing a general
@@ -74,9 +80,9 @@ repository’s browser fixtures.
 | Component | Commands or selection |
 | --- | --- |
 | Agent Runtime | `uv run pytest -q tests/test_discovery.py tests/test_discovery_contract.py`. Includes both configured reading modes, quoted suggestions, constraints, ordering, side questions and refusal cases. |
-| Platform API | `uv run pytest -q tests/test_discovery_http.py tests/test_discovery_checks.py tests/test_discovery_effects.py tests/test_discovery_store.py tests/test_discovery_creation.py tests/test_migrations.py tests/test_settings.py`. Use disposable PostgreSQL. |
+| Platform API | `uv run pytest -q tests/test_contracts.py tests/test_curly_apostrophes.py tests/test_metrics_page.py tests/test_metrics_cause.py tests/test_discovery_http.py tests/test_discovery_checks.py tests/test_discovery_effects.py tests/test_discovery_store.py tests/test_discovery_creation.py tests/test_migrations.py tests/test_settings.py`. Use disposable PostgreSQL. |
 | Contract checks | From Agent Runtime run `uv run python -m agent_runtime.contracts ../contracts`, then from Platform API run `uv run python -m platform_api.contracts ../contracts`. Check `git diff -- contracts` from the root. |
-| Portal | `npm run build` and `npm test -- src/screens/home/PlanView.test.tsx src/screens/home/scenarios.test.tsx src/api/plannerSession.test.ts`. |
+| Portal | `npm run build` and `npm test -- --maxWorkers=1 --pool=threads`. For the focused selection use `npm test -- src/screens/home/PlanView.test.tsx src/screens/home/scenarios.test.tsx src/api/plannerSession.test.ts`. |
 | Live browser | Set `BASE_URL` to the loopback practice Portal. From Portal run `npx playwright test -c e2e/live/playwright.config.ts 30-planner-discovery.live.ts`. This run used installed Chrome, one worker, en-SG, Singapore time and a 16-second assertion timeout. Save screenshots and accessibility reports under `portal/e2e/out/live`. |
 | Compatibility | The same command with `26-planner-retry.live.ts 27-chat-drafted-card.live.ts 28-planner-conversation.live.ts 29-planner-card.live.ts` exercises the earlier contract. The cases use controlled replies. Run `17-ask-above.live.ts --grep ASK-ABOVE-usual` against the practice services for general drafting. |
 | Design rules | Run `npx playwright test -c e2e/live/playwright.config.ts design-rules.spec.ts` on a separate practice stack. It changes the availability of practice Jira and the configured model for some cases. |
