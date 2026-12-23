@@ -198,7 +198,7 @@ _ASK = (
 )
 _DIRECT = (
     r"without (?:asking(?: for approval)?|approval)(?: first)?|"
-    r"no (?:need to ask(?: anyone)?|approval(?: needed| required)?)|"
+    r"no (?:need to ask(?: anyone)?|approvals?(?: needed| required)?)|"
     r"(?:skip|drop|remove|omit) (?:the )?(?:ask an approver|approval)(?: step)?|"
     r"(?:do not|don't|don’t|never) ask(?: for approval)?"
 )
@@ -208,6 +208,24 @@ _NEG = (
     r"avoid|stop|exclude)"
 )
 _POST = r"(?:(?:the |any )?(?:teams? )?(?:updates?|messages?|notifications?|posts?)|teams)"
+_MESSAGE = r"(?:messages?|updates?|notifications?|alerts?|posts?)"
+_NO_TEAMS = (
+    rf"{_NEG} (?:(?:post|posting|notify|send|sending|use|using|message) )?"
+    rf"(?:(?:an? |any )?(?:{_MESSAGE}|this|it|anything|anyone|anybody)(?: posted| sent)? )?"
+    r"(?:(?:on|to|in|via|through) )?(?:an? |any )?(?:microsoft )?"
+    rf"(?:teams|the team)(?: {_MESSAGE})?|{_NEG} {_MESSAGE}"
+)
+
+
+def plan_preference(plan: DiscoveryPlan, field: str | None, text: str) -> bool:
+    """A restriction on posts or an explicit ticket step is local to this plan."""
+    if re.fullmatch(_NO_TEAMS, text.rstrip(".!"), re.I):
+        return True
+    if plan.kind == "general" or plan.outcome not in ("ticket", "both"):
+        return False
+    if field == "approval" and re.fullmatch(_DIRECT, text.rstrip(".!"), re.I):
+        return True
+    return bool(re.fullmatch(r"(?:remove|skip|drop) the approval step[.!]?", text, re.I))
 
 
 def _approval(plan: DiscoveryPlan, words: Words, field: str | None) -> bool:
@@ -245,13 +263,9 @@ def restrictions(plan: DiscoveryPlan, text: str) -> str:
         plan.no_teams = False
     if words.take(rf"(?:allow|enable|permit) (?:{_TICKET}|jira)"):
         plan.no_jira = False
-    if words.take(
-        rf"{_NEG} (?:(?:post|posting|notify|send|sending|use|using|message) )?"
-        r"(?:(?:an? |any )?(?:messages?|updates?|notifications?|anything|posts?) )?"
-        r"(?:(?:on|to|in|via) )?"
-        r"(?:microsoft )?(?:teams|the team)(?: (?:messages?|posts?|notifications?))?|"
-        rf"{_NEG} (?:messages?|posts?|notifications?|updates?)"
-    ):
+    if words.take(rf"{_NEG} (?:use )?(?:jira (?:or|and) teams|teams (?:or|and) jira)"):
+        plan.no_teams = plan.no_jira = True
+    if words.take(_NO_TEAMS):
         plan.no_teams = True
     if words.take(
         rf"{_NEG} (?:(?:use|create|open|file|raise|make|create any) )?(?:{_TICKET}|jira)"
@@ -360,6 +374,11 @@ def choices(plan: DiscoveryPlan, text: str, field: str | None) -> str:
     _literal_fields(plan, words, field)
     decided = _approval(plan, words, field)
     words.text = restrictions(plan, words.text)
+    # Never let an unrecognised prohibition select the very action it might rule out.
+    unresolved = words.take(
+        rf"{_NEG}(?: (?!and\b|but\b)[\w'’-]+){{0,8}} (?:jira|tickets?|issues?|teams|notify|post)"
+        r"|(?:skip|bypass) jira approvals?"
+    )
     _source(plan, words, field)
     selected = _project(plan, words, field)
     before = plan.outcome
@@ -374,4 +393,4 @@ def choices(plan: DiscoveryPlan, text: str, field: str | None) -> str:
             plan.issues.pop("approval", None)
             plan.project = None
             plan.issues.pop("project", None)
-    return words.text
+    return " ".join([words.text, *(m[0] for m in unresolved)]).strip()

@@ -28,8 +28,9 @@ _BARE = re.compile(
 )
 _HALF = re.compile(r"(?P<half>[ap])\.?m\.?(?: please)?", re.I)
 _TIMING = re.compile(
-    rf"\b(?:(?:{DAY_NAMES})s?|weekdays?|days?|every|daily|each|hours?|hourly|monthly|weekly|"
-    r"fortnightly|weekends?|yearly|quarterly|mornings?|nights?|midnight|noon|at [0-9])\b|"
+    rf"\b(?:(?:{DAY_NAMES})s?|weekdays?|days?|daily|minutes?|hours?|weeks?|months?|years?|"
+    r"hourly|monthly|weekly|fortnightly|weekends?|yearly|quarterly|mornings?|nights?|midnight|"
+    r"noon|at [0-9]{1,2})\b|"
     r"\b[0-9]{1,2}(?::[0-9]{2}| ?[ap]m)\b",
     re.I,
 )

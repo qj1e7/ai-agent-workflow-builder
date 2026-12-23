@@ -393,3 +393,49 @@ def test_an_explicit_write_named_inside_approval_is_not_lost():
     ).plan
     assert plan.outcome == "ticket" and plan.project == "OPS" and plan.ask is True
     assert plan.subject == "kubernetes/kubernetes" and not plan.issues
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Never send a Teams message.",
+        "Don’t send an update to Teams.",
+        "Please don’t notify the team.",
+        "I don’t want a Teams post.",
+        "Do not send anything through Teams.",
+    ],
+)
+def test_negative_notification_never_turns_a_ticket_into_a_post(words: str):
+    assert turn(words, REVIEW).plan == REVIEW.model_copy(update={"no_teams": True})
+
+
+def test_an_unread_restriction_leaves_the_ticket_alone_and_keeps_other_edits():
+    answer = turn("Never send the build manager a message in Teams. Use OPS.", REVIEW)
+    assert answer.plan.issues and answer.plan.outcome == "ticket"
+    assert answer.plan.ask is True and answer.plan.project == "OPS"
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_explicit_n8n_workflow_keeps_every_clause_even_when_it_mentions_releases(mode: PlannerMode):
+    task = (
+        "Draft an n8n workflow that every Monday at 09:00 checks langchain-ai/langgraph for a "
+        "new release and posts each release in #support in Slack, and asks an Approver only "
+        "above 22 records"
+    )
+    plan = turn(task, mode=mode).plan
+    assert plan == DiscoveryPlan(kind="general", request=task, day="monday", at="09:00")
+    changed = turn("Every Friday at 15:00", plan, "schedule", mode=mode).plan
+    assert changed.day == "friday" and changed.at == "15:00" and not changed.issues
+    assert "Monday" not in changed.request and "09:00" not in changed.request
+    assert task[task.index("checks") :] in changed.request
+    assert turn("Watch n8n for new releases.", mode=mode).plan.kind == "release"
+
+
+def test_explicit_n8n_workflow_keeps_the_own_work_refusal():
+    result, chat = ask(
+        "rules",
+        "Draft an n8n workflow that lets me approve my own work.",
+        [],
+        facts=PlannerFacts(discovery=DiscoveryContext(zone=ZONE)),
+    )
+    assert result.answer.kind == "refused" and result.discovery is None and not chat.calls

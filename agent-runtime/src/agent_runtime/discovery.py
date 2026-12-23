@@ -23,7 +23,7 @@ from agent_runtime.contract import (
     SetupCardAnswer,
     WireModel,
 )
-from agent_runtime.discovery_choices import RELEASE, WATCH, choices, restrictions
+from agent_runtime.discovery_choices import RELEASE, WATCH, choices, plan_preference, restrictions
 from agent_runtime.discovery_schedule import schedule, with_schedule
 from agent_runtime.drafting import ask_model
 from agent_runtime.planner import plain, visible_words
@@ -41,6 +41,12 @@ _QUESTION = re.compile(
 _INSTRUCTION = re.compile(
     r"^(?:(?:can|could|would|will) (?:you|we) (?:please )?)"
     r"(?:watch|monitor|check|create|make|set|switch|change|move|plan|open|notify|post|use|run)\b",
+    re.I,
+)
+_N8N_WORKFLOW = re.compile(
+    r"^(?:(?:can|could|would|will) you )?(?:please )?"
+    r"(?:draft|create|build|make|design) (?:me )?(?:(?:an?|the) )?"
+    r"(?:n8n workflow|workflow (?:in|for|using) n8n)\b",
     re.I,
 )
 _ONE_TIME = re.compile(
@@ -202,6 +208,13 @@ def _opening(text: str) -> DiscoveryPlan | None:
     return None
 
 
+def _general_opening(request: str, zone: str) -> DiscoveryReading:
+    plan = DiscoveryPlan(kind="general", request=request)
+    schedule(plan, request, zone)
+    restrictions(plan, request)
+    return DiscoveryReading(plan=plan)
+
+
 class QuotedField(WireModel):
     field: Literal["source", "project", "title", "details"]
     quote: str = Field(min_length=1, max_length=200)
@@ -351,26 +364,14 @@ def discovery_turn(
 ) -> Answered | None:
     text = visible_words(request.task)
     plan = context.plan
-    if (refusal := word_rule_refusal(text)) and not (
-        plan
-        and plan.kind in ("release", "reminder")
-        and plan.outcome in ("ticket", "both")
-        and refusal.reason == "approval_switch"
-        and (
-            (
-                context.field == "approval"
-                and re.fullmatch(
-                    r"(?:no approval|without approval|no need to ask(?: anyone)?|"
-                    r"(?:do not|don['’]t) ask for approval)[.!]?",
-                    text,
-                    re.I,
-                )
-            )
-            or re.fullmatch(r"(?:remove|skip|drop) the approval step[.!]?", text, re.I)
-        )
+    refusal = word_rule_refusal(text)
+    if refusal and not (
+        plan and refusal.reason == "approval_switch" and plan_preference(plan, context.field, text)
     ):
         return None
-    if plan is None:
+    if plan is None and _N8N_WORKFLOW.match(text) and not _ONE_TIME.search(text):
+        reading = _general_opening(text, context.zone)
+    elif plan is None:
         plan = _opening(text)
         if plan is None:
             return None
@@ -411,7 +412,4 @@ def general_reading(result: AnswerResult, text: str, zone: str) -> AnswerResult:
     request = result.request or text
     if _ONE_TIME.search(request):
         return result
-    plan = DiscoveryPlan(kind="general", request=request)
-    schedule(plan, request, zone)
-    restrictions(plan, request)
-    return result.model_copy(update={"discovery": DiscoveryReading(plan=plan)})
+    return result.model_copy(update={"discovery": _general_opening(request, zone)})
