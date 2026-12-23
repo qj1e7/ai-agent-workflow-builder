@@ -313,30 +313,40 @@ def _general(
     if change and not set(change.changed) <= {"schedule", "by_hand"}:
         plan.request = change.request
         restrictions(plan, change.request)
-    elif rest != text:
-        _unread(plan, rest)
+        return DiscoveryReading(plan=plan)
+
+    timed = rest != text
+    if timed:
         if "schedule" not in plan.issues:
             with_schedule(plan, context.zone)
-    else:
-        candidate = plan.model_copy()
-        remaining = restrictions(candidate, text)
-        # Only an entire checked restriction can extend a general request. Keep
-        # “no Jira tickets” distinct from the broader “never use Jira”.
-        previous = (plan.no_teams, plan.no_jira)
-        selected = (candidate.no_teams, candidate.no_jira)
-        if (
-            not remaining.strip(" ,;.!?")
-            and selected != previous
-            and not (plan.no_teams and not candidate.no_teams)
-            and not (plan.no_jira and not candidate.no_jira)
-            and len(plan.request) + len(text) < 2000
-        ):
-            plan.request = f"{plan.request} {text}"
-            plan.no_teams, plan.no_jira = selected
-        elif selected == previous and remaining != text and not remaining.strip(" ,;.!?"):
+        rest = re.sub(
+            r"^(?:(?:only )?run(?: it)?|and|but)[\s.,]+", "", rest.strip(" ,;.!?"), flags=re.I
+        )
+        if not rest:
+            return DiscoveryReading(plan=plan)
+        rest += "."
+
+    # Only entire checked restrictions can extend the request. Keep “no Jira
+    # tickets” distinct from the broader “never use Jira”.
+    candidate = plan.model_copy()
+    remaining = restrictions(candidate, rest)
+    complete = not re.sub(r"\b(?:and|but)\b", "", remaining, flags=re.I).strip(" ,;.!?")
+    previous = (plan.no_teams, plan.no_jira)
+    selected = (candidate.no_teams, candidate.no_jira)
+    if (
+        complete
+        and selected != previous
+        and not (plan.no_teams and not candidate.no_teams)
+        and not (plan.no_jira and not candidate.no_jira)
+        and len(plan.request) + len(rest) < 2000
+    ):
+        plan.request = f"{plan.request} {rest}"
+        plan.no_teams, plan.no_jira = selected
+    elif complete and selected == previous and remaining != rest:
+        if not timed:
             return DiscoveryReading(plan=plan, message=_UNCHANGED, side=True)
-        else:
-            _unread(plan, text)
+    else:
+        _unread(plan, rest)
     return DiscoveryReading(plan=plan)
 
 

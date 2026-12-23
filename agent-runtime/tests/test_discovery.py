@@ -461,3 +461,23 @@ def test_a_single_scheduled_run_gets_a_timing_question_before_model_or_setup(
 @pytest.mark.parametrize("words", ["Don't skip approval.", "Don’t skip approval."])
 def test_negative_approval_edit_keeps_the_step(words: str):
     assert turn(words, REVIEW).plan == REVIEW
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "No Teams. No Jira tickets. Every Monday at 09:00.",
+        "Every Monday at 09:00. No Teams. No Jira tickets.",
+    ],
+)
+def test_a_general_correction_keeps_both_restrictions_and_the_new_schedule(words: str):
+    before = DiscoveryPlan(
+        kind="general",
+        request="Summarise the records every Friday at 18:00.",
+        day="friday",
+        at="18:00",
+    )
+    plan = turn(words, before).plan
+    assert plan.day == "monday" and plan.at == "09:00" and not plan.issues
+    assert plan.no_teams and plan.no_jira and "No Teams. No Jira tickets." in plan.request
+    assert "Friday" not in plan.request and "18:00" not in plan.request
