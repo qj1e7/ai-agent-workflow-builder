@@ -9,8 +9,10 @@ export interface Desk {
   readonly problem: string | null
   readonly note: Note | null
   readonly panel: PanelState | null
-  /** The drafted workflow the next message changes, once they pressed Ask for a change. The next message goes to it, never to the Planner. */
+  /** The draft selected with Ask for a change. Questions read it without changing the revision. */
   readonly changing: Changing | null
+  /** Messages up to this point, including pending answers, belonged to the draft the person just left. */
+  readonly leftDraftAt?: number
   /** Their last turn to the Planner whose answer never came back, so sending the same words again reuses its key (C11). */
   readonly lost?: LostRequest | null
 }
@@ -77,6 +79,15 @@ function pushed(panel: PanelState | null, item: PanelItem): PanelState {
 
 export const deskOf = (desks: Desks, user: string): Desk => desks[user] ?? EMPTY_DESK
 
+function withPanel(desk: Desk, panel: PanelState | null): Desk {
+  const before = desk.panel?.stack.at(-1)
+  const after = panel?.stack.at(-1)
+  const left = before?.kind === 'draft' && (after?.kind !== 'draft' || after.id !== before.id)
+  const changedTarget = after?.kind === 'draft' && desk.changing && after.id !== desk.changing.draftedId
+  if (!left && !changedTarget) return { ...desk, panel }
+  return { ...desk, panel, changing: null, leftDraftAt: desk.thread.last }
+}
+
 function deskReducer(desk: Desk, action: DeskAction): Desk {
   switch (action.type) {
     case 'typed':
@@ -106,13 +117,13 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
     case 'note_read':
       return { ...desk, note: null }
     case 'panel_open':
-      return { ...desk, panel: { stack: [action.item], from: action.from } }
+      return withPanel(desk, { stack: [action.item], from: action.from })
     case 'panel_push':
-      return { ...desk, panel: pushed(desk.panel, action.item) }
+      return withPanel(desk, pushed(desk.panel, action.item))
     case 'panel_back':
-      return desk.panel && desk.panel.stack.length > 1 ? { ...desk, panel: { ...desk.panel, stack: desk.panel.stack.slice(0, -1) } } : desk
+      return desk.panel && desk.panel.stack.length > 1 ? withPanel(desk, { ...desk.panel, stack: desk.panel.stack.slice(0, -1) }) : desk
     case 'panel_close':
-      return { ...desk, panel: null }
+      return withPanel(desk, null)
     case 'sent':
       return { ...desk, thread: threadReducer(desk.thread, action), text: action.keepsBox === true ? desk.text : '', problem: null }
     case 'failed':
@@ -126,7 +137,7 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
       }
       return { ...desk, thread: threadReducer(desk.thread, action), lost: null }
     case 'new_chat':
-      return { ...desk, thread: threadReducer(desk.thread, action), text: '', problem: null, panel: null, changing: null, lost: null }
+      return { ...desk, thread: threadReducer(desk.thread, action), text: '', problem: null, panel: null, changing: null, lost: null, leftDraftAt: 0 }
     default:
       return { ...desk, thread: threadReducer(desk.thread, action) }
   }

@@ -3,16 +3,21 @@ import { newIdempotencyKey } from '../../api/idempotency'
 import type { PlannerAnswerIn, PlannerReply } from '../../api/types'
 import type { CardStart } from './SetupCard'
 
+/** A failed read belongs to the card or saved revision that was selected when it was sent. */
+export type ReadRetry =
+  | { readonly chat: string; readonly draftedId: string }
+  | { readonly chat: string; readonly planId: number; readonly name: string }
+
 export type Message =
   | { readonly kind: 'me'; readonly id: number; readonly text: string }
   /** `pressed` is when the person sent what it answers, in milliseconds since the epoch, or null when nobody sent anything. */
   | { readonly kind: 'thinking'; readonly id: number; readonly pressed: number | null }
-  | { readonly kind: 'reply'; readonly id: number; readonly reply: PlannerReply; /** What the person typed, or the chip’s words. */ readonly typed: string; readonly pressed: number | null }
+  | { readonly kind: 'reply'; readonly id: number; readonly reply: PlannerReply; /** What the person typed, or the chip’s words. */ readonly typed: string; readonly pressed: number | null; readonly retryRead?: ReadRetry }
   | { readonly kind: 'card'; readonly id: number; readonly start: CardStart }
   /** The watchlist’s newer versions, drawn from the watchlist itself with no model, so it needs no Planner reply. */
   | { readonly kind: 'behind'; readonly id: number }
   /** A new revision of a drafted workflow, made by a change they asked for in the box. Its card is drawn from the drafted workflow itself. */
-  | { readonly kind: 'drafted'; readonly id: number; readonly draftedId: string; readonly revision: number }
+  | { readonly kind: 'drafted'; readonly id: number; readonly draftedId: string; readonly revision: number; readonly at?: number }
 
 export interface Thread {
   readonly messages: readonly Message[]
@@ -39,20 +44,20 @@ export type ThreadAction =
   /** `keepsBox` is set when the words came from a chip or an example, not the box, so what they typed there stays. */
   | { readonly type: 'sent'; readonly text: string; readonly chat: string; readonly at?: number; readonly keepsBox?: boolean }
   /** `chat` names the chat the request went in. An answer for a chat they left, with New chat, is dropped, never shown under another request. */
-  | { readonly type: 'answered'; readonly reply: PlannerReply; readonly typed: string; readonly chat?: string }
+  | { readonly type: 'answered'; readonly reply: PlannerReply; readonly typed: string; readonly chat?: string; readonly retryRead?: ReadRetry }
   /** `restore` goes back in the box and `problem` under it, only while the request's chat is still the one shown. */
   | { readonly type: 'failed'; readonly chat?: string; readonly restore?: string | null; readonly problem?: string; readonly lost?: LostRequest }
   /**
    * A version someone published in n8n, found while the chat is open. It comes with no message from the person before it. Like every
    * action that adds a message, it names the chat, which a chat with no id yet takes, so a card in the thread always knows its chat.
    */
-  | { readonly type: 'arrived'; readonly reply: PlannerReply; readonly chat?: string }
+  | { readonly type: 'arrived'; readonly reply: PlannerReply; readonly chat?: string; readonly at?: number }
   | { readonly type: 'resumed'; readonly start: CardStart; readonly chat?: string }
   | { readonly type: 'asked_behind'; readonly text: string; readonly chat?: string }
   /** A change was sent from the box. A chat with no id yet takes `chat`, the id what the change answers names. */
   | { readonly type: 'change_sent'; readonly chat: string }
   /** A change they asked for was taken: their words, then the new revision's card. Dropped when `chat` is not the chat shown. */
-  | { readonly type: 'changed'; readonly text: string; readonly draftedId: string; readonly revision: number; readonly chat?: string }
+  | { readonly type: 'changed'; readonly text: string; readonly draftedId: string; readonly revision: number; readonly chat?: string; readonly at?: number }
   /**
    * A new card for a drafted workflow's newest revision, with no message of theirs before it, such as the one read back from n8n.
    * `chat` is the chat it was asked from: another chat never shows it, and a chat with no id yet takes it.
@@ -70,7 +75,7 @@ export function threadReducer(state: Thread, action: ThreadAction): Thread {
     }
     case 'answered':
       if (!sameChat(state, action.chat)) return state
-      return { ...state, messages: state.messages.map((m) => (m.kind === 'thinking' ? { kind: 'reply', id: m.id, reply: action.reply, typed: action.typed, pressed: m.pressed } : m)) }
+      return { ...state, messages: state.messages.map((m) => (m.kind === 'thinking' ? { kind: 'reply', id: m.id, reply: action.reply, typed: action.typed, pressed: m.pressed, ...(action.retryRead ? { retryRead: action.retryRead } : {}) } : m)) }
     case 'asked_behind': {
       const me = state.last + 1
       return { ...state, messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'behind', id: me + 1 }], last: me + 1, chat: named(state, action.chat) }
@@ -80,14 +85,15 @@ export function threadReducer(state: Thread, action: ThreadAction): Thread {
     case 'changed': {
       if (!sameChat(state, action.chat)) return state
       const me = state.last + 1
-      return { ...state, messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'drafted', id: me + 1, draftedId: action.draftedId, revision: action.revision }], last: me + 1 }
+      return { ...state, messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'drafted', id: me + 1, draftedId: action.draftedId, revision: action.revision, ...(action.at !== undefined ? { at: action.at } : {}) }], last: me + 1 }
     }
     case 'draft_card':
       if (state.chat !== null && !sameChat(state, action.chat)) return state
       return { ...state, messages: [...state.messages, { kind: 'drafted', id: state.last + 1, draftedId: action.draftedId, revision: action.revision }], last: state.last + 1, chat: named(state, action.chat) }
     case 'arrived': {
+      if (state.chat !== null && !sameChat(state, action.chat)) return state
       // A request still waiting for its answer stays last, so a failed send takes back only the request.
-      const card: Message = { kind: 'reply', id: state.last + 1, reply: action.reply, typed: '', pressed: null }
+      const card: Message = { kind: 'reply', id: state.last + 1, reply: action.reply, typed: '', pressed: action.at ?? null }
       const waiting = isThinking(state) ? state.messages.slice(-2) : []
       const before = state.messages.slice(0, state.messages.length - waiting.length)
       return { ...state, messages: [...before, card, ...waiting], last: state.last + 1, chat: named(state, action.chat) }
@@ -155,16 +161,17 @@ export type LostRequest = KeyedTurn | KeyedChange
 export interface KeyedTurn {
   readonly chat: string
   readonly text: string
+  readonly readDraftId?: string
   readonly key: string
 }
 
 /**
- * The key a turn goes with. Sending the same words in the same chat again, after the answer to them was lost, reuses that turn's
+ * Sending the same words about the same draft in the same chat, after the answer to them was lost, reuses that turn's
  * key, so the platform finds the draft the turn made, however late, and never makes a second (C11). Any other turn gets a new key.
  */
-export function keyForTurn(lost: KeyedTurn | null, chat: string, text: string, fresh: () => string = newIdempotencyKey): KeyedTurn {
-  if (lost !== null && lost.chat === chat && lost.text.trim() === text.trim()) return lost
-  return { chat, text, key: fresh() }
+export function keyForTurn(lost: KeyedTurn | null, chat: string, text: string, fresh: () => string = newIdempotencyKey, readDraftId?: string): KeyedTurn {
+  if (lost !== null && lost.chat === chat && lost.readDraftId === readDraftId && lost.text.trim() === text.trim()) return lost
+  return { chat, text, key: fresh(), ...(readDraftId ? { readDraftId } : {}) }
 }
 
 /** The chat a message to the Planner goes in: the thread's own, or a new one for its first message. */

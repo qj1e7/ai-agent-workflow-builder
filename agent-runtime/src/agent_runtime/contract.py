@@ -1097,6 +1097,9 @@ class DraftFact(WireModel):
     project: str | None = Field(
         default=None, max_length=100, exclude_if=lambda value: value is None
     )
+    checked_effects: str | None = Field(
+        default=None, max_length=600, exclude_if=lambda value: value is None
+    )
     what_it_does: str | None = Field(
         default=None,
         max_length=600,
@@ -1108,6 +1111,17 @@ class DraftFact(WireModel):
         description="Who approves its Deploy to live under the approval control now, and any "
         "request already waiting, as its card says it.",
     )
+
+
+class RecurringTicket(WireModel):
+    """A single recurring Jira ticket whose contents are still being decided.
+    A reminder needs no source. A real search switches back to the usual card."""
+
+    project: str | None = Field(pattern=r"^[A-Z][A-Z0-9]{1,9}$")
+    reminder: bool
+    title: str | None = Field(default=None, min_length=1, max_length=60)
+    details: str | None = Field(default=None, min_length=1, max_length=200)
+    has_time: bool
 
 
 class CurrentPlan(WireModel):
@@ -1123,6 +1137,7 @@ class CurrentPlan(WireModel):
     )
     conflict: bool = False
     ask_before_writes: bool = True
+    ticket: RecurringTicket | None = Field(default=None, exclude_if=lambda value: value is None)
     partial: bool = False
     # Only checked schedule choices. No workflow ids, model-supplied commands or approvals.
     schedule_choices: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
@@ -1326,6 +1341,11 @@ class Constraint(WireModel):
     decision 6), as "Never post to Teams" or "Ask before creating it"."""
 
     text: str = Field(max_length=200, description="The constraint in the person's own words.")
+    blocks_delivery: bool = Field(
+        default_factory=bool,
+        exclude_if=lambda value: not value,
+        description="This instruction keeps the unfinished report in chat without a destination.",
+    )
     note: str | None = Field(
         default=None,
         max_length=300,
@@ -1343,6 +1363,7 @@ CONSTRAINTS_FIELD_DESCRIPTION: Final = (
 
 class SetupCardAnswer(WireModel):
     kind: Literal["setup_card"] = "setup_card"
+    ticket: RecurringTicket | None = Field(default=None, exclude_if=lambda value: value is None)
     name: str = Field(
         min_length=1,
         max_length=60,
@@ -1895,7 +1916,7 @@ class RequestPart(WireModel):
 
 
 type TaskField = Literal[
-    "schedule", "by_hand", "title", "project", "destination", "look_for", "constraint"
+    "schedule", "by_hand", "title", "details", "project", "destination", "look_for", "constraint"
 ]
 """A field of the task a follow-up may change (ADR 0083), by name only."""
 
@@ -1931,7 +1952,7 @@ class Answered(WireModel):
     changed: list[TaskField] = Field(
         default_factory=list[TaskField],
         description="With request, the names of the task's fields the follow-up changed, never "
-        "their values: schedule (its day, time or time zone), by_hand, title, project, "
+        "their values: schedule (its day, time or time zone), by_hand, title, details, project, "
         "destination (the new ticket's project), look_for (what the search looks for) or "
         "constraint (ADR 0083, decision 9). The turn's trace records them. Empty, and left out, "
         "when the answer was read from the message alone.",

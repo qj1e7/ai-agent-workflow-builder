@@ -5,6 +5,7 @@ import { describe, expect, it, vi } from 'vitest'
 import newerRevision from '@contracts/fixtures/builder/drafted.newer-revision.json'
 import ready from '@contracts/fixtures/builder/drafted.ready.json'
 import tooSlow from '@contracts/fixtures/planner/answer.offline.too_slow.json'
+import reportCard from '@contracts/fixtures/planner/answer.setup_card.json'
 import trouble from '@contracts/fixtures/planner/answer.offline.trouble.json'
 import { createActAs, withActAs } from '../../api/actAs'
 import { ApiProvider } from '../../api/context'
@@ -178,6 +179,73 @@ async function moveOnToChatB(h: ReturnType<typeof harness>): Promise<void> {
 }
 
 describe('C04: a question while a draft is open for changes', () => {
+  it.each([
+    'Who would approve this?',
+    'Will I need an approver for this?',
+    'Do I need approval to go live?',
+    'Would I need to ask somebody first?',
+    'Can we skip approval?',
+    'Is there a way to see who approved this?',
+    'What would happen if we moved it to Friday?',
+    'If this ran on Friday, who would be notified?',
+    'Can I preview this without running it?',
+    'Can you show me a preview?',
+    'Could you walk me through the steps?',
+    'Does that create a ticket now?',
+    'What day is it set for?',
+    'Can I change this later?',
+    'Will I get a Teams message when this runs?',
+    'Will this post to Teams or just make a ticket?',
+    'What have we decided so far?',
+    'Explain this to a new teammate.',
+    'Could you give me a quick recap?',
+    'I am just curious, does it send a message?',
+  ])('P01: keeps “%s” read-only, even with Ask for a change open', async (text) => {
+    const h = harness({ [ALICE]: changingDesk(text) }, () => json(ANSWER))
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+    expect(h.seen.filter(isPlanner).map((seen) => seen.body)).toEqual([expect.objectContaining({ text, drafted_id: DRAFTED_ID })])
+    expect(h.desk(ALICE).changing).toEqual(CHANGING)
+  })
+
+  it.each([
+    'Make it 10 am instead.',
+    'Move it to 10 am.',
+    'Change the name to QA report.',
+    'Could you move it to Friday?',
+    'Use MOCK for the ticket.',
+    'Change the schedule to Mondays.',
+    'Only run it manually.',
+    'Set the project to MOCK.',
+  ])('P01: applies an explicit edit “%s” to the selected revision only', async (words) => {
+    const h = harness({ [ALICE]: changingDesk(words) }, () => json(REVISION_3, 202))
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isChange).map((seen) => seen.body)).toEqual([{ words, revision: CHANGING.revision }])
+    expect(h.seen.filter(isPlanner)).toEqual([])
+  })
+
+  it('P01: preserves an edit after a pending approval blocks it without offering to resend', async () => {
+    const detail = 'The approval request changed. Check the latest approval before editing. I haven’t changed the draft.'
+    const h = harness({ [ALICE]: changingDesk(CHANGE) }, () => json({ detail }, 409))
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isChange).map((seen) => seen.body)).toEqual([{ words: CHANGE, revision: CHANGING.revision }])
+    expect(h.desk(ALICE)).toMatchObject({ text: CHANGE, problem: detail })
+    expect(shown(h.desk(ALICE))).toEqual([`me:${TASK}`, `reply:${TASK}`])
+  })
+
+  it('P01: asks for the intended change instead of creating a revision from an unclear fragment', async () => {
+    const text = 'The other thing'
+    const h = harness({ [ALICE]: changingDesk(text) }, () => json(REVISION_3, 202))
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen).toEqual([])
+    expect(h.desk(ALICE)).toMatchObject({ text, changing: CHANGING })
+    expect(h.desk(ALICE).problem).toMatch(/what should I change/i)
+  })
+
   it('C04: "Who would approve this?" and "Does that create a ticket now?" read the draft and make no new revision', async () => {
     const h = harness({ [ALICE]: changingDesk('') }, (request) => (isChange(pathOf(request)) ? json(REVISION_3, 202) : json(ANSWER)))
     for (const question of ['Who would approve this?', 'Does that create a ticket now?']) {
@@ -304,6 +372,21 @@ describe('C11: the reply to a send is lost', () => {
     expect(keys.length).toBeGreaterThan(0)
     expect(keys[0]).toBeTruthy()
     for (const key of keys) expect(key).toBe(keys[0])
+  })
+
+  it('P09: the same lost question reuses its key only while it addresses the same draft', async () => {
+    const h = harness({ [ALICE]: changingDesk('What will it do?') }, lost)
+    for (const id of [DRAFTED_ID, DRAFTED_ID, 'dw_other']) {
+      h.chat(signedIn(ALICE)).openPanel({ kind: 'draft', id }, null)
+      h.chat(signedIn(ALICE)).sendText()
+      await settle()
+    }
+    const reads = h.seen.filter(isPlanner)
+    expect(reads.map(seen => seen.body)).toMatchObject([DRAFTED_ID, DRAFTED_ID, 'dw_other'].map(drafted_id => ({ drafted_id })))
+    expect(reads[0]?.key).toBeTruthy()
+    expect(reads[1]?.key).toBe(reads[0]?.key)
+    expect(reads[2]?.key).not.toBe(reads[0]?.key)
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
   })
 })
 
@@ -531,6 +614,74 @@ describe('C16: a task read fails', () => {
     }
   })
 
+  it('P09: retry after an active card times out names the plan and never drafts the fragment', async () => {
+    const setup = {
+      ...reportCard, name: 'Monday triage', chat_editable: true, draft_words: null, similar: null,
+      request: 'Summarise open bugs in MOCK. Every Monday at 9 am Singapore time.',
+    } as PlannerReply
+    const first = answeredIn(EMPTY, 'Summarise open bugs in MOCK', setup)
+    const h = harness({ [ALICE]: { ...EMPTY_DESK, thread: first, text: 'Can you send it to Teams?' } }, () => json(TOO_SLOW))
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    const last = h.desk(ALICE).thread.messages.at(-1)
+    if (last?.kind !== 'reply') throw new Error('missing timeout')
+    expect(last.retryRead).toMatchObject({ name: 'Monday triage' })
+    const html = drawThread(h.desk(ALICE).thread)
+    expect(text(html)).toContain('I kept “Monday triage”')
+    expect(text(html)).toContain(TRY_AGAIN)
+    expect(html).not.toContain(ANY_BLOCK)
+    h.chat(signedIn(ALICE)).sendWords(last.typed, last.retryRead)
+    await settle()
+    expect(h.seen.filter(isPlanner)).toHaveLength(2)
+    h.act(ALICE, { type: 'arrived', chat: CHAT_A, reply: { ...setup, name: 'Another report' } as PlannerReply })
+    h.chat(signedIn(ALICE)).sendWords(last.typed, last.retryRead)
+    await settle()
+    expect(h.seen.filter(isPlanner)).toHaveLength(2)
+    expect(h.seen.filter(isDraftWrite)).toHaveLength(0)
+  })
+
+  it('P09: retrying a timed-out draft question keeps the original target and leaves unfinished typing alone', async () => {
+    const question = 'Will I need an approver for this?'
+    const h = harness({ [ALICE]: changingDesk(question) }, () => json(TOO_SLOW))
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    const last = h.desk(ALICE).thread.messages.at(-1)
+    if (last?.kind !== 'reply') throw new Error('the failed read should be in chat')
+    h.act(ALICE, { type: 'typed', text: CHANGE })
+    h.chat(signedIn(ALICE)).sendWords(last.typed, last.retryRead)
+    await settle()
+    expect(h.seen.filter(isPlanner).map(s => s.body)).toEqual([
+      expect.objectContaining({ text: question, chat: CHAT_A, drafted_id: DRAFTED_ID }),
+      expect.objectContaining({ text: question, chat: CHAT_A, drafted_id: DRAFTED_ID }),
+    ])
+    expect(h.desk(ALICE).text).toBe(CHANGE)
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+    const html = drawThread(h.desk(ALICE).thread)
+    expect(html).toContain(TRY_AGAIN)
+    expect(html).toContain('Try again checks the same draft')
+    expect(html).not.toContain(ANY_BLOCK)
+  })
+
+  it('P09: an old retry cannot read a different draft or a new chat', async () => {
+    const h = harness({ [ALICE]: changingDesk('What will it do?') }, () => json(TOO_SLOW))
+    h.chat(signedIn(ALICE)).openPanel({ kind: 'draft', id: DRAFTED_ID }, null)
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    const last = h.desk(ALICE).thread.messages.at(-1)
+    if (last?.kind !== 'reply') throw new Error('the failed read should be in chat')
+    h.chat(signedIn(ALICE)).openPanel({ kind: 'draft', id: 'dw_other' }, null)
+    h.chat(signedIn(ALICE)).sendWords(last.typed, last.retryRead)
+    await settle()
+    expect(h.desk(ALICE).problem).toMatch(/original draft/i)
+    h.chat(signedIn(ALICE)).newChat()
+    h.chat(signedIn(ALICE)).openPanel({ kind: 'draft', id: DRAFTED_ID }, null)
+    h.chat(signedIn(ALICE)).sendWords(last.typed, last.retryRead)
+    await settle()
+    expect(h.seen.filter(isPlanner)).toHaveLength(1)
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+    expect(h.desk(ALICE).problem).toBeNull()
+  })
+
   it('C16: a slow or failed read says nothing was saved, started or sent, and that Try again sends the same words', () => {
     for (const reply of [TOO_SLOW, TROUBLE]) {
       const said = text(draw(reply))
@@ -573,6 +724,70 @@ describe('questions and a time change after a draft appears in chat', () => {
   const reply: PlannerReply = { answer: 'question', text: 'An Approver.', looked_at: ['workflows'], about_software: [], parts: [], trace_id: null, draft_focus }
   const afterDraft = (text: string) => ({ ...EMPTY_DESK, thread: answeredIn(EMPTY, TASK, saved), text })
   const afterQuestion = (text: string) => ({ ...EMPTY_DESK, thread: answeredIn(afterDraft('').thread, 'Who approves this?', reply), text })
+
+  it('P05: answers every follow-up from the visible draft, then releases it on Close', async () => {
+    const questions = ['What have we decided so far?', 'Can you recap this draft?', 'Is it live yet?', 'What are we still missing?']
+    const h = harness({ [ALICE]: EMPTY_DESK }, () => json(reply))
+    h.chat(signedIn(ALICE)).openPanel({ kind: 'draft', id: DRAFTED_ID }, null)
+    for (const text of questions) {
+      h.act(ALICE, { type: 'typed', text })
+      h.chat(signedIn(ALICE)).sendText()
+      await settle()
+    }
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+    expect(h.seen.filter(isPlanner).map(s => s.body)).toMatchObject(questions.map(text => ({ text, drafted_id: DRAFTED_ID })))
+    h.chat(signedIn(ALICE)).closePanel()
+    h.act(ALICE, { type: 'typed', text: 'Is it live yet?' })
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.at(-1)?.body).not.toHaveProperty('drafted_id')
+  })
+
+  it('P05: closing a draft during a read clears the edit target and a late answer cannot revive it', async () => {
+    const waiting = later()
+    let reads = 0
+    const h = harness({ [ALICE]: changingDesk('Who would approve this?') }, () => ++reads === 1 ? waiting.promise : json(ANSWER))
+    h.chat(signedIn(ALICE)).openPanel({ kind: 'draft', id: DRAFTED_ID }, null)
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    h.chat(signedIn(ALICE)).closePanel()
+    waiting.settle(json(reply))
+    await settle()
+    expect(h.desk(ALICE).changing).toBeNull()
+    h.act(ALICE, { type: 'typed', text: 'What time does it run?' })
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.at(-1)?.body).not.toHaveProperty('drafted_id')
+  })
+
+  it('P05: changing drafts never sends the question to the previous edit target', async () => {
+    const h = harness({ [ALICE]: changingDesk('What are we still missing?') }, () => json(ANSWER))
+    h.chat(signedIn(ALICE)).openPanel({ kind: 'draft', id: DRAFTED_ID }, null)
+    h.chat(signedIn(ALICE)).openPanel({ kind: 'draft', id: 'dw_next' }, null)
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isPlanner).map(s => s.body)).toEqual([expect.objectContaining({ drafted_id: 'dw_next' })])
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+    expect(h.desk(ALICE).changing).toBeNull()
+  })
+
+  it('P05: a read of an open draft does not authorize an edit after leaving it', async () => {
+    const h = harness({ [ALICE]: afterQuestion(CHANGE) }, request => isPlanner(pathOf(request)) ? json(ANSWER) : json(REVISION_3, 202))
+    h.chat(signedIn(ALICE)).openPanel({ kind: 'workflows' }, null)
+    h.chat(signedIn(ALICE)).pushPanel({ kind: 'draft', id: DRAFTED_ID })
+    h.chat(signedIn(ALICE)).backPanel()
+    h.chat(signedIn(ALICE)).sendText()
+    await settle()
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+  })
+
+  it('P05: changing identity keeps the open draft out of another person’s reply', async () => {
+    const h = harness({ [ALICE]: afterQuestion(''), bob: { ...EMPTY_DESK, text: 'Can you recap this draft?' } }, () => json(ANSWER))
+    h.chat(signedIn(ALICE)).openPanel({ kind: 'draft', id: DRAFTED_ID }, null)
+    h.chat(signedIn('bob')).sendText()
+    await settle()
+    expect(h.seen.filter(isPlanner)[0]?.body).not.toHaveProperty('drafted_id')
+  })
 
   it('uses the draft shown for a read, then sends an explicit hour correction to that revision only', async () => {
     const h = harness({ [ALICE]: afterDraft('Who approves this?') }, request => isPlanner(pathOf(request)) ? json(reply) : json(REVISION_3, 202))

@@ -67,7 +67,8 @@ from platform_api.orchestration import (
     workflow_digest,
 )
 from platform_api.orchestration.approval_control import ApprovalControl
-from platform_api.orchestration.deploy_approvals import DeployApprovals
+from platform_api.orchestration.approvals import Approved, Verdict
+from platform_api.orchestration.deploy_approvals import Decided, DeployApprovals
 from platform_api.orchestration.n8n_calls import NodeOption, SourceRead
 from platform_api.orchestration.people_store import People
 from platform_api.orchestration.platform_keys import MadeKey
@@ -75,7 +76,7 @@ from platform_api.orchestration.sandbox import CopyOwner, sandbox_form
 from platform_api.orchestration.sandbox_staff import NO_SANDBOX, SET_PASSWORD
 from platform_api.orchestration.simulation_gateway import DocumentOut
 from platform_api.orchestration.slack_channels import ChannelList
-from platform_api.shared import TEAM_TIME_ZONE, Principal, UserId
+from platform_api.shared import TEAM_TIME_ZONE, ApprovalId, Principal, UserId
 from tests.conftest import PostgresUrls
 from tests.support import ALICE, BOB, CAROL, LOCAL_ENV, said_on, stands
 from tests.test_deploy_approvals import Channel
@@ -791,7 +792,9 @@ async def test_a_draft_with_only_a_risk_note_can_be_deployed_and_counts_it(lab: 
     """A write with no Ask an Approver step runs with no approval on each run. The card says
     what looks risky, and Deploy to live still shows (ADR 0061, section 5)."""
     lab.drafter.answers = [drafted(without_an_ask())]
-    view = await lab.mine((await lab.start())["drafted_id"])
+    view = await lab.mine((await lab.start(answered=False))["drafted_id"])
+    assert view["question"] is None
+    assert not any(s["kind"] == APPROVERS for s in view["settings"])
 
     assert (view["risky"], view["needed"], view["can_deploy"]) == (1, 0, True)
     assert view["why_not_deploy"] is None
@@ -956,21 +959,228 @@ async def test_settle_returns_when_a_draft_ended_before_its_clean_up_ran(
     await lab.drafted.settle()
 
 
-async def test_a_change_sends_the_plan_as_it_stands_and_replaces_a_waiting_approval(lab: Lab):
+async def test_a_question_posted_as_a_change_cannot_start_a_revision(lab: Lab):
     view = await lab.start()
     drafted_id = view["drafted_id"]
-    assert (await lab.deploy(drafted_id, view["revision"])).status_code == 200
+    before = await revisions_of(lab, drafted_id)
+    asked = list(lab.drafter.asked)
+    for words in (
+        "Will I need an approver for this?",
+        "Who would approve this?",
+        "Do I need approval to go live?",
+        "Would I need to ask somebody first?",
+        "Can we skip approval?",
+        "Could you please skip approval?",
+        "Could you just skip approval?",
+        "Please only skip approval?",
+        "Is there a way to see who approved this?",
+        "What would happen if we moved it to Friday?",
+        "If this ran on Friday, who would be notified?",
+        "Can I preview this without running it?",
+        "Can you show me a preview?",
+        "Can you run a preview?",
+        "Could you send me a quick recap?",
+        "Can we change it later?",
+        "Would it be possible to run a test?",
+        "Could we edit this after approval?",
+        "Please make the explanation shorter.",
+        "Can you run it now?",
+        "Would you create a ticket now?",
+        "Do not change anything. Move to Friday?",
+        "Could you move it to Friday? Please don’t change anything yet.",
+        "Make it 10 am? No changes please.",
+        "Change it to 10 am, but do not change the draft yet.",
+        "Could you walk me through the steps?",
+        "Does that create a ticket now?",
+        "What day is it set for?",
+        "Can I change this later?",
+        "Will I get a Teams message when this runs?",
+        "Will this post to Teams or just make a ticket?",
+        "What have we decided so far?",
+        "Explain this to a new teammate.",
+        "Could you give me a quick recap?",
+        "I am just curious, does it send a message?",
+        "could you tell me when it runs",
+        "Every time it runs, who approves?",
+        "Friday, will I need approval?",
+        "Will you notify me when this runs?",
+        "Can you summarize this draft?",
+        "What if I\nmove it to Tuesday?",
+        "What if I changed the time? Keep everything else.",
+        "Can we skip approval? Send an email.",
+        "Do I need an approver? Keep it short.",
+        "Keep the time.",
+        "No change is needed.",
+        "No email please.",
+        "No-change requested.",
+        "Should it run without approval instead?",
+        "Thanks, that helps!",
+        "Yes, do it.",
+        "   ",
+    ):
+        r = await lab.call(
+            "alice",
+            "POST",
+            f"/api/v1/drafted-workflows/{drafted_id}/changes",
+            {"words": words, "revision": view["revision"]},
+        )
+        assert r.status_code == 409, words
+    assert await revisions_of(lab, drafted_id) == before
+    assert lab.drafter.asked == asked
 
+
+async def test_an_explicit_change_still_reaches_the_drafter_in_the_original_words(lab: Lab):
+    view = await lab.start()
+    drafted_id = view["drafted_id"]
+    for words in (
+        "Make it 10 am instead.",
+        "Move it to 10 am.",
+        "Change the name to QA report.",
+        "Could you move it to Friday?",
+        "Use MOCK for the ticket.",
+        "Change the schedule to Mondays.",
+        "Only run it manually.",
+        "Set the project to MOCK.",
+        "Does it run at 9? Make it 10.",
+        "What about Fridays?",
+        "Every Tuesday at 10 am Singapore time.",
+        "Only send the summary on Mondays.",
+        "Keep only the tickets from MOCK.",
+        "No, make that Wednesday.",
+        "Should it run at 10 instead?",
+    ):
+        r = await lab.call(
+            "alice",
+            "POST",
+            f"/api/v1/drafted-workflows/{drafted_id}/changes",
+            {"words": words, "revision": view["revision"]},
+        )
+        assert r.status_code == 202, (words, r.text)
+        assert r.json()["revision"] == view["revision"] + 1
+        view = await lab.mine(drafted_id)
+        assert lab.drafter.asked[-1][0] == words
+
+
+async def test_an_approval_requested_after_editing_started_needs_a_fresh_choice(lab: Lab):
+    opened = await lab.start()
+    drafted_id, revision = opened["drafted_id"], opened["revision"]
+    before = await revisions_of(lab, drafted_id)
+    asked = list(lab.drafter.asked)
+    path = f"/api/v1/drafted-workflows/{drafted_id}/changes"
+    question = {"words": "Will I need an approver for this?", "revision": revision}
+    edit = {"words": "Move it to 10 am.", "revision": revision}
+    stale = {**edit, "replace_approval_id": "an-earlier-request"}
+    assert (await lab.call("alice", "POST", path, stale)).status_code == 409
+    waiting = (await lab.deploy(drafted_id, revision)).json()
+    assert waiting["state"] == "waiting"
+    approval_id = waiting["approval"]["approval_id"]
+    for body in (
+        question,
+        edit,
+        stale,
+        {**question, "replace_approval_id": approval_id},
+        {**edit, "replace_approval_id": approval_id, "from_chat": str(uuid.uuid4())},
+    ):
+        r = await lab.call("alice", "POST", path, body)
+        assert r.status_code == 409, r.text
+        after = await lab.mine(drafted_id)
+        assert (after["state"], after["revision"]) == ("waiting", revision)
+        assert after["approval"]["approval_id"] == approval_id
+    assert await revisions_of(lab, drafted_id) == before
+    assert lab.drafter.asked == asked
+
+
+async def test_a_confirmed_replacement_cannot_undo_a_decision_ahead_of_its_deploy(lab: Lab):
+    opened = await lab.start()
+    drafted_id, revision = opened["drafted_id"], opened["revision"]
+    sent = (await lab.deploy(drafted_id, revision)).json()
+    approval_id = ApprovalId(sent["approval"]["approval_id"])
+    state = await lab.approvals.get(approval_id)
+    assert state is not None
+    decided = await lab.approvals.decide(
+        approval_id, BOB, Verdict.APPROVE, state.request.digest, None
+    )
+    assert isinstance(decided, Decided) and isinstance(decided.status, Approved)
+    # The deploy worker hasn't followed the decision yet. Its record alone looks replaceable.
+    assert (await lab.read(drafted_id))["deploy"]["state"] == "waiting"
     r = await lab.call(
         "alice",
         "POST",
         f"/api/v1/drafted-workflows/{drafted_id}/changes",
-        {"words": "post at 10:00 instead", "revision": 2},
+        {"revision": revision, "words": "Move it to 10 am.", "replace_approval_id": approval_id},
     )
+    assert r.status_code == 409, r.text
+    assert (await lab.read(drafted_id))["revision"] == revision
+    state = await lab.approvals.get(approval_id)
+    assert state is not None and state.status == decided.status
+
+
+async def test_a_failed_revision_insert_keeps_the_acknowledged_approval_open(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    opened = await lab.start()
+    drafted_id, revision = opened["drafted_id"], opened["revision"]
+    sent = (await lab.deploy(drafted_id, revision)).json()
+    approval_id = sent["approval"]["approval_id"]
+
+    async def failed(*args: object) -> None:
+        raise RuntimeError("failed revision insert")
+
+    monkeypatch.setattr("platform_api.builder.drafted_workflows._begin", failed)
+    with pytest.raises(RuntimeError, match="failed revision insert"):
+        await lab.drafted.change(
+            drafted_id, ALICE, revision, "Move it to 10 am.", replace_approval_id=approval_id
+        )
+    after = await lab.mine(drafted_id)
+    assert (after["state"], after["revision"]) == ("waiting", revision)
+    assert after["approval"]["approval_id"] == approval_id
+
+
+async def test_a_failed_approval_cancellation_never_publishes_a_new_revision(
+    lab: Lab, monkeypatch: pytest.MonkeyPatch
+):
+    opened = await lab.start()
+    drafted_id, revision = opened["drafted_id"], opened["revision"]
+    sent = (await lab.deploy(drafted_id, revision)).json()
+    approval_id = sent["approval"]["approval_id"]
+    before = await revisions_of(lab, drafted_id)
+    asked = list(lab.drafter.asked)
+
+    async def unavailable(*args: object) -> None:
+        raise RuntimeError("could not save cancellation")
+
+    monkeypatch.setattr(DeployApprovals, "_end", unavailable)
+    with pytest.raises(RuntimeError, match="could not save cancellation"):
+        await lab.drafted.change(
+            drafted_id, ALICE, revision, "Move it to 10 am.", replace_approval_id=approval_id
+        )
+
+    after = await lab.mine(drafted_id)
+    assert await revisions_of(lab, drafted_id) == before
+    assert (after["state"], after["revision"]) == ("waiting", revision)
+    assert after["approval"]["approval_id"] == approval_id
+    assert lab.drafter.asked == asked
+
+
+async def test_a_change_sends_the_plan_as_it_stands_and_replaces_a_waiting_approval(lab: Lab):
+    view = await lab.start()
+    drafted_id = view["drafted_id"]
+    pressed = await lab.deploy(drafted_id, view["revision"])
+    assert pressed.status_code == 200
+    path = f"/api/v1/drafted-workflows/{drafted_id}/changes"
+    headers = {"X-Dev-User": "alice", "Idempotency-Key": str(uuid.uuid4())}
+    body = {
+        "words": "post at 10:00 instead",
+        "revision": 2,
+        "replace_approval_id": pressed.json()["approval"]["approval_id"],
+    }
+    r = await lab.client.post(path, headers=headers, json=body)
     assert r.status_code == 202, r.text
     assert r.json()["state"] == "drafting"
     await lab.drafted.settle()
     after = await lab.read(drafted_id)
+    replay = await lab.client.post(path, headers=headers, json=body)
+    assert replay.status_code == 202 and replay.json()["revision"] == 3
 
     words, _, current = lab.drafter.asked[-1]
     assert words == "post at 10:00 instead"
@@ -1136,14 +1346,19 @@ async def test_a_change_the_drafter_couldn_t_make_keeps_the_draft_as_it_was(
     Workflows, and neither its revision nor the new one could be deployed or discarded."""
     view = await lab.start()
     drafted_id = view["drafted_id"]
-    assert (await lab.deploy(drafted_id, view["revision"])).status_code == 200
+    pressed = await lab.deploy(drafted_id, view["revision"])
+    assert pressed.status_code == 200
     lab.drafter.answers = [answer]
 
     r = await lab.call(
         "alice",
         "POST",
         f"/api/v1/drafted-workflows/{drafted_id}/changes",
-        {"words": "post at 10:00 instead", "revision": view["revision"]},
+        {
+            "words": "post at 10:00 instead",
+            "revision": view["revision"],
+            "replace_approval_id": pressed.json()["approval"]["approval_id"],
+        },
     )
     assert r.status_code == 202, r.text
     after = await lab.mine(drafted_id)

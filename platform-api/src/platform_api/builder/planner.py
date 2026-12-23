@@ -95,6 +95,7 @@ from platform_api.orchestration import (
     PlannerFacts,
     PreviousTurn,
     QuestionAnswer,
+    RecurringTicket,
     RefusedAnswer,
     RemoveSoftwareAnswer,
     ReplyForm,
@@ -404,7 +405,17 @@ ASK_BEFORE_WRITES_FIELD: Final = Field(
 
 
 class SetupCardReply(Reply):
-    model_config = ConfigDict(json_schema_extra=_may_be_absent("request", "constraints"))
+    model_config = ConfigDict(
+        json_schema_extra=_may_be_absent("request", "constraints", "chat_editable", "ticket")
+    )
+
+    chat_editable: bool | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="This single card was saved as the current plan for corrections in this chat.",
+    )
+
+    ticket: RecurringTicket | None = Field(default=None, exclude_if=lambda value: value is None)
 
     answer: Literal["setup_card"] = "setup_card"
     name: str
@@ -1359,6 +1370,7 @@ def current_plan(
             restrictions=[c.text for c in reply.constraints],
             conflict=any(c.note for c in reply.constraints),
             ask_before_writes=reply.ask_before_writes,
+            ticket=reply.ticket if isinstance(reply, SetupCardReply) else None,
             partial=isinstance(reply, PartReply) or any(p.mark != "will_do" for p in reply.parts),
         )
     # An unrelated list, a refusal or a declined choice must not leave a stale ordinal
@@ -1516,8 +1528,18 @@ class PlannerFront:
         reply = await self._answer(body, viewer, previous, key, plan)
         if read is not None and body.text is not None and not isinstance(reply, NoSuchWorkflow):
             state = task_state_of(reply, body.text, plan)
-            if state is not None and await self._task_states.keep(read, state) is None:
-                log.info("A late Planner answer left the chat's newer task state as it was")
+            if state is not None:
+                saved = await self._task_states.keep(read, state)
+                if saved is None:
+                    log.info("A late Planner answer left the chat's newer task state as it was")
+                if isinstance(reply, SetupCardReply):
+                    editable = (
+                        saved is not None
+                        and isinstance(state.plan, CurrentPlan)
+                        and not state.plan.partial
+                        and _operates(viewer)
+                    )
+                    return reply.model_copy(update={"chat_editable": editable})
         return reply
 
     @staticmethod
@@ -1579,6 +1601,23 @@ class PlannerFront:
                 if fixes_the_stopped_run(previous, text):
                     return WhyStoppedReply(
                         use_case_id=None, parts=[_done(text)], trace_id=reply.trace_id
+                    )
+                if plan is not None and not reply.request:
+                    # The general reader sees the latest sentence alone. While a card is
+                    # active, that sentence cannot safely define another draft.
+                    return FreeReply(
+                        text=(
+                            f"I’m still working on “{plan.name}”. Which part of that plan "
+                            "should change? For a separate task, choose New chat."
+                        ),
+                        form="answer",
+                        context="plan",
+                        choices=[],
+                        offer=None,
+                        looked_at=[],
+                        about=[],
+                        software=None,
+                        trace_id=reply.trace_id,
                     )
                 if not only_a_yes(text):
                     left_out = left_out_of(drafted)
@@ -1645,6 +1684,19 @@ class PlannerFront:
         here answers words that ask for nothing to be built, as "Can you send emails?", because
         a task's can't went to the drafter, so it offers nothing to build."""
         if self._drafted is None or text is None or not isinstance(reply, SetupCardReply):
+            return reply
+        # A preview stays in this chat. A reminder is offered only after the person
+        # chose its contents and when it runs. No partial turn reaches the drafter.
+        if any(c.blocks_delivery for c in reply.constraints):
+            return reply
+        ticket = reply.ticket
+        if ticket and not (
+            ticket.reminder
+            and ticket.project
+            and ticket.title
+            and ticket.has_time
+            and reply.request
+        ):
             return reply
         return reply.model_copy(update={"draft_words": text})
 
@@ -1759,6 +1811,7 @@ class PlannerFront:
                     also=await self._rest(also, viewer),
                     ask_before_writes=ask,
                     constraints=list(answer.constraints),
+                    ticket=answer.ticket,
                 )
             case PartAnswer(name=name, rows=rows, cant=cant, ask_before_writes=ask):
                 return PartReply(

@@ -47,6 +47,7 @@ def draft_fact(view: DraftedWorkflowView) -> DraftFact:
         project=single("jira_project", 100),
         next_question=pending if pending and len(pending) <= 200 else None,
         what_it_does=what_it_does(view),
+        checked_effects=checked_effects(view),
         approval=approval_words(view),
     )
 
@@ -57,6 +58,18 @@ def what_it_does(view: DraftedWorkflowView) -> str | None:
         return None
     said = " ".join("".join(segment.text for segment in view.report.in_short).split())
     return said[:LIMIT] or None
+
+
+def checked_effects(view: DraftedWorkflowView) -> str | None:
+    """The checked summary of reads, messages and changes. A draft can post nothing
+    and still create a ticket. Never leave the second half out or cut it short."""
+    if view.report is None:
+        return None
+    rows = {row.label: "".join(s.text for s in row.said) for row in view.report.glance}
+    if not rows.get("Does") or not rows.get("Changes"):
+        return None
+    said = " ".join((rows["Does"] + " " + rows["Changes"]).split())
+    return said if 0 < len(said) <= LIMIT else None
 
 
 def approval_words(view: DraftedWorkflowView) -> str:

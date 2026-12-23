@@ -31,7 +31,7 @@ import type { FindOut, DraftedWorkflowView, PlaceChoicesOut, Me, PlanOut, Planne
 import type { Made, SetUp } from '../../api/workflowQueries'
 import { Building } from './Building'
 import { BuildPanel } from './BuildPanel'
-import { cardFrom, planView, removeStep, STEP_REMOVED, taskWithoutSchedule } from './card'
+import { afterPartCheck, cardFrom, changeRow, planView, removeStep, STEP_REMOVED, taskWithoutSchedule } from './card'
 import { PartsList } from './PartsList'
 import { CardMemoryContext, newCardMemory, type CardKept } from './cardMemory'
 import { sayOf } from './answers'
@@ -586,6 +586,58 @@ describe('a choice shows in its row whatever state the row was in', () => {
       expect(shown).toContain('Where should the result go?')
       expect(shown).not.toContain('Create 1 Jira ticket')
       expect(shown).not.toContain('Ask an Approver')
+    }
+  })
+
+  it.each(['Don’t send anything.', "Please don't create tickets or send any messages.", 'Never email or share this.', 'Do not write any Jira tickets.', 'But do not ever ping anyone.'])('keeps a read-only report out of setup and the alternate drafter after “%s”', (restriction) => {
+    const note = 'I can explain this plan here. Scheduled delivery to this chat isn’t available. Nothing has been sent.'
+    const rows: SetupCardReply['rows'] = [
+      { kind: 'schedule', text: 'Every Monday at 9 am', state: 'understood', note: null },
+      { kind: 'look_for', text: 'Open bug tickets in MOCK', state: 'understood', note: null },
+      { kind: 'do', text: 'Sum them up', state: 'understood', note: null },
+      { kind: 'where', text: '', state: 'missing', note },
+    ]
+    const form = { ...cardFrom('Open bugs', rows, 'Summarise open bugs in MOCK.', []), constraints: [{ text: restriction, note: null, blocks_delivery: true }] }
+    const start: CardStart = { form, plan: null, draftId: null, similar: null }
+    const html = render(<SetupCard start={start} anyBlock={<button>Build elsewhere</button>} correctPlan={() => undefined} />, { projects: ['MOCK'] })
+    expect(partText(html, 'Then')).toContain(note)
+    expect(buttons(html)).toContain('Explain the plan here')
+    expect(text(html)).not.toMatch(/Build elsewhere|Set it up|where it goes|Pick 1 more/)
+  })
+
+  it('keeps a delivery restriction after the schedule changes and the Where note is regenerated', () => {
+    const rows: SetupCardReply['rows'] = [
+      { kind: 'schedule', text: 'Every Friday at 9 am', state: 'understood', note: null },
+      { kind: 'look_for', text: 'Open bug tickets in MOCK', state: 'understood', note: null },
+      { kind: 'do', text: 'Sum them up', state: 'understood', note: null },
+      { kind: 'where', text: '', state: 'missing', note: 'I couldn’t tell from your words.' },
+    ]
+    const report = cardFrom('Open bugs', rows, 'Summarise open bugs in MOCK.', [])
+    const show = (blocks_delivery: boolean) => {
+      const form = { ...report, constraints: [{ text: blocks_delivery ? 'Keep it here.' : 'Never post to Teams.', note: null, blocks_delivery }] }
+      const start: CardStart = { form, plan: null, draftId: null, similar: null }
+      return text(render(<SetupCard start={start} anyBlock={<button>Build elsewhere</button>} />, { projects: ['MOCK'] }))
+    }
+    expect(show(true)).toContain('No delivery is scheduled.')
+    expect(show(true)).not.toMatch(/Build elsewhere|Set it up|where it goes|I couldn’t tell/)
+    expect(show(false)).toContain('Where should the result go?')
+  })
+
+  it('keeps a cached Jira step and the alternate drafter out of an unfinished field check', () => {
+    const rows: SetupCardReply['rows'] = [
+      { kind: 'schedule', text: 'Every Monday at 9 am', state: 'understood', note: null },
+      { kind: 'look_for', text: 'Open bug tickets in MOCK', state: 'understood', note: null },
+      { kind: 'do', text: 'Sum them up', state: 'understood', note: null },
+      { kind: 'where', text: '', state: 'missing', note: null },
+    ]
+    const checking = changeRow(cardFrom('Open bugs', rows, 'Summarise open bugs in MOCK.', []), 3, 'Create a Jira ticket in MOCK')
+    const field = checking.rows[3]
+    if (!field) throw new Error('No destination')
+    const stale = { task: taskWithoutSchedule(checking.rows), answer: answer([], ['jira.create_ticket']) }
+    for (const form of [checking, afterPartCheck(checking, field, null), afterPartCheck(checking, field, { state: 'cant_do' })]) {
+      const start: CardStart = { form, plan: stale, draftId: null, similar: null }
+      const html = render(<SetupCard start={start} anyBlock={<button>Build elsewhere</button>} />, { projects: ['MOCK'] })
+      expect(text(html)).not.toMatch(/Ask an Approver|Build elsewhere|Set it up/)
     }
   })
 

@@ -20,6 +20,7 @@ vi.mock('../../api/draftedQueries', () => ({
   useStartDrafting: () => ({ isPending: false, mutate: (vars: StartDrafting, outcome: Outcome<DraftedWorkflowView>) => world.sent.push({ vars, outcome }) }),
 }))
 vi.mock('../home/asker', () => ({ useAsker: () => world.asker }))
+vi.mock('../home/primary', () => ({ useMainButton: () => 'primary' }))
 vi.mock('../home/ChatProvider', () => ({
   useShowDraft: () => (draftedId: string) => {
     world.shown.push(draftedId)
@@ -55,6 +56,20 @@ describe('pressing Build it with any n8n block', () => {
     world.sent[0]?.outcome.onSuccess?.({ drafted_id: 'dw_1' } as DraftedWorkflowView)
     expect(world.shown).toEqual(['dw_1'])
     expect(world.said, 'the answer’s cards give way before the drafted card makes them older').toEqual(['handed over', 'shown dw_1'])
+  })
+
+  it('offers a primary reminder action only when the user has words to hand over', () => {
+    const action = 'Prepare reminder draft'
+    const drawReminder = (words: string | null) => testHooks.draw(() => AnyBlockLink({ words, action })) as Drawn | null
+    expect(drawReminder(null)).toBeNull()
+    const button = linkOf(drawReminder(WORDS))
+    expect(button.props).toMatchObject({ variant: 'primary', children: action })
+    expect(world.sent).toHaveLength(0)
+    button.props.onClick()
+    button.props.onClick()
+    expect(world.sent.map(sent => sent.vars.words)).toEqual([WORDS])
+    world.sent[0]?.outcome.onSuccess?.({ drafted_id: 'dw_2' } as DraftedWorkflowView)
+    expect(world.said).toEqual(['handed over', 'shown dw_2'])
   })
 
   it('says why when the platform refuses, and draws nothing without words or for an Approver', () => {

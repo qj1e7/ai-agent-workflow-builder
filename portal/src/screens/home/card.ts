@@ -15,7 +15,7 @@ import type {
   ToolId,
   UseCaseCreated,
 } from '../../api/types'
-import { checkClock, checkRepo, clockWords, repeatWords, repoOf } from '../software/software'
+import { checkClock, checkRepo, clockWords, everyWords, repeatWords, repoOf } from '../software/software'
 
 export type Step = 1 | 2 | 3 | 4
 
@@ -23,7 +23,7 @@ export const NAME_LIMIT = 80
 const VALUE_LIMIT = 200
 const DRAFT_NAME_LIMIT = 60
 
-export type ChipState = RowState | 'edited' | 'checking'
+export type ChipState = RowState | 'edited' | 'checking' | 'unchecked'
 
 export interface PlannerRow {
   readonly text: string
@@ -79,7 +79,7 @@ const SAY_IT: Record<RowKind, string> = {
 }
 const CHANGE_IT = 'you change what I can’t do'
 const CHECK_IT = 'I’ve checked your new words'
-const NOT_CHECKED = 'I couldn’t check your new words just now. Change them to try again.'
+const NOT_CHECKED = 'I couldn’t check this field just now. Your words are still here.'
 const CANT_YET = 'I can’t do this yet.'
 const KINDS: readonly RowKind[] = ['schedule', 'look_for', 'do', 'where']
 
@@ -107,8 +107,6 @@ function withoutOldSource(form: Form, index: number): Form['typed'] {
   return kept
 }
 
-type Part = Pick<Row, 'kind' | 'text'>
-
 export function canDrop(rows: readonly Row[], index: number): boolean {
   const row = rows[index]
   return row !== undefined && rows.some((other, at) => at !== index && other.kind === row.kind)
@@ -126,7 +124,7 @@ export interface Blocker {
 function blockedBy(row: Row): string | null {
   if (row.state === 'missing') return SAY_IT[row.kind]
   if (row.state === 'cant_do') return CHANGE_IT
-  return row.state === 'checking' ? CHECK_IT : null
+  return row.state === 'checking' || row.state === 'unchecked' ? CHECK_IT : null
 }
 
 export function rowBlockers(rows: readonly Row[]): Blocker[] {
@@ -231,6 +229,26 @@ function foundIn(rows: readonly Row[], kind: InputKind): string | null {
 const toolOf = (tool: string | null | undefined): ToolId | null => (tool ? (tool as ToolId) : null)
 
 export function planView(answer: PlanOut, rows: readonly Row[]): PlanView {
+  const plan = proposedPlan(answer, rows)
+  if (plan.kind !== 'agents' || plan.problems.length || plan.notIncluded.length) return plan
+  const project = ticketSearchProject(rows)
+  if (!project) return plan
+
+  // A saved agent can be valid in its own right and still be wrong for this report.
+  // Compare the actual tools and project, never the agent's name or explanation.
+  const tools = plan.agents.flatMap(agent => agent.blocks.map(block => block.tool)).filter(tool => tool !== null)
+  const searchesThenWrites = tools[0] === 'jira.search' && tools.at(-1) === 'jira.create_ticket'
+    && tools.slice(1, -1).every(tool => tool === 'jira.read_ticket' || tool === 'jira.search')
+  const sameProject = plan.agents.every(agent => {
+    const input = agent.inputs.find(item => item.kind === 'jira_project')
+    return input && (!agent.found[input.name] || agent.found[input.name] === project)
+  })
+  return searchesThenWrites && sameProject
+    ? plan
+    : { kind: 'trouble', message: `The proposed steps don’t match your Jira report. I need to search ${project} and create one ticket there.` }
+}
+
+function proposedPlan(answer: PlanOut, rows: readonly Row[]): PlanView {
   switch (answer.decision) {
     case 'use_one':
     case 'use_several':
@@ -360,9 +378,11 @@ const RELEASES_OF = /^(?:new\s+)?(?:releases?|versions?)\s+(?:of|for)\s+(.+?)\s*
 const ON_GITHUB = /\s+(?:on|from|in|at)\s+github$/i
 const NOT_A_NAME = /\b(?:tickets?|issues?|bugs?|jira|every|each|closed|open|new)\b/i
 
+const watchRow = (form: Form) => form.rows.find(row => row.kind === 'look_for' && row.state !== 'missing' && row.state !== 'cant_do' && row.state !== 'unchecked')
+
 /** The software the card watches by its plain name, such as FastAPI, when its words hold no owner/name. Only the name goes to the finder. */
 export function softwareOf(form: Form): string | null {
-  const row = form.rows.find((one) => one.kind === 'look_for' && one.state !== 'missing' && one.state !== 'cant_do')
+  const row = watchRow(form)
   const said = (row?.text ?? '').trim().replace(/[.!?]+$/, '')
   // Words the person typed in the Watch part may be a bare name, such as React.
   const typedName = row !== undefined && (row.state === 'edited' || row.state === 'checking') && !NOT_A_NAME.test(said) && said.split(/\s+/).length <= 3 ? said : undefined
@@ -381,7 +401,7 @@ function repoFrom(phrase: string): string | null {
 
 /** The owner/name the Watch part names: as what the releases are of, as an address, or as the whole phrase. */
 function repoIn(form: Form): string | null {
-  const row = form.rows.find((one) => one.kind === 'look_for' && one.state !== 'missing' && one.state !== 'cant_do')
+  const row = watchRow(form)
   if (row === undefined) return null
   const said = row.text.trim().replace(/[.!?]+$/, '')
   return repoFrom(RELEASES_OF.exec(said)?.[1] ?? said)
@@ -798,6 +818,14 @@ export function scheduleOf(when: When): ScheduleIn | null {
   return { day, at: when.at }
 }
 
+/** Send only a complete selection through the same checked path as a typed correction.
+ * Leave the chat's existing time zone in place. */
+export function scheduleCorrection(when: When): string | null {
+  if (Object.keys(whenProblems(when)).length > 0) return null
+  const schedule = scheduleOf(when)
+  return schedule ? `${upperFirst(everyWords(schedule.day))} at ${schedule.at}.` : 'Only run it manually.'
+}
+
 export function whenWords(when: When): string {
   const schedule = scheduleOf(when)
   return schedule ? upperFirst(repeatWords(schedule)) : OFTEN_NAMES.manual
@@ -943,7 +971,7 @@ function excerpt(text: string): string | null {
   return flat.length <= DRAFT_NAME_LIMIT ? flat : `${flat.slice(0, DRAFT_NAME_LIMIT).replace(/\s+\S*$/, '')}…`
 }
 
-const unchecked = (row: Row): Row => (row.state === 'checking' ? { ...row, state: 'cant_do', note: NOT_CHECKED } : row)
+const unchecked = (row: Row): Row => (row.state === 'checking' ? { ...row, state: 'unchecked', note: NOT_CHECKED } : row)
 
 export function draftContent(form: Form, plan: Planned | null): DraftView['content'] {
   const name = form.name.trim() || (plan ? defaultName(planView(plan.answer, form.rows)) : '') || excerpt(form.text)
@@ -953,7 +981,7 @@ export function draftContent(form: Form, plan: Planned | null): DraftView['conte
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isString = (value: unknown): value is string => typeof value === 'string'
 const STEPS: readonly unknown[] = [1, 2, 3, 4]
-const ROW_STATES: readonly unknown[] = ['understood', 'changed', 'missing', 'cant_do', 'edited']
+const ROW_STATES: readonly unknown[] = ['understood', 'changed', 'missing', 'cant_do', 'edited', 'unchecked']
 const OFTEN: readonly unknown[] = ['', ...Object.keys(OFTEN_NAMES)]
 const MARKS: readonly unknown[] = ['will_do', 'cant', 'question']
 /** Every reason a saved part may hold. The type keeps it complete, so a draft never drops a cross with a new reason. */
@@ -997,7 +1025,8 @@ function isRow(value: unknown): value is Row {
 function validConstraints(value: unknown): boolean {
   return value === undefined || (Array.isArray(value) && value.length <= 8 && value.every((item: unknown) =>
     isRecord(item) && isString(item['text']) && item['text'].length <= 200 &&
-    (item['note'] === null || (isString(item['note']) && item['note'].length <= 300))))
+    (item['blocks_delivery'] === undefined || typeof item['blocks_delivery'] === 'boolean') &&
+    (item['note'] === undefined || item['note'] === null || (isString(item['note']) && item['note'].length <= 300))))
 }
 
 function isForm(value: unknown): value is Form {
@@ -1053,6 +1082,7 @@ const LEFT_NAME: Record<RowKind, string> = {
 }
 const LEFT_CANT = 'a part I can’t do yet'
 const LEFT_CHECKING = 'my check of your new words'
+const LEFT_UNCHECKED = 'a field check to retry'
 const LEFT_WHEN = 'when it runs'
 const LEFT_PLAN = 'the Planner to choose the agents'
 const LEFT_DAYS = 'how many days'
@@ -1061,6 +1091,7 @@ const LEFT_REPO = 'the GitHub repository'
 function leftOfRow(row: Row): string | null {
   if (row.state === 'missing') return LEFT_NAME[row.kind]
   if (row.state === 'cant_do') return LEFT_CANT
+  if (row.state === 'unchecked') return LEFT_UNCHECKED
   return row.state === 'checking' ? LEFT_CHECKING : null
 }
 
@@ -1122,6 +1153,7 @@ const QUESTIONS: ReadonlySet<string> = new Set([...Object.values(LEFT_NAME), LEF
 const NOT_QUESTIONS: Readonly<Record<string, string>> = {
   [LEFT_CANT]: 'Change the part I can’t do yet, or leave it out.',
   [LEFT_CHECKING]: 'Checking your new words…',
+  [LEFT_UNCHECKED]: 'Retry the field check to continue.',
   [LEFT_PLAN]: 'Waiting for the Planner…',
   'the Planner to answer': 'Your choices are still on the card.',
   [LEFT_REQUEST]: 'Change your words to something I can do.',
@@ -1205,12 +1237,15 @@ export interface PartResult {
   readonly note?: string
 }
 
-/** The Planner’s check of one changed part. Anything but a clear “fits”, including no answer, leaves the part as one I can’t do. */
-export function afterPartCheck(form: Form, part: Part, result: PartResult | null): Form {
-  const why = result === null ? NOT_CHECKED : result.state === 'fits' ? null : (result.note ?? CANT_YET)
-  const rows = form.rows.map((row): Row =>
-    row.state === 'checking' && row.kind === part.kind && row.text === part.text ? { ...row, state: why === null ? 'edited' : 'cant_do', note: why } : row,
-  )
+/** An edit replaces its row, even when the same words are entered again. Only that row owns its check. */
+export function afterPartCheck(form: Form, part: Row, result: PartResult | null): Form {
+  if (part.state !== 'checking' || !form.rows.includes(part)) return form
+  const rows = form.rows.map((row): Row => {
+    if (row !== part) return row
+    if (result === null) return unchecked(row)
+    if (result.state === 'fits') return { ...row, state: 'edited', note: null }
+    return { ...row, state: 'cant_do', note: result.note ?? CANT_YET }
+  })
   return { ...form, rows }
 }
 

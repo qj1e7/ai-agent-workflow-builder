@@ -854,6 +854,13 @@ class DraftWorkflowIn(WireIn):
 
 
 class DraftChangeIn(WireIn):
+    replace_approval_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        description="Only for an explicit edit after reviewing a pending approval. The exact "
+        "approval request the person chose to replace on this revision.",
+    )
     from_chat: str | None = Field(
         default=None,
         pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",

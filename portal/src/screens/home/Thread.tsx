@@ -1,4 +1,4 @@
-import { useContext, useState, useSyncExternalStore } from 'react'
+import { useContext, useEffect, useState, useSyncExternalStore } from 'react'
 import type { PlannerReply } from '../../api/types'
 import { PlannerBot, type BotState } from '../../ui/PlannerBot'
 import { OpensInPanel, type PanelItem } from '../../ui/sidePanel'
@@ -18,6 +18,7 @@ import { RunCardMessage } from './RunCard'
 import { BehindAnswer, CheckWorkflowsAnswer, DecideAnswer, DecidedAnswer, IdeasSentence, NeedsMeAnswer, OperatorsAnswer, RequestsToOpen, useSaidOnce, type Say } from './StateAnswers'
 import { failedAgain, isAnswer, sayInRegion, type Message, type Said, type Thread as ThreadState } from './threadState'
 import { Waiting } from './Waiting'
+import { recordReply } from './plannerTiming'
 import styles from './Planner.module.css'
 
 const SORRY = new Set(['cant', 'refused', 'offline', 'operators', 'didnt_follow'])
@@ -54,6 +55,7 @@ function focusBefore(messages: readonly Message[], index: number, panel: PanelIt
 
 function ReplyBody({ message, now, page, say, about, focus, again, update }: { update: string | null; message: Extract<Message, { kind: 'reply' }>; now: Date; page: Page; say: Say; about: string | null; focus: string | null; again: boolean }) {
   const { reply } = message
+  useEffect(() => recordReply(message.pressed, reply), [message.pressed, reply])
   const asker = useAsker()
   const memory = useContext(CardMemoryContext)
   // The card says how many parts are open as it changes, so the line above it and its footer count the same.
@@ -82,7 +84,7 @@ function ReplyBody({ message, now, page, say, about, focus, again, update }: { u
       {reply.answer === 'decided' ? <DecidedAnswer only={reply.only} now={now} say={say} /> : null}
       {reply.answer === 'decide' ? <DecideAnswer say={say} /> : null}
       {reply.answer === 'reply' ? <AboutRows about={reply.about} now={now} /> : null}
-      {direct === null ? <Answer reply={reply} typed={message.typed} page={page} focus={focus} pressed={message.pressed} again={again} /> : null}
+      {direct === null ? <Answer reply={reply} typed={message.typed} page={page} focus={focus} pressed={message.pressed} again={again} retryRead={message.retryRead ?? null} /> : null}
       {reply.answer === 'refused' && asker === 'approver' ? <RequestsToOpen /> : null}
     </div>
   )
@@ -157,7 +159,7 @@ export function Thread({ thread, now, page, memory }: ThreadProps) {
                     <span className="visually-hidden">Planner: </span>
                     <NewestAnswer.Provider value={message.id === newest}>
                       <CardLive.Provider value={message.id === newest}>
-                        <DraftedCard draftedId={message.draftedId} revision={message.revision} />
+                        <DraftedCard draftedId={message.draftedId} revision={message.revision} pressed={message.at ?? null} />
                       </CardLive.Provider>
                     </NewestAnswer.Provider>
                   </div>
@@ -168,7 +170,7 @@ export function Thread({ thread, now, page, memory }: ThreadProps) {
                       <i />
                       <i />
                     </span>
-                    <Waiting />
+                    <Waiting since={message.pressed} />
                   </div>
                 ) : (
                   <NewestAnswer.Provider value={message.id === newest}>

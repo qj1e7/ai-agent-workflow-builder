@@ -33,7 +33,7 @@ export const BOX_WORDS = 'Ask, or describe a task'
 export const BOX_LIMIT = 2000
 
 /** How many characters past the limit the words are, or 0 when they fit. A long paste stays in the box whole, so nothing is cut silently. */
-export const overLimit = (text: string): number => Math.max(0, text.trim().length - BOX_LIMIT)
+export const overLimit = (text: string): number => Math.max(0, Array.from(text.trim()).length - BOX_LIMIT)
 
 /** The line under the box while the words are too long. Send waits until they fit. */
 export const tooLongWords = (over: number): string =>

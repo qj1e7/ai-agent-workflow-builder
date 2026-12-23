@@ -10,12 +10,12 @@ import type { PanelItem } from '../../ui/sidePanel'
 import { revisionWords } from '../drafted/drafted'
 import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Desks, type Note } from './chatState'
 import { newCardMemory, type CardMemory } from './cardMemory'
-import { asksAboutTheDraft, startsOver } from './draftQuestion'
+import { draftIntent, startsOver } from './draftQuestion'
 import { asksAboutRecentDraft, changeHint, clockQuestion, movesTime, recentDraft, replacementOfDraft, timingReply } from './recentDraft'
-import { releasePlan } from './planThread'
+import { planThread, releasePlan, retryForPlan } from './planThread'
 import { withOffered } from './offered'
 import type { CardStart } from './SetupCard'
-import { askOf, chatOf, isThinking, keyForTurn, type Thread } from './threadState'
+import { askOf, chatOf, isThinking, keyForTurn, readFailed, type ReadRetry, type Thread } from './threadState'
 import { SAVED_DRAFTS } from './SavedDrafts'
 import { overLimit } from './PlannerBox'
 
@@ -70,10 +70,10 @@ export interface Chat {
   /** Sends what is in the box, following on from the last answer. */
   readonly sendText: () => void
   /** Sends words they tapped, such as a choice or an offer, following on from the last answer as typed words do. */
-  readonly sendWords: (words: string) => void
+  readonly sendWords: (words: string, retryRead?: ReadRetry) => void
   readonly resume: (start: CardStart) => void
   /** Shows the card of a drafted workflow they started with a button. */
-  readonly arriveDraft: (draftedId: string) => void
+  readonly arriveDraft: (draftedId: string, at?: number) => void
   /** Shows the edit card of one workflow, made from the workflow itself, as Change on its page asks. */
   readonly arriveEdit: (reply: EditReply) => void
   /** Puts a new card for a drafted workflow's revision in the thread, so the older card settles. */
@@ -152,11 +152,18 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       // Words from a chip or an example leave what they typed in the box, so a failed send never loses it.
       to({ type: 'sent', text: shown, chat, at: Date.now(), keepsBox: restore === null })
       // The reply and a failure both name the chat, so one that comes back after New chat never lands in the next chat.
-      const turn = keyForTurn(desk.lost && 'chat' in desk.lost ? desk.lost : null, chat, shown)
+      const turn = keyForTurn(desk.lost && 'chat' in desk.lost ? desk.lost : null, chat, shown, newIdempotencyKey, ask.drafted_id ?? undefined)
       const release = !ask.drafted_id && releasePlan(thread.messages, id => cards.current.get(`${user}:${String(id)}`)?.kept())
       const body = ask.text && release ? { text: ask.text, chat, release_plan: true } : { ...ask, chat }
       askPlanner({ body, key: turn.key, scope: user }).then(
-        (reply) => to({ type: 'answered', reply, typed: shown, chat }),
+        (reply) => {
+          const target = (): ReadRetry | null => {
+            if (ask.drafted_id) return { chat, draftedId: ask.drafted_id }
+            return release || !ask.text ? null : retryForPlan(thread.messages, chat)
+          }
+          const retryRead = readFailed(reply) ? target() : null
+          to({ type: 'answered', reply, typed: shown, chat, ...(retryRead ? { retryRead } : {}) })
+        },
         (error: unknown) => to({ type: 'failed', chat, restore, problem: sendProblem(error), lost: turn }),
       )
     },
@@ -190,7 +197,8 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       const change = { draftedId, words: typed, revision: changing.revision }
       const last = desk.lost && 'draftedId' in desk.lost ? desk.lost : null
       const timed = timeOnly ? keyForChange(last, { ...change, fromChat: chat }) : null
-      if (timed) to({ type: 'sent', text: typed, chat, at: Date.now() })
+      const at = Date.now()
+      if (timed) to({ type: 'sent', text: typed, chat, at })
       else to({ type: 'change_sent', chat })
       const refused = async (error: unknown): Promise<void> => {
         if (timed) to({ type: 'failed', chat, restore: typed, lost: timed })
@@ -210,7 +218,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       }
       return changeDrafted(timed ?? change).then((view) => {
         if (timeOnly) to({ type: 'answered', reply: timingReply(view), chat, typed })
-        else to({ type: 'changed', chat, text: typed, draftedId, revision: view.card_revision })
+        else to({ type: 'changed', chat, text: typed, at, draftedId, revision: view.card_revision })
       }, refused)
     },
     [act, changeDrafted, desk.lost, readDrafted, thread, user, words],
@@ -241,9 +249,13 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
           return
         }
         const changing = desk.changing
-        const recent = recentDraft(thread, panel?.item)
-        // Questions and acknowledgements leave the revision and any waiting approval alone.
-        const about = changing ? (asksAboutTheDraft(typed) ? changing.draftedId : null) : recent && asksAboutRecentDraft(typed) ? recent.id : null
+        const recent = recentDraft(thread, panel?.item, desk.leftDraftAt)
+        const intent = changing ? draftIntent(typed) : null
+        if (intent === 'unclear') {
+          here({ type: 'problem', problem: 'What should I change? Try “Move it to Friday” or ask a question about the draft.' })
+          return
+        }
+        const about = changing ? (intent === 'question' ? changing.draftedId : null) : recent && asksAboutRecentDraft(typed) ? recent.id : null
         if (about) {
           send({ ...withOffered(askOf(typed, thread), thread), drafted_id: about }, typed, desk.text)
           return
@@ -271,13 +283,29 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
         }
         send(withOffered(askOf(typed, thread), thread), typed, desk.text)
       },
-      sendWords: (words) => {
-        if (!busy) send(withOffered(askOf(words, thread), thread), words, null)
+      sendWords: (words, retryRead) => {
+        if (busy) return
+        if (retryRead) {
+          if (retryRead.chat !== thread.chat) return
+          const selected = desk.changing?.draftedId ?? recentDraft(thread, panel?.item, desk.leftDraftAt)?.id
+          if ('planId' in retryRead) {
+            const live = planThread(thread.messages).live
+            if (selected || live !== retryRead.planId || releasePlan(thread.messages, id => cardMemory(id).kept())) {
+              here({ type: 'problem', problem: 'The plan has changed. Ask again about the current card.' })
+              return
+            }
+          } else if (selected !== retryRead.draftedId) {
+            here({ type: 'problem', problem: 'Open the original draft before retrying this question.' })
+            return
+          }
+        }
+        const ask = withOffered(askOf(words, thread), thread)
+        send(retryRead && 'draftedId' in retryRead ? { ...ask, drafted_id: retryRead.draftedId } : ask, words, null)
       },
       // Each card that joins the thread names the chat, so a card in a chat always knows which one it is in.
       resume: (start) => here({ type: 'resumed', start, chat: chatOf(thread) }),
       arriveEdit: (reply) => here({ type: 'arrived', reply, chat: chatOf(thread) }),
-      arriveDraft: (draftedId) => here({ type: 'arrived', reply: { answer: 'draft_started', drafted_id: draftedId, refused: null, parts: [], trace_id: null }, chat: chatOf(thread) }),
+      arriveDraft: (draftedId, at) => here({ type: 'arrived', ...(at !== undefined ? { at } : {}), reply: { answer: 'draft_started', drafted_id: draftedId, refused: null, parts: [], trace_id: null }, chat: chatOf(thread) }),
       // A card asks for its next revision's card from the chat it is in, and one that answers after New chat lands nowhere.
       arriveRevision: (draftedId, revision) => here({ type: 'draft_card', draftedId, revision, chat: chatOf(thread) }),
       // A card they hadn't finished is saved as a draft first. The chat clears, and says it is saved, only once every save landed.
@@ -310,7 +338,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       backPanel,
       closePanel,
     }
-  }, [act, backPanel, busy, cardMemory, closePanel, desk.changing, desk.note, desk.problem, desk.text, openPanel, panel, pushPanel, queryClient, savingDrafts, scroll, send, sendChange, thread, user])
+  }, [act, backPanel, busy, cardMemory, closePanel, desk.changing, desk.leftDraftAt, desk.note, desk.problem, desk.text, openPanel, panel, pushPanel, queryClient, savingDrafts, scroll, send, sendChange, thread, user])
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
 }
@@ -349,7 +377,7 @@ export const newWorkflowOf = (chat: Pick<Chat, 'cancelChange' | 'newChat'>) => (
 }
 
 /** Adds a drafted workflow's card to the thread, as an answer with no message of theirs before it. Null outside the chat. */
-export function useShowDraft(): ((draftedId: string) => void) | null {
+export function useShowDraft(): ((draftedId: string, at?: number) => void) | null {
   const chat = useContext(ChatContext)
   return chat === null ? null : chat.arriveDraft
 }

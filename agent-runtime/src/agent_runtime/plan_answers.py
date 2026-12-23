@@ -7,6 +7,7 @@ from agent_runtime.composed import (
     BOTH_STEPS,
     DAY,
     KEY,
+    delivery_blocked,
     different_projects,
     source_project,
     summary_pending,
@@ -29,6 +30,12 @@ type Topic = Literal[
     "source",
     "action",
 ]
+
+
+HERE_NOTE = (
+    "I can explain this plan here. Scheduled delivery to this chat isn’t available. "
+    "Nothing has been sent."
+)
 
 
 def _row(plan: CurrentPlan, kind: RowKind) -> str | None:
@@ -126,6 +133,16 @@ def next_step(plan: CurrentPlan) -> str:
         return "There are parts this card can’t cover. Review those before continuing."
     if bare_hour(plan):
         return timing(plan)
+    if ticket := plan.ticket:
+        if not ticket.project:
+            return "Which Jira project should the reminder go in?"
+        if not ticket.has_time:
+            return timing(plan)
+        if not ticket.reminder:
+            return "Do you want one reminder ticket or a summary of existing tickets?"
+        if not ticket.title:
+            return "What title should I use for the reminder ticket?"
+        return "You can add details or prepare a reminder draft to review."
     needed: dict[RowKind, str] = {
         "look_for": "Which tickets should it look for?"
         if "jira" in plan.request.lower() or _row(plan, "do") == JIRA_TICKET
@@ -138,6 +155,8 @@ def next_step(plan: CurrentPlan) -> str:
         if row.state == "missing":
             if row.kind == "where" and (question := _ticket_destination(plan)):
                 return question
+            if row.kind == "where" and summary_pending(plan) and delivery_blocked(plan):
+                return HERE_NOTE
             if row.kind == "where" and summary_pending(plan):
                 return (
                     "Where should the summary go? If you want a new Jira ticket, "
@@ -232,6 +251,8 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
             place = _row(plan, "where")
             if not place:
                 if summary_pending(plan):
+                    if delivery_blocked(plan):
+                        return HERE_NOTE
                     return "We haven’t chosen a destination for the summary yet."
                 if _suggested_ticket(plan):
                     return (
@@ -255,6 +276,12 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
                 else "There are no extra restrictions on this card."
             )
         case "source":
+            if plan.ticket:
+                if plan.ticket.reminder:
+                    return "It would use your title and details directly, without a ticket search."
+                return (
+                    "A reminder needs no search. You can also choose to summarise existing tickets."
+                )
             source = _row(plan, "look_for")
             return (
                 f"It would look for {_subject(source)}."
@@ -276,6 +303,10 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
                 return f"The card says “{action}”. Asking about it here doesn’t run that step."
             return "We haven’t decided what to do with the results yet."
         case "empty":
+            if plan.ticket and plan.ticket.reminder:
+                return (
+                    "There’s no search to match. Each scheduled run would propose one new ticket."
+                )
             # This is the practice expectation, never a claim about a saved or live run.
             source = _row(plan, "look_for")
             if not source or plan.partial:
@@ -308,6 +339,20 @@ def _to(place: str) -> str:
 
 
 def _preview(plan: CurrentPlan) -> str:
+    if ticket := plan.ticket:
+        title = f" called “{ticket.title}”" if ticket.title else ""
+        action = "one reminder ticket" if ticket.reminder else "one ticket"
+        destination = f" in Jira project {ticket.project}" if ticket.project else ""
+        words = [
+            f"The plan would create {action}{title}{destination}.",
+            _approval(plan),
+        ]
+        if ticket.reminder:
+            words.append("There’s no ticket search.")
+        if ticket.has_time:
+            words.append(timing(plan))
+        words.append(next_step(plan))
+        return " ".join(words)
     source = _row(plan, "look_for")
     action, place = _row(plan, "do"), _row(plan, "where")
     words = [f"“{plan.name}” is still a plan."]
