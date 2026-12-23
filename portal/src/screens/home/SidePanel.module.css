@@ -83,7 +83,7 @@
 }
 
 /* The draft's panel holds its own tabs and its foot, so its body doesn't scroll as a whole or pad. */
-.panel[data-panel='draft'] .body {
+.panel:is([data-panel='draft'], [data-panel='plan']) .body {
   display: flex;
   flex-direction: column;
   padding: 0;
@@ -91,12 +91,12 @@
 }
 
 /* The draft's head, as Direction B's .canvasTop draws it: a 23 px title at the left, Close at the right, white, with the tabs just under. */
-.panel[data-panel='draft'] {
+.panel:is([data-panel='draft'], [data-panel='plan']) {
   background: var(--surface);
 }
 
 @media (min-width: 901px) {
-  .panel[data-panel='draft'] .bar {
+  .panel:is([data-panel='draft'], [data-panel='plan']) .bar {
     grid-template-columns: minmax(0, 1fr) auto;
     align-items: start;
     gap: 8px;
@@ -105,18 +105,18 @@
     background: var(--surface);
   }
 
-  .panel[data-panel='draft'] .titleRow {
+  .panel:is([data-panel='draft'], [data-panel='plan']) .titleRow {
     grid-column: 1;
     grid-row: 1;
   }
 
-  .panel[data-panel='draft'] .bar h2 {
+  .panel:is([data-panel='draft'], [data-panel='plan']) .bar h2 {
     font-size: var(--fs-pane-title);
     letter-spacing: var(--ls-title);
     line-height: var(--lh-head);
   }
 
-  .panel[data-panel='draft'] .btns {
+  .panel:is([data-panel='draft'], [data-panel='plan']) .btns {
     order: 0;
     grid-column: 2;
     grid-row: 1;
@@ -124,7 +124,7 @@
 }
 
 @media (min-width: 1500px) {
-  .panel[data-panel='draft'] .bar {
+  .panel:is([data-panel='draft'], [data-panel='plan']) .bar {
     padding-inline: 36px;
   }
 }
@@ -138,7 +138,7 @@
     background: var(--surface);
   }
 
-  .panel[data-panel='draft'] .bar h2 {
+  .panel:is([data-panel='draft'], [data-panel='plan']) .bar h2 {
     font-size: var(--fs-pane-title-narrow);
     letter-spacing: var(--ls-title);
     line-height: var(--lh-head);

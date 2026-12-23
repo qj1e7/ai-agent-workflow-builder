@@ -207,6 +207,8 @@ export function leftoverParts(reply: PlannerReply, drafted?: DraftedWorkflowView
     case 'which_software':
     case 'ideas':
     case 'offline':
+    case 'discovery':
+    case 'discovery_created':
     case 'reply':
     case 'didnt_follow':
       return []

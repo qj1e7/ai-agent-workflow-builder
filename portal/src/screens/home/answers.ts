@@ -92,6 +92,7 @@ export const questionActions = (reply: QuestionReply, asker: Asker): readonly st
  * cards with its sentence and no name (`.mcard`), a question answer with actions included.
  */
 export function wordsOnly(reply: PlannerReply, asker: Asker): boolean {
+  if (reply.answer === 'discovery' || reply.answer === 'discovery_created') return true
   if (reply.answer === 'question') return questionActions(reply, asker).length === 0
   if (reply.answer === 'pause' || reply.answer === 'resume') return reply.choices.length === 0
   if (reply.answer === 'n8n') return true
@@ -315,6 +316,10 @@ function leadWords(lead: string, reply: { readonly name: string; readonly rows: 
  */
 export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: CardState, again = false, update: string | null = null): string | null {
   switch (reply.answer) {
+    case 'discovery':
+      return reply.message || null
+    case 'discovery_created':
+      return `I created the draft “${reply.name}”. It’s off. Nothing has run.`
     case 'setup_card':
       if (reply.ticket && !reply.also) {
         if (update) return update
@@ -376,6 +381,7 @@ export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: Car
  * answer says. Without it the region would keep the sentence of the answer before.
  */
 export function readOut(reply: PlannerReply, sentence: string | null): string | null {
+  if (reply.answer === 'discovery') return [sentence, reply.question, reply.review_id ? 'Review your plan before creating a draft.' : null].filter(Boolean).join(' ')
   if (sentence !== null || reply.answer !== 'refused') return sentence
   return reply.parts.find((part) => part.mark === 'cant')?.note ?? null
 }

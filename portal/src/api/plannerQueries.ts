@@ -1,7 +1,7 @@
 import { useMutation, useQuery, useQueryClient, type QueryClient } from '@tanstack/react-query'
 import { ApiError, unwrap, type ApiClient } from './client'
 import { useApiClient, useCacheScope } from './context'
-import type { CheckPartIn, DraftIn, PlanOut, PlannerAnswerIn, PlannerReply } from './types'
+import type { CheckPartIn, DraftIn, EndorsePlan, PlanOut, PlannerAnswerIn, PlannerReply } from './types'
 import { rereadWorkflow } from './workflowQueries'
 
 export const CAPABILITIES_STALE_MS = 60_000
@@ -45,6 +45,25 @@ export function usePlannerAnswer() {
   const queryClient = useQueryClient()
   const user = useCacheScope()
   return useMutation(plannerAnswerOptions(client, queryClient, user))
+}
+
+export interface DraftPress {
+  readonly body: EndorsePlan
+  readonly key: string
+  readonly scope: string
+}
+
+export function useCreatePlannerDraft() {
+  const client = useApiClient()
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: async ({ body, key }: DraftPress) => unwrap(await client.POST('/api/v1/planner/drafts', { params: { header: { 'Idempotency-Key': key } }, body })),
+    retry: false,
+    onSuccess: (reply, press) => {
+      if (reply.answer === 'discovery_created') rereadWorkflow(queryClient, press.scope, reply.use_case_id)
+      if (reply.answer === 'draft_started') void queryClient.invalidateQueries({ queryKey: ['drafted', press.scope] })
+    },
+  })
 }
 
 /** The Planner’s check of one part the person changed, so a change can’t bring in something the platform can’t do. */

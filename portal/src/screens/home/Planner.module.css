@@ -309,6 +309,11 @@
   transform: scale(0.95);
 }
 
+.send[data-quiet] {
+  background: var(--action-pale);
+  color: var(--action);
+}
+
 .send[aria-disabled='true'] {
   background: var(--active);
   color: var(--muted);
@@ -316,7 +321,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .send:hover:not([aria-disabled='true']) {
+  .send:hover:not([aria-disabled='true'], [data-quiet]) {
     background: var(--primary-hover);
   }
 }
@@ -430,6 +435,18 @@
 }
 
 .words > p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.conversation {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-width: 70ch;
+  padding-top: 2px;
+  font-size: var(--fs-h3);
+  line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
@@ -800,6 +817,31 @@
   flex-direction: column;
   min-width: 0;
   min-height: 0;
+}
+
+.planBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 16px 22px 8px;
+  background: var(--surface);
+}
+
+.planBar h1 {
+  font-size: var(--fs-pane-title);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .planBar {
+    padding: 12px 16px 6px;
+  }
+
+  .planBar h1 {
+    font-size: var(--fs-h2);
+  }
 }
 
 .chatScroll {

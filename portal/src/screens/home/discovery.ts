@@ -1,0 +1,46 @@
+import type { DraftPress } from '../../api/plannerQueries'
+import type { DiscoveryInput, DiscoveryReply, PlannerAnswerIn } from '../../api/types'
+import type { Thread } from './threadState'
+
+export type PlanAction = NonNullable<DiscoveryInput['action']>
+
+export type Review =
+  | { readonly kind: 'editing'; readonly label: string; readonly field: string }
+  | { readonly kind: 'paused' }
+  | { readonly kind: 'stale' }
+  | { readonly kind: 'creating' | 'unknown'; readonly press: DraftPress }
+
+export interface Planner {
+  readonly plan: DiscoveryReply | null
+  readonly review: Review | null
+  readonly canCreate: boolean
+  readonly tell: (action: PlanAction, text: string) => void
+  readonly edit: (label: string | null, field?: string) => void
+  readonly pause: (paused: boolean) => void
+  readonly create: () => void
+}
+
+export function currentPlan(thread: Thread, leftAt = 0): DiscoveryReply | null {
+  const last = thread.messages.findLast(m => m.id > leftAt && m.kind !== 'me' && m.kind !== 'thinking' && !(m.kind === 'reply' && m.reply.answer === 'offline'))
+  return last?.kind === 'reply' && last.reply.answer === 'discovery' ? last.reply : null
+}
+
+export function readyForReview(plan: DiscoveryReply): boolean {
+  return !!plan.review_id && !plan.field && !plan.question && !plan.blocked
+}
+
+export function discoveryFor(ask: PlannerAnswerIn, plan: DiscoveryReply | null): DiscoveryInput | null {
+  if (!ask.text || ask.intent || ask.answering || ask.drafted_id || ask.use_case_id) return null
+  if (plan) return { plan_id: plan.plan_id, revision: plan.revision, action: ask.discovery?.action ?? 'message' }
+  return ask.discovery ?? { action: 'message' }
+}
+
+export function changedFacts(thread: Thread, plan: DiscoveryReply): ReadonlySet<string> {
+  const previous = thread.messages.findLast(message =>
+    message.kind === 'reply' && message.reply.answer === 'discovery' &&
+    message.reply.plan_id === plan.plan_id && message.reply.revision < plan.revision,
+  )
+  if (previous?.kind !== 'reply' || previous.reply.answer !== 'discovery') return new Set()
+  const before = new Map(previous.reply.facts.map(fact => [fact.field, fact.value]))
+  return new Set(plan.facts.filter(fact => before.has(fact.field) && before.get(fact.field) !== fact.value).map(fact => fact.field))
+}
