@@ -2,7 +2,7 @@ import path from 'node:path'
 import type { Browser, Locator, Page, TestInfo } from '@playwright/test'
 import { expectAccessible } from '../support/axe'
 import { assertClean, watchPage } from '../support/test'
-import { askAndWait } from './support/edit'
+import { askAndWait, newestAnswer } from './support/edit'
 import { connectMockModel, openSettings, signedInAs } from './support/settings'
 import type { Backend } from './support/stack'
 import { expect, test } from './support/test'
@@ -24,7 +24,9 @@ const stepRow = (card: Locator): Locator => card.getByRole('listitem').filter({ 
 
 async function drafted(page: Page, words: string): Promise<Locator> {
   await page.goto('/')
-  const chat = draftOf(page, await askAndWait(page, words))
+  await askAndWait(page, words)
+  await page.getByRole('button', { name: 'Create draft', exact: true }).click()
+  const chat = draftOf(page, newestAnswer(page))
   await expect(chat.locator('[data-draft-pill]')).toHaveText('Draft', { timeout: 90_000 })
   const card = await draftPane(page)
   await draftTab(card, 'Overview')
