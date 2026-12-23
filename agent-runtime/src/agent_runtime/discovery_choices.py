@@ -189,11 +189,12 @@ def _project(plan: DiscoveryPlan, words: Words, field: str | None) -> bool:
 
 _ASK = (
     r"(?:only )?(?:after|with|upon) (?:an? )?(?:approver(?:'s|’s)? )?(?:approval|approves?)|"
-    r"(?:once|if|after|when) approved|(?:always )?(?:ask|check with)(?: (?:an? |the )?"
-    r"(?:approver|someone|me|us))?(?: for approval)?(?: first)?(?: before (?:you |it )?"
+    r"(?:once|if|after|when) approved|(?:always )?(?:(?:ask|check with)(?: (?:an? |the )?"
+    r"(?:approver|someone|me|us))?(?: for approval)?|"
+    r"(?:require|needs?|get|request|wait for) (?:an? )?approval)"
+    r"(?: first)?(?: before (?:you |it )?"
     r"(?:(?:creat(?:e|es|ing)|open(?:ing)?|fil(?:e|ing)|rais(?:e|ing)|writing) "
     r")?(?:it|one|anything|(?=(?:a |the |each )?(?:jira )?tickets?)))?|"
-    r"(?:require|needs?|get|request|wait for) (?:an? )?approval(?: first)?|"
     r"approval (?:first|required|before (?:each )?ticket)"
 )
 _DIRECT = (
@@ -329,7 +330,8 @@ def _outcome(plan: DiscoveryPlan, words: Words, field: str | None) -> None:
     either = re.search(r"\b(?:jira|tickets?|teams) or (?:jira|teams|tickets?)\b", words.text, re.I)
     both = words.take(r"(?:do )?both")
     tickets = words.take(
-        rf"(?:(?:create|make|file|open|raise|draft|log|add|write) )?(?:{_TICKET}|jira|reminder)"
+        rf"(?:(?:create|make|file|open|raise|draft|log|add|write) )?"
+        rf"(?:{_TICKET}(?: for me)?|jira|reminder)"
     )
     posts = words.take(
         r"(?:(?:send|post|publish|share) )?(?:an? |the )?(?:microsoft )?teams "

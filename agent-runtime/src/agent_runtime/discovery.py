@@ -68,6 +68,11 @@ _ACK = re.compile(
     r"i agree|thanks|thank you)",
     re.I,
 )
+_CORRECTION = re.compile(
+    rf"(?:{_AGREEMENT}[,.! ]+but[, ]+|"
+    r"no[,!.] +(?=(?:make|switch|change|move|set|use|i meant)\b))(.+)",
+    re.I,
+)
 _EXTRA = re.compile(
     r"\b(?:slack|e-?mail|sms|whatsapp|telegram|discord|webhook|pagerduty|asana|excel|"
     r"sheets?|servicenow|trello|confluence|deploy|delete|archive|assign|cc|attach|"
@@ -77,15 +82,15 @@ _EXTRA = re.compile(
 _STEER = re.compile(
     r"\b(?:can you|could you|would you|can we|could we|will you|i want(?: to)?|i need(?: to)?|"
     r"please|actually|instead|thanks|and|then|but|also|now|use|it|this|that|the|a|an|"
-    r"for|to|in|on|when|from|only|just|each|every|make|set|switch|move|change|run|"
+    r"for|to|in|on|when|from|only|just|each|every|make|set(?: up)?|switch|move|change|run|"
     r"schedule|check|both|keep everything else(?: the same)?|keep the restriction|"
-    r"keep the same time|same time|as well|first|with|workflow|plan|build|set up|"
+    r"keep the same time|same time|as well|first|with|workflow|plan|build|"
     r"automate|once|yes|using)\b",
     re.I,
 )
 _ADVICE = {
-    "outcome": "For awareness, a team update can be enough. A Jira ticket gives someone work "
-    "to track. You can ask for both.",
+    "outcome": "I can prepare a Jira ticket when a new release appears. That gives someone "
+    "a place to track the work. Would a ticket help?",
     "approval": "I suggest asking an Approver first so someone can check the ticket before "
     "Jira creates it. This is separate from going live.",
     "project": "The project decides where Jira creates the ticket. Use the project lookup "
@@ -362,6 +367,10 @@ def _reading(
     field = context.field
     if re.fullmatch(r"(?:please )?(?:try again|retry)(?: please)?[.!]?", text, re.I):
         return DiscoveryReading(plan=plan)
+    if correction := _CORRECTION.fullmatch(text):
+        # Keep “except Mondays” or “No Teams” intact. Only a correction lead-in drops out.
+        text = correction[1]
+        request = request.model_copy(update={"task": text})
     if field in ("extra", "unread", "filter") and re.fullmatch(
         r"(?:leave (?:that|this)(?: part)? out|drop (?:that|it)|remove that part)[.!]?", text, re.I
     ):

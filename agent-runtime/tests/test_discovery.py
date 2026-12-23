@@ -106,11 +106,68 @@ def test_confirmation_in_chat_has_no_effect(text: str):
 def test_an_acknowledgement_cannot_hide_a_correction():
     answer = turn("Yes, but Mondays instead.", REVIEW)
     assert not answer.side and answer.plan == REVIEW.model_copy(update={"day": "monday"})
+    excluded = turn("Yes, but every weekday except Mondays.", REVIEW)
+    assert not excluded.side and "schedule" in excluded.plan.issues
 
 
 def test_try_again_rechecks_the_connection_without_changing_the_plan():
     answer = turn("Try again", REVIEW, "connection")
     assert answer == DiscoveryReading(plan=REVIEW)
+
+
+def test_correcting_the_trigger_with_no_keeps_the_approval_decision():
+    monday = REVIEW.model_copy(update={"day": "monday"})
+    answer = turn("No, make it manual.", monday)
+    assert not answer.side and answer.plan == monday.model_copy(
+        update={"day": "manual", "at": None}
+    )
+
+
+@pytest.mark.parametrize(
+    ("opening", "reply", "approval"),
+    [
+        (
+            "I want to keep track of new Kubernetes releases.",
+            "raise a jira ticket in MOCK and get approval before creating it",
+            True,
+        ),
+        ("Can you monitor Kubernetes releases?", "Can you open a ticket for me in MOCK?", None),
+    ],
+)
+def test_a_polite_ticket_request_keeps_the_project_and_only_an_explicit_approval_choice(
+    opening: str, reply: str, approval: bool | None
+):
+    watch = turn(opening).plan
+    assert watch == DiscoveryPlan(kind="release", request=opening, subject="Kubernetes")
+    answer = turn(reply, watch, "outcome")
+    assert not answer.side and answer.plan == watch.model_copy(
+        update={"outcome": "ticket", "project": "MOCK", "ask": approval}
+    )
+
+
+def test_polite_ticket_wording_does_not_absorb_other_requirements_or_side_questions():
+    watch = turn(WATCH).plan
+    side = turn("Will this open a ticket for me in MOCK?", watch, "outcome")
+    assert side.side and side.plan == watch
+    extra = turn("Can you open a ticket for me in MOCK and assign it to Sam?", watch, "outcome")
+    assert extra.plan.project == "MOCK" and "extra" in extra.plan.issues
+    guarded = turn("Get approval before sending the report.", REVIEW).plan
+    assert "unread" in guarded.issues
+
+
+def test_an_explicit_repository_correction_only_replaces_the_source():
+    before = REVIEW.model_copy(update={"subject": "Redis"})
+    changed = turn("No, I meant kubernetes/kubernetes.", before)
+    assert changed.plan == before.model_copy(update={"subject": "kubernetes/kubernetes"})
+
+
+def test_setting_up_a_release_workflow_keeps_qualified_releases_blocked():
+    task = "Set up a workflow to check Kubernetes releases and open a Jira ticket for new releases."
+    assert turn(task).plan == DiscoveryPlan(
+        kind="release", request=task, subject="Kubernetes", outcome="ticket"
+    )
+    filtered = turn(task.replace("for new releases", "for only major releases")).plan
+    assert "filter" in filtered.issues
 
 
 def test_corrections_only_change_the_named_field():
@@ -269,7 +326,10 @@ def test_project_lookup_and_typed_project_have_the_same_result():
 def test_suggestions_are_not_approval_or_a_decision_about_outcome():
     plan = turn(WATCH).plan
     advice = turn("What do you recommend?", plan, "outcome")
-    assert advice.plan == plan and advice.side and "awareness" in (advice.message or "")
+    assert advice.plan == plan and advice.side and "Jira ticket" in (advice.message or "")
+    uncertain = turn("Not sure", plan, "outcome")
+    assert uncertain.uncertain and uncertain.message == advice.message
+    assert "both" not in (uncertain.message or "")
     ticket = turn("Create a Jira ticket in KAN every day at 10 am.", plan, "outcome").plan
     assert ticket.ask is None and ticket.project == "KAN"
     advice = turn("What do you suggest?", ticket, "approval")
