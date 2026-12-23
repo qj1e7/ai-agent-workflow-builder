@@ -2,7 +2,7 @@ import { Canvas } from '../../ui/Canvas'
 import { StepCards } from './StepCards'
 import { Fragment, useEffect, useRef, useState, type ReactNode } from 'react'
 import { useErrorWords } from '../../api/context'
-import { useChangeDrafted, useDiscardDrafted, useDoneInN8n, useDrafted, useEditInN8n, useDeployDrafted, useRefine, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
+import { useChangeDrafted, useDiscardDrafted, useDoneInN8n, useDrafted, useDraftedSnapshot, useEditInN8n, useDeployDrafted, useRefine, useSimulateAgain, useStopInN8n } from '../../api/draftedQueries'
 import { pressOnce, useLatch, whenAnswered } from '../../api/latch'
 import { canChangeSettings } from '../../api/me'
 import { useMe, useUseCase } from '../../api/queries'
@@ -13,7 +13,8 @@ import { CardFold } from '../../ui/Card'
 import { Link } from '../../ui/Link'
 import { ConfirmLine } from '../../ui/ConfirmLine'
 import { DraftPill } from '../home/Building'
-import { useAskForChange, useShowRevision } from '../home/ChatProvider'
+import { useAskForChange, useBookingTarget, useShowRevision } from '../home/ChatProvider'
+import { useAsker } from '../home/asker'
 import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP } from '../home/approvalStep'
 import { PartsList } from '../home/PartsList'
 import { useMainButton } from '../home/primary'
@@ -63,20 +64,44 @@ import styles from './Drafted.module.css'
 
 const TICK_MS = 1000
 
-/**
- * Time going, from `since` in milliseconds since the epoch, or from when the card first showed when nothing earlier is known. It says
- * nothing else, since only the platform knows what the drafter is doing.
- */
-export function Elapsed({ since }: { since: number | null }) {
+export function BookingQuestion({ view, restoreRequest }: { view: DraftedWorkflowView; restoreRequest?: ((draftedId: string) => void) | undefined }) {
+  const target = useBookingTarget(view)
+  const main = useMainButton()
+  const operator = useAsker() === 'operator'
+  const active = operator && target !== null
+  const edit = operator && main === 'primary' && view.revision === 1 && view.words.trim() ? restoreRequest : null
+  const hint = active
+    ? 'Reply with the name of the system your team uses.'
+    : edit ? 'Edit your request to include the booking system.' : 'The booking system is missing. Nothing was booked.'
+  return (
+    <>
+      <p className={styles['said']}>{view.words}</p>
+      <p className={styles['note']} role="status">{hint}</p>
+      {edit ? <div className={styles['picks']}><Button variant={main} onClick={() => edit(view.drafted_id)}>Edit request</Button></div> : null}
+    </>
+  )
+}
+
+export function BookingEdit({ id, revision, edit }: { id: string; revision: number; edit: (id: string) => void }) {
+  const view = useDraftedSnapshot(id)
+  const target = useBookingTarget(view)
+  if (!target || target.revision !== revision || revision !== 1 || !view?.words.trim()) return null
+  return <div className={styles['picks']}><Button variant="secondary" onClick={() => edit(id)}>Edit request</Button></div>
+}
+
+/** Announce each reported stage once. The elapsed time keeps ticking beside it. */
+export function Elapsed({ since, stage }: { since: number | null; stage?: string | undefined }) {
   const [shown] = useState(Date.now)
   const [now, setNow] = useState(Date.now)
   useEffect(() => {
     const timer = setInterval(() => setNow(Date.now()), TICK_MS)
     return () => clearInterval(timer)
   }, [])
+  if (!stage) return <p className={styles['note']} role="status">{workingWords(since ?? shown, now, false)}</p>
+  const elapsed = workingWords(since ?? shown, now, true)
   return (
-    <p className={styles['note']} role="status">
-      {workingWords(since ?? shown, now, false)}
+    <p className={styles['note']}>
+      <span role="status">{stage}</span>{elapsed === '…' ? elapsed : `, ${elapsed}`}
     </p>
   )
 }

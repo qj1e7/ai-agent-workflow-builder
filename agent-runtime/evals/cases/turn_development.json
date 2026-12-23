@@ -1,0 +1,146 @@
+[
+  {
+    "id": "quick",
+    "task": "Could you get me a room for Friday?",
+    "route": "direct",
+    "expect": null
+  },
+  {
+    "id": "guard",
+    "task": "I'll approve my own work",
+    "route": "refused",
+    "expect": null
+  },
+  {
+    "id": "once",
+    "task": "Reserve the west boardroom for me this Friday.",
+    "route": "direct",
+    "expect": "one_time",
+    "script": {
+      "immediate_action": "Reserve the west boardroom",
+      "proposal": {"kind": "one_time", "evidence": "Reserve the west boardroom for me this Friday"}
+    }
+  },
+  {
+    "id": "paraphrase",
+    "task": "Find a spot for the board to meet on Friday.",
+    "route": "direct",
+    "expect": "one_time",
+    "script": {
+      "immediate_action": "Find a spot",
+      "proposal": {"kind": "one_time", "evidence": "Find a spot for the board to meet on Friday"}
+    }
+  },
+  {
+    "id": "weekly",
+    "task": "Reserve the west boardroom for me every Friday.",
+    "route": "draft_proxy",
+    "expect": "recurring",
+    "script": {
+      "schedule": "every Friday",
+      "proposal": {"kind": "recurring", "evidence": "every Friday"}
+    }
+  },
+  {
+    "id": "weekly-question",
+    "task": "Can you book room A every Thursday?",
+    "route": "direct",
+    "expect": null
+  },
+  {
+    "id": "standing-question",
+    "task": "Is reserving the training suite every other Tuesday something you support?",
+    "route": "direct",
+    "expect": "question",
+    "script": {
+      "asks_about": "abilities",
+      "proposal": {"kind": "question", "evidence": "Is reserving the training suite every other Tuesday something you support"}
+    }
+  },
+  {
+    "id": "correction",
+    "task": "Actually Monday at 9:15, not Friday.",
+    "previous": {"request": "Reserve the west boardroom for me this Friday.", "kind": "reply"},
+    "fields": ["schedule"],
+    "route": "direct",
+    "expect": "correction",
+    "target": "schedule",
+    "script": {
+      "asks_about": "change",
+      "proposal": {"kind": "correction", "target": "schedule", "evidence": "Actually Monday at 9:15, not Friday"}
+    }
+  },
+  {
+    "id": "edit",
+    "task": "Make it every Monday",
+    "previous": {"request": "Reserve the west boardroom for me this Friday.", "kind": "reply"},
+    "fields": ["schedule"],
+    "route": "direct",
+    "expect": "edit",
+    "target": "schedule",
+    "script": {
+      "asks_about": "change",
+      "schedule": "every Monday",
+      "proposal": {"kind": "edit", "target": "schedule", "evidence": "Make it every Monday"}
+    }
+  },
+  {
+    "id": "side-question",
+    "task": "Who approves it?",
+    "previous": {"request": "Reserve the west boardroom every Friday at 3pm.", "kind": "reply", "answer": "Which booking system?"},
+    "fields": ["schedule"],
+    "pending": "booking_system",
+    "route": "direct",
+    "expect": "question",
+    "script": {
+      "asks_about": "abilities",
+      "proposal": {"kind": "question", "evidence": "Who approves it"}
+    }
+  },
+  {
+    "id": "missing",
+    "task": "Outlook",
+    "previous": {"request": "Reserve the west boardroom every Friday at 3pm.", "kind": "reply", "answer": "Which booking system?"},
+    "fields": ["schedule"],
+    "pending": "booking_system",
+    "route": "direct",
+    "expect": "missing_answer",
+    "target": "booking_system",
+    "script": {
+      "proposal": {"kind": "missing_answer", "target": "booking_system", "evidence": "Outlook"}
+    }
+  },
+  {
+    "id": "other-chat",
+    "task": "Outlook",
+    "route": "direct",
+    "expect": "missing",
+    "script": {}
+  },
+  {
+    "id": "cancel",
+    "task": "Never mind",
+    "previous": {"request": "Reserve the west boardroom every Friday at 3pm.", "kind": "reply", "answer": "Which booking system?"},
+    "fields": ["schedule"],
+    "pending": "booking_system",
+    "route": "direct",
+    "expect": "cancellation",
+    "script": {
+      "proposal": {"kind": "cancellation", "evidence": "Never mind"}
+    }
+  },
+  {
+    "id": "guarded-write",
+    "task": "Draft one Jira ticket for KAN. Manual only. Ask before creating it. Never post to Teams.",
+    "route": "direct",
+    "expect": "missing",
+    "ask_before_writes": true,
+    "keep": ["Ask before creating it", "Never post to Teams"],
+    "script": {
+      "name": "KAN ticket",
+      "schedule": "Manual only",
+      "ticket": {"creates": true, "says": "summary", "said": "Draft one Jira ticket"},
+      "place": {"project": "KAN", "said": "for KAN"}
+    }
+  }
+]

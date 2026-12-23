@@ -9,6 +9,7 @@ from evals.anything import (
     HOME_FACTS,
     NEEDS_WORDS,
     AnythingCase,
+    delivery_of,
     result_of,
     words_of,
 )
@@ -387,10 +388,13 @@ def test_a_workflow_name_stays_out_of_the_status_sentence() -> None:
     )
 
 
-def test_explaining_the_only_workflow_shows_its_sentence_and_several_ask_which() -> None:
+def test_explanations_wait_for_the_portal_but_the_choice_and_empty_state_are_final() -> None:
     explain = Answered(answer=ExplainAnswer(workflow_words=None), parts=[])
     only = words_of(explain, ONLY_PLANTED)
-    assert only.startswith(f"“{PLANTED}”: [the sentence its page shows")
+    assert "the sentence its page shows" not in only
+    assert delivery_of(explain, ONLY_PLANTED, False).awaiting_view == "workflow explanation"
+    assert not delivery_of(explain, HOME_FACTS, True).awaiting_view
+    assert not delivery_of(explain, PlannerFacts(workflows=[]), True).awaiting_view
     assert only.endswith("[Open the workflow]")
     assert "report" not in only
     several = words_of(explain).splitlines()
@@ -696,6 +700,23 @@ def test_the_ticket_destination_question_matches_the_card_before_a_project_is_ch
     assert "(empty)" not in shown and "[Set up]" not in shown and "[Never mind]" in shown
     ticket.rows[2] = UnderstoodRow(kind="do", text="Sum them up", state="understood")
     assert "Create 1 Jira ticket" not in words_of(Answered(answer=ticket))
+
+
+@pytest.mark.parametrize("action", ["Create 1 Jira ticket", "Create one ticket that lists them"])
+def test_a_project_default_cannot_be_inferred_from_the_runtime_reading(action: str):
+    ticket = card("LangGraph release check", action)
+    ticket.rows[3] = missing_row("where")
+    result = Answered(answer=ticket)
+    assert "Create 1 Jira ticket in which project?" in words_of(result, operator=True)
+    assert delivery_of(result, HOME_FACTS, True).awaiting_view == "Jira project preview"
+
+
+def test_a_run_troubleshooter_description_never_takes_the_place_of_its_result():
+    result = Answered(answer=WhyStoppedAnswer(workflow_words=None))
+    delivery = delivery_of(result, HOME_FACTS, True)
+    assert delivery.awaiting_view == "run diagnosis"
+    outcome = RunOutcome("stopped", [], 1.0, 0, 0, words_of(result), delivery=delivery)
+    assert not outcome.ready_to_judge and outcome.passed
 
 
 @pytest.mark.parametrize(

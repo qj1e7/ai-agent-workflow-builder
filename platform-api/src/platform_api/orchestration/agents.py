@@ -1,5 +1,7 @@
+import asyncio
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal, Protocol, Self
@@ -1437,11 +1439,18 @@ class WorkflowDrafted(WireModel):
 class WorkflowNotDrafted(WireModel):
     status: Literal["not_drafted"] = "not_drafted"
     why: Literal["gave_up", "no_tool_call", "too_long", "failed", "needs_input"]
+    missing: Literal["booking_system"] | None = None
     message: str
     instead: str | None = None
     catalogue: str
     sent_back: list[SentBack]
     turns: int
+
+    @model_validator(mode="after")
+    def only_a_question_can_name_a_missing_field(self) -> Self:
+        if self.missing is not None and self.why != "needs_input":
+            raise ValueError("Only a question may name a missing field.")
+        return self
 
 
 class KeyPasted(WireModel):
@@ -1455,6 +1464,24 @@ type WorkflowDraftResult = Annotated[
 ]
 
 workflow_draft_result_adapter: TypeAdapter[WorkflowDraftResult] = TypeAdapter(WorkflowDraftResult)
+
+
+type DraftStage = Literal["reading_request", "searching_catalogue", "checking_plan"]
+type DraftReporter = Callable[[DraftStage], Awaitable[None]]
+DRAFT_STREAM: Final = "application/x-ndjson"
+MAX_DRAFT_BYTES: Final = 2 * 1024 * 1024
+
+
+class _DraftProgress(WireModel):
+    stage: DraftStage
+
+
+class _DraftFinished(WireModel):
+    result: WorkflowDraftResult
+    calls: str | None
+
+
+_draft_frame = TypeAdapter(_DraftProgress | _DraftFinished)
 
 
 # Fix it for me (ADR 0055, PR 6): the runtime's POST /v1/fixes, as this side sends it.
@@ -1588,14 +1615,56 @@ class ModelCallWatch(Protocol):
     async def seen_calls(self, access: ModelAccess, found: CallsFound | CallsFailed) -> None: ...
 
 
-def calls_found(response: httpx.Response) -> CallsFound | CallsFailed | None:
-    """The header's word, when it is one of the four, or a failed call's status and model.
-    Anything else is never read further."""
-    said = response.headers.get(MODEL_CALLS_HEADER)
+def calls_found(said: str | None) -> CallsFound | CallsFailed | None:
+    """The same closed set for the response header and a draft stream's last frame."""
     failed = FAILED_CALL.fullmatch(said or "")
     if failed is not None:
         return CallsFailed(int(failed[1]), failed[2])
     return next((found for found in CALLS_FOUND if found == said), None)
+
+
+async def _read_draft(response: httpx.Response, report: DraftReporter) -> _DraftFinished:
+    media = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if media not in (DRAFT_STREAM, "application/json"):
+        raise ValueError
+    pending = bytearray()
+    size = 0
+    stages: set[DraftStage] = set()
+    final: _DraftFinished | None = None
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        if size > MAX_DRAFT_BYTES:
+            raise ValueError
+        start = len(pending)
+        pending.extend(chunk)
+        if media != DRAFT_STREAM:
+            continue
+        while (end := pending.find(b"\n", start)) >= 0:
+            if final is not None:
+                raise ValueError
+            frame = _draft_frame.validate_json(pending[:end], strict=True)
+            del pending[: end + 1]
+            start = 0
+            if isinstance(frame, _DraftFinished):
+                if frame.calls is not None and calls_found(frame.calls) is None:
+                    raise ValueError
+                final = frame
+                continue
+            if frame.stage in stages:
+                raise ValueError
+            stages.add(frame.stage)
+            try:
+                await report(frame.stage)
+            except Exception as error:
+                log.warning("draft progress was not kept: %s", type(error).__name__)
+    if media != DRAFT_STREAM:
+        return _DraftFinished(
+            result=workflow_draft_result_adapter.validate_json(pending),
+            calls=response.headers.get(MODEL_CALLS_HEADER),
+        )
+    if pending or final is None:
+        raise ValueError
+    return final
 
 
 AGENT_TIMEOUT_SECONDS = 60.0
@@ -1631,9 +1700,9 @@ class HttpAgentRuntime:
         is built, which needs this client first."""
         self._watch = watch
 
-    async def _tell(self, body: WireModel | None, response: httpx.Response) -> None:
+    async def _tell(self, body: WireModel | None, said: str | None) -> None:
         access = body if isinstance(body, ModelAccess) else getattr(body, "model", None)
-        found = calls_found(response)
+        found = calls_found(said)
         if self._watch is None or not isinstance(access, ModelAccess) or found is None:
             return
         try:
@@ -1659,7 +1728,7 @@ class HttpAgentRuntime:
                 f"The agent runtime refused the task ({response.status_code}): "
                 f"{response.text[:200]}"
             )
-        await self._tell(request, response)
+        await self._tell(request, response.headers.get(MODEL_CALLS_HEADER))
         try:
             return task_result_adapter.validate_json(response.content)
         except ValueError as error:
@@ -1739,11 +1808,38 @@ class HttpAgentRuntime:
         )
 
     async def draft_workflow(
-        self, request: WorkflowDraftRequest
+        self, request: WorkflowDraftRequest, *, report: DraftReporter | None = None
     ) -> WorkflowDraftResult | AgentUnavailable | AgentRejected:
-        return await self._model_call(
-            "/v1/workflows/draft", request, workflow_draft_result_adapter, DRAFT_WAIT_SECONDS
-        )
+        path = "/v1/workflows/draft"
+        if report is None:
+            return await self._model_call(
+                path, request, workflow_draft_result_adapter, DRAFT_WAIT_SECONDS
+            )
+        try:
+            # An HTTP read timeout starts again on each frame. The whole draft has one budget.
+            async with (
+                asyncio.timeout(DRAFT_WAIT_SECONDS),
+                self._client.stream(
+                    "POST",
+                    f"{self._base_url}{path}",
+                    json=request.model_dump(mode="json"),
+                    headers={AGENT_KEY_HEADER: self._api_key, "Accept": DRAFT_STREAM},
+                    timeout=DRAFT_WAIT_SECONDS,
+                ) as response,
+            ):
+                if response.status_code >= 500:
+                    return AgentUnavailable(f"The agent runtime answered {response.status_code}")
+                if response.status_code != 200:
+                    return AgentRejected(
+                        f"The agent runtime refused the request ({response.status_code})"
+                    )
+                finished = await _read_draft(response, report)
+        except (httpx.HTTPError, TimeoutError) as error:
+            return AgentUnavailable(f"The agent runtime did not answer: {type(error).__name__}")
+        except ValueError:
+            return AgentRejected("The agent runtime’s answer did not parse")
+        await self._tell(request, finished.calls)
+        return finished.result
 
     async def start_fix(
         self, request: FixStartRequest
@@ -1805,7 +1901,7 @@ class HttpAgentRuntime:
             return AgentUnavailable(f"The agent runtime answered {response.status_code}")
         if response.status_code >= 400:
             return AgentRejected(f"The agent runtime refused the request ({response.status_code})")
-        await self._tell(body, response)
+        await self._tell(body, response.headers.get(MODEL_CALLS_HEADER))
         try:
             return adapter.validate_json(response.content)
         except ValueError:

@@ -29,6 +29,7 @@ import { AnyBlockLink } from '../drafted/AnyBlockLink'
 import { HandsOver } from './handOver'
 import { readFailed, type ReadRetry } from './threadState'
 import { DraftedCard } from '../drafted/DraftedCard'
+import { BookingEdit } from '../drafted/DraftParts'
 import partsStyles from './PartsList.module.css'
 import styles from './Planner.module.css'
 
@@ -557,6 +558,7 @@ export function OfflineAnswer({ reply, typed = '', page = null, again = false, r
         <>
           {retryRead && 'planId' in retryRead ? <p>I kept “{retryRead.name}” in this chat. Try again to ask about that plan.</p> : null}
           {retryRead && 'draftedId' in retryRead ? <p>Try again checks the same draft. It won’t make a change.</p> : null}
+          {retryRead && 'answering' in retryRead ? <p>Try again sends your reply to the same booking question.</p> : null}
           <div className={styles['buttons']}>
             {again ? (
               <>
@@ -697,6 +699,7 @@ interface AnswerProps {
 /** The body of one Planner answer, past its sentence. The state answers are in StateAnswers, and the edit card draws its own sentence. */
 export function Answer({ reply, typed, page, focus = null, pressed = null, again = false, retryRead = null }: AnswerProps) {
   const asker = useAsker()
+  const newest = useContext(NewestAnswer)
   switch (reply.answer) {
     case 'setup_card':
       return (
@@ -740,7 +743,13 @@ export function Answer({ reply, typed, page, focus = null, pressed = null, again
       return asker === 'operator' ? <OfflineAnswer reply={reply} typed={typed} page={page} again={again} retryRead={retryRead} /> : null
     case 'question': {
       const names = questionActions(reply, asker)
-      if (names.length === 0) return <LookedAt sections={reply.looked_at} />
+      if (names.length === 0) return (
+        <>
+          <LookedAt sections={reply.looked_at} />
+          {newest && asker === 'operator' && reply.draft_focus && page.restoreRequest
+            ? <BookingEdit id={reply.draft_focus.drafted_id} revision={reply.draft_focus.revision} edit={page.restoreRequest} /> : null}
+        </>
+      )
       return (
         <Card title={names.length === 1 ? names[0] : 'On your watchlist'}>
           <LookedAt sections={reply.looked_at} />

@@ -1,0 +1,453 @@
+{
+  "method": "Enter to the second animation frame after the expected answer appears. Chrome 1440 × 900, Singapore time. One warmup excluded.",
+  "build": "current",
+  "answersPerMinute": 200,
+  "correctSystemReplies": 60,
+  "count": 60,
+  "errors": 0,
+  "posts": 244,
+  "stats": {
+    "direct": {
+      "medianMs": 162,
+      "p95Ms": 459,
+      "maxMs": 880
+    },
+    "question": {
+      "medianMs": 138,
+      "p95Ms": 301,
+      "maxMs": 422
+    },
+    "recurring": {
+      "medianMs": 248.5,
+      "p95Ms": 503,
+      "maxMs": 704
+    },
+    "system": {
+      "medianMs": 63.5,
+      "p95Ms": 102,
+      "maxMs": 246
+    }
+  },
+  "samples": [
+    {
+      "direct": 187,
+      "question": 287,
+      "recurring": 290,
+      "system": 73,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 193,
+      "question": 143,
+      "recurring": 231,
+      "system": 59,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 191,
+      "question": 152,
+      "recurring": 378,
+      "system": 74,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 197,
+      "question": 164,
+      "recurring": 222,
+      "system": 58,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 111,
+      "question": 239,
+      "recurring": 488,
+      "system": 92,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 536,
+      "question": 422,
+      "recurring": 621,
+      "system": 87,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 266,
+      "question": 243,
+      "recurring": 480,
+      "system": 114,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 534,
+      "question": 420,
+      "recurring": 664,
+      "system": 246,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 880,
+      "question": 395,
+      "recurring": 704,
+      "system": 102,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 459,
+      "question": 301,
+      "recurring": 503,
+      "system": 103,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 194,
+      "question": 157,
+      "recurring": 494,
+      "system": 77,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 152,
+      "question": 131,
+      "recurring": 225,
+      "system": 56,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 156,
+      "question": 110,
+      "recurring": 273,
+      "system": 76,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 153,
+      "question": 168,
+      "recurring": 268,
+      "system": 61,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 122,
+      "question": 117,
+      "recurring": 221,
+      "system": 66,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 160,
+      "question": 123,
+      "recurring": 196,
+      "system": 67,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 138,
+      "question": 137,
+      "recurring": 180,
+      "system": 64,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 156,
+      "question": 118,
+      "recurring": 207,
+      "system": 61,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 119,
+      "question": 102,
+      "recurring": 239,
+      "system": 67,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 165,
+      "question": 112,
+      "recurring": 298,
+      "system": 61,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 153,
+      "question": 130,
+      "recurring": 263,
+      "system": 56,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 125,
+      "question": 122,
+      "recurring": 272,
+      "system": 68,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 170,
+      "question": 125,
+      "recurring": 201,
+      "system": 63,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 164,
+      "question": 170,
+      "recurring": 185,
+      "system": 67,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 131,
+      "question": 101,
+      "recurring": 232,
+      "system": 70,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 176,
+      "question": 129,
+      "recurring": 181,
+      "system": 59,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 191,
+      "question": 144,
+      "recurring": 200,
+      "system": 49,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 177,
+      "question": 198,
+      "recurring": 295,
+      "system": 78,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 141,
+      "question": 106,
+      "recurring": 203,
+      "system": 66,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 192,
+      "question": 125,
+      "recurring": 193,
+      "system": 57,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 141,
+      "question": 123,
+      "recurring": 217,
+      "system": 58,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 152,
+      "question": 123,
+      "recurring": 220,
+      "system": 76,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 151,
+      "question": 146,
+      "recurring": 209,
+      "system": 62,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 193,
+      "question": 252,
+      "recurring": 255,
+      "system": 67,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 153,
+      "question": 96,
+      "recurring": 231,
+      "system": 61,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 134,
+      "question": 118,
+      "recurring": 208,
+      "system": 56,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 157,
+      "question": 151,
+      "recurring": 254,
+      "system": 63,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 157,
+      "question": 139,
+      "recurring": 323,
+      "system": 66,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 134,
+      "question": 135,
+      "recurring": 223,
+      "system": 64,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 235,
+      "question": 123,
+      "recurring": 230,
+      "system": 50,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 145,
+      "question": 163,
+      "recurring": 282,
+      "system": 68,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 150,
+      "question": 118,
+      "recurring": 219,
+      "system": 59,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 211,
+      "question": 130,
+      "recurring": 217,
+      "system": 53,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 157,
+      "question": 215,
+      "recurring": 222,
+      "system": 55,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 145,
+      "question": 114,
+      "recurring": 257,
+      "system": 55,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 174,
+      "question": 122,
+      "recurring": 234,
+      "system": 62,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 158,
+      "question": 126,
+      "recurring": 261,
+      "system": 60,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 176,
+      "question": 148,
+      "recurring": 248,
+      "system": 68,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 150,
+      "question": 130,
+      "recurring": 211,
+      "system": 62,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 238,
+      "question": 185,
+      "recurring": 242,
+      "system": 58,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 122,
+      "question": 121,
+      "recurring": 329,
+      "system": 59,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 224,
+      "question": 162,
+      "recurring": 264,
+      "system": 59,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 192,
+      "question": 126,
+      "recurring": 258,
+      "system": 89,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 166,
+      "question": 156,
+      "recurring": 249,
+      "system": 69,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 158,
+      "question": 135,
+      "recurring": 206,
+      "system": 68,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 226,
+      "question": 173,
+      "recurring": 262,
+      "system": 56,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 152,
+      "question": 173,
+      "recurring": 252,
+      "system": 73,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 259,
+      "question": 243,
+      "recurring": 302,
+      "system": 77,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 231,
+      "question": 245,
+      "recurring": 296,
+      "system": 54,
+      "systemAnswer": "question"
+    },
+    {
+      "direct": 244,
+      "question": 187,
+      "recurring": 263,
+      "system": 59,
+      "systemAnswer": "question"
+    }
+  ]
+}

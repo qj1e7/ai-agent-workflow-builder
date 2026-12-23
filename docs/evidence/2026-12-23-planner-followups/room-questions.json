@@ -1,0 +1,26 @@
+[
+  {
+    "question": "Can you book room A every Thursday?",
+    "before": {
+      "firstMs": 4606,
+      "draftState": "not_drafted",
+      "draftReadMs": 22250
+    },
+    "after": {
+      "firstMs": 206,
+      "route": "reply"
+    }
+  },
+  {
+    "question": "Could you book room B for 5 people each Tuesday at 2 pm?",
+    "before": {
+      "firstMs": 12185,
+      "draftState": "draft",
+      "draftReadMs": 38006
+    },
+    "after": {
+      "firstMs": 257,
+      "route": "reply"
+    }
+  }
+]

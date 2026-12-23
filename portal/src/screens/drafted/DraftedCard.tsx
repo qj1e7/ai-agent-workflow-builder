@@ -1,5 +1,6 @@
 import { Fragment, useContext, useEffect } from 'react'
 import { useDrafted } from '../../api/draftedQueries'
+import { draftStage } from '../../api/draftProgress'
 import type { DraftedWorkflowView } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { Card } from '../../ui/Card'
@@ -11,9 +12,9 @@ import { useShowBesideOnWide } from '../home/autoOpen'
 import { offerLabel } from '../home/answers'
 import { useAsker } from '../home/asker'
 import { AskPlanner, useMainButton } from '../home/primary'
-import { deployLines, DISCARDED_WORDS, draftedPath, draftedTitle, DRAFTING_TITLE, inN8nWords, notDraftedWords, OPEN_THE_DRAFT, REQUEST_DETAILS, settledWords } from './drafted'
+import { deployLines, DISCARDED_WORDS, draftedPath, draftedTitle, DRAFTING_TITLE, inN8nWords, needsBookingSystem, notDraftedWords, OPEN_THE_DRAFT, REQUEST_DETAILS, settledWords } from './drafted'
 import { CARD_ORDER } from './draftTabs'
-import { DraftReadProblem, Elapsed, Foot, Head, LeftOutLine, NotChangedLine, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
+import { BookingQuestion, DraftReadProblem, Elapsed, Foot, Head, LeftOutLine, NotChangedLine, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
 import styles from './Drafted.module.css'
 
 export { EditInN8n, InN8nActions } from './DraftParts'
@@ -132,7 +133,14 @@ export function DraftedCard({ draftedId, revision, pressed = null, restoreReques
   if (view.state === 'drafting' || revision > view.revision) {
     return (
       <Card title={draftedTitle(view)} pill={<Head view={{ state: 'drafting' }} revision={revision} />}>
-        <Elapsed since={pressed ?? (view.state === 'drafting' ? Date.parse(view.started_at) : null)} />
+        <Elapsed since={pressed ?? (view.state === 'drafting' ? Date.parse(view.started_at) : null)} stage={revision <= view.revision ? draftStage(view) : undefined} />
+      </Card>
+    )
+  }
+  if (needsBookingSystem(view)) {
+    return (
+      <Card title={draftedTitle(view)} pill={<Head view={view} revision={revision} />}>
+        <BookingQuestion view={view} restoreRequest={restoreRequest} />
       </Card>
     )
   }

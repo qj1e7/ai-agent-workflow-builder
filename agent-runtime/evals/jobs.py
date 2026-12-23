@@ -2,7 +2,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
@@ -27,6 +27,9 @@ class Delivery:
 
     draft_pending: bool
     free_reply_asked: bool | None = None
+    awaiting_view: (
+        Literal["workflow explanation", "Jira project preview", "run diagnosis"] | None
+    ) = None
 
 
 @dataclass(frozen=True)

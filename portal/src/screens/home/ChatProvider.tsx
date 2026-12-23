@@ -11,7 +11,7 @@ import { revisionWords } from '../drafted/drafted'
 import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Desks, type Note } from './chatState'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import { draftIntent, startsOver } from './draftQuestion'
-import { asksAboutRecentDraft, changeHint, clockQuestion, movesTime, recentDraft, replacementOfDraft, timingReply } from './recentDraft'
+import { asksAboutRecentDraft, bookingTarget, changeHint, clockQuestion, movesTime, recentDraft, replacementOfDraft, timingReply } from './recentDraft'
 import { planThread, releasePlan, retryForPlan } from './planThread'
 import { withOffered } from './offered'
 import type { CardStart } from './SetupCard'
@@ -52,6 +52,7 @@ export interface OpenPanel {
 
 export interface Chat {
   readonly thread: Thread
+  readonly draftFocus: PlannerAnswerIn['answering']
   readonly text: string
   readonly problem: string | null
   readonly note: Note | null
@@ -136,6 +137,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
   const desk = deskOf(desks, user)
   const panel = useMemo(() => panelOf(desk.panel), [desk.panel])
   const { thread } = desk
+  const recent = useMemo(() => recentDraft(thread, panel?.item, desk.leftDraftAt), [thread, panel, desk.leftDraftAt])
   const savingDrafts = clearing.includes(user)
   const busy = isThinking(thread) || savingDrafts
 
@@ -153,12 +155,14 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       // Words from a chip or an example leave what they typed in the box, so a failed send never loses it.
       to({ type: 'sent', text: shown, chat, at: Date.now(), keepsBox: restore === null })
       // The reply and a failure both name the chat, so one that comes back after New chat never lands in the next chat.
-      const turn = keyForTurn(desk.lost && 'chat' in desk.lost ? desk.lost : null, chat, shown, newIdempotencyKey, ask.drafted_id ?? undefined)
-      const release = !ask.drafted_id && releasePlan(thread.messages, id => cards.current.get(`${user}:${String(id)}`)?.kept())
+      const turn = keyForTurn(desk.lost && 'chat' in desk.lost ? desk.lost : null, chat, shown, newIdempotencyKey, ask.drafted_id ?? undefined, ask.answering)
+      const leftDraft = !recent?.focus && !!recentDraft(thread, undefined)?.focus
+      const release = !ask.drafted_id && !ask.answering && (leftDraft || releasePlan(thread.messages, id => cards.current.get(`${user}:${String(id)}`)?.kept()))
       const body = ask.text && release ? { text: ask.text, chat, release_plan: true } : { ...ask, chat }
       askPlanner({ body, key: turn.key, scope: user }).then(
         (reply) => {
           const target = (): ReadRetry | null => {
+            if (ask.answering) return { chat, answering: ask.answering }
             if (ask.drafted_id) return { chat, draftedId: ask.drafted_id }
             return release || !ask.text ? null : retryForPlan(thread.messages, chat)
           }
@@ -168,7 +172,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
         (error: unknown) => to({ type: 'failed', chat, restore, problem: sendProblem(error), lost: turn }),
       )
     },
-    [act, askPlanner, desk.lost, savingDrafts, thread, user],
+    [act, askPlanner, desk.lost, recent, savingDrafts, thread, user],
   )
 
   const scroll = useMemo(() => ({ get: () => scrolls.current.get(user) ?? 0, set: (top: number) => void scrolls.current.set(user, top) }), [user])
@@ -227,8 +231,11 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
 
   const value = useMemo<Chat>(() => {
     const here = act(user)
+    const draftFocus = desk.changing ? null : recent?.focus
+    const pendingQuestion = () => draftFocus ? bookingTarget(queryClient.getQueryData(draftedKey(user, draftFocus.drafted_id)), draftFocus) : null
     return {
       thread,
+      draftFocus,
       text: desk.text,
       problem: desk.problem,
       note: desk.note,
@@ -249,13 +256,17 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       sendText: () => {
         const typed = desk.text.trim()
         if (typed === '' || busy || overLimit(typed) > 0) return
+        const answering = pendingQuestion()
+        if (answering) {
+          send({ text: typed, answering }, typed, desk.text)
+          return
+        }
         if (startsOver(typed)) {
           here({ type: 'change_cancel' })
           send(askOf(typed, thread), typed, desk.text)
           return
         }
         const changing = desk.changing
-        const recent = recentDraft(thread, panel?.item, desk.leftDraftAt)
         const intent = changing ? draftIntent(typed) : null
         if (intent === 'unclear') {
           here({ type: 'problem', problem: 'What should I change? Try “Move it to Friday” or ask a question about the draft.' })
@@ -293,7 +304,16 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
         if (busy) return
         if (retryRead) {
           if (retryRead.chat !== thread.chat) return
-          const selected = desk.changing?.draftedId ?? recentDraft(thread, panel?.item, desk.leftDraftAt)?.id
+          if ('answering' in retryRead) {
+            const answering = pendingQuestion()
+            if (answering?.drafted_id !== retryRead.answering.drafted_id || answering.revision !== retryRead.answering.revision) {
+              here({ type: 'problem', problem: 'That question is no longer open. Check the current request.' })
+              return
+            }
+            send({ text: words, answering }, words, null)
+            return
+          }
+          const selected = desk.changing?.draftedId ?? recent?.id
           if ('planId' in retryRead) {
             const live = planThread(thread.messages).live
             if (selected || live !== retryRead.planId || releasePlan(thread.messages, id => cardMemory(id).kept())) {
@@ -344,7 +364,7 @@ export function ChatProvider({ children, initial = {} }: { children: ReactNode; 
       backPanel,
       closePanel,
     }
-  }, [act, backPanel, busy, cardMemory, closePanel, desk.changing, desk.leftDraftAt, desk.note, desk.problem, desk.text, openPanel, panel, pushPanel, queryClient, savingDrafts, scroll, send, sendChange, thread, user])
+  }, [act, backPanel, busy, cardMemory, closePanel, desk.changing, desk.note, desk.problem, desk.text, openPanel, panel, pushPanel, queryClient, recent, savingDrafts, scroll, send, sendChange, thread, user])
 
   return <ChatContext.Provider value={value}>{children}</ChatContext.Provider>
 }
@@ -360,6 +380,10 @@ export function useChat(): Chat {
   const chat = useContext(ChatContext)
   if (!chat) throw new Error('ChatProvider is missing above this component.')
   return chat
+}
+
+export function useBookingTarget(view: DraftedWorkflowView | undefined) {
+  return bookingTarget(view, useContext(ChatContext)?.draftFocus)
 }
 
 /** Starts a change to a drafted workflow, or null outside the chat, where there is no box to put it in. */

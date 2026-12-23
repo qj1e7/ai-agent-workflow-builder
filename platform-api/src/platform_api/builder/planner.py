@@ -13,7 +13,7 @@ import logging
 import re
 import secrets
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from datetime import UTC, datetime
 from typing import Annotated, Final, Literal, Protocol, Self
 
@@ -21,6 +21,7 @@ from pydantic import ConfigDict, Field, StringConstraints, model_validator
 from pydantic.config import JsonDict
 
 from platform_api.builder import asks
+from platform_api.builder.booking import answer_booking, bare_calendar
 from platform_api.builder.drafted_workflows import SAME_WORDS_WITHIN, DraftedWorkflows
 from platform_api.builder.drafted_workflows import Refused as DraftRefused
 from platform_api.builder.held_before import HeldBefore
@@ -220,6 +221,12 @@ class AnswerIn(WireIn):
         description="Stop referring to the tentative plan after a local card edit, dismissal "
         "or switch. This can forget context, never supply a plan or select a draft.",
     )
+    answering: DraftFocus | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="The draft question visible when the person replied. A mismatch stops "
+        "the follow-up. Only the server can select a question.",
+    )
     drafted_id: str | None = Field(
         default=None,
         max_length=100,
@@ -237,6 +244,8 @@ class AnswerIn(WireIn):
             raise ValueError("The previous turn goes with typed text only")
         if self.drafted_id is not None and self.text is None:
             raise ValueError("The drafted workflow goes with typed text only")
+        if self.answering is not None and self.text is None:
+            raise ValueError("A draft question goes with typed text only")
         return self
 
 
@@ -1441,6 +1450,7 @@ def task_state_of(
         offered=tuple(reply.offered) if isinstance(reply, FreeReply) else (),
         answer=words[:ANSWER_HELD] if words else None,
         plan=target or current_plan(reply, typed, plan),
+        started_here=target is not None and isinstance(reply, DraftStartedReply),
     )
 
 
@@ -1456,6 +1466,19 @@ def previous_of(read: TaskRead | None) -> PreviousIn | None:
         answer=state.answer,
         kind=state.kind,
         offered=list(state.offered),
+    )
+
+
+def _plain_answer(text: str) -> FreeReply:
+    return FreeReply(
+        form="answer", text=text, choices=[], offer=None, looked_at=[], about=[], software=None
+    )
+
+
+def _stale_question() -> FreeReply:
+    return _plain_answer(
+        "That question is no longer open in this chat. Check the latest draft or tell me "
+        "what you’d like to do. Nothing was changed."
     )
 
 
@@ -1519,9 +1542,15 @@ class PlannerFront:
             if saved is not None:
                 # Replaying an earlier turn must not replace the chat's newer task state.
                 drafted_id, left_out = saved
+                target = None
+                if self._task_states is not None and not body.release_plan and not body.answering:
+                    original = await self._task_read(self._task_states, body, viewer)
+                    if original is not None:
+                        target = original.replay_focus(drafted_id)
                 return DraftStartedReply(
                     drafted_id=drafted_id,
                     refused=None,
+                    draft_focus=target,
                     parts=[_cross(part, "not_followed") for part in left_out],
                 )
         if body.previous is not None and body.previous.trace_id is not None:
@@ -1530,24 +1559,47 @@ class PlannerFront:
             )
             if flag is not None:
                 self._scores.send(flag)
+        if body.answering and (not body.chat or body.release_plan or self._task_states is None):
+            return _stale_question()
         if self._task_states is None:
             return await self._answer(body, viewer, body.previous, key)
         read = await self._task_read(self._task_states, body, viewer)
         focus = read.state.plan if read is not None and read.state is not None else None
         # A local edit, a closed card or a resumed card no longer matches the server's
         # tentative version. Neither the old plan nor its last clarification can apply.
-        released = body.release_plan and isinstance(focus, CurrentPlan)
+        released = body.release_plan and focus is not None
         plan = (
             focus
             if isinstance(focus, CurrentPlan) and body.drafted_id is None and not released
             else None
         )
         previous = None if released else previous_of(read)
+        if read is not None and body.text and not released:
+            handled = await self._follow_up(body, viewer, read, body.text, self._task_states)
+            if handled is not None:
+                return handled
+            if (
+                read.question
+                and not body.drafted_id
+                and (body.text.rstrip().endswith("?") or asks.asks_to_be_told(body.text))
+            ):
+                body = body.model_copy(update={"drafted_id": read.question.target.drafted_id})
         reply = await self._answer(body, viewer, previous, key, plan)
         if read is not None and body.text is not None and not isinstance(reply, NoSuchWorkflow):
             state = task_state_of(reply, body.text, plan)
             if state is not None:
-                saved = await self._task_states.keep(read, state)
+                side = (
+                    read.question is not None
+                    and not released
+                    and _operates(viewer)
+                    and isinstance(reply, QuestionReply)
+                    and reply.draft_focus == read.question.target
+                )
+                if side:
+                    state = replace(state, started_here=True)
+                saved = await self._task_states.keep(read, state, answering=side)
+                if side and saved is None:
+                    return _stale_question()
                 if saved is None:
                     log.info("A late Planner answer left the chat's newer task state as it was")
                 if isinstance(reply, SetupCardReply):
@@ -1558,6 +1610,49 @@ class PlannerFront:
                         and _operates(viewer)
                     )
                     return reply.model_copy(update={"chat_editable": editable})
+        return reply
+
+    async def _follow_up(
+        self, body: AnswerIn, viewer: Principal, read: TaskRead, text: str, states: TaskStates
+    ) -> PlannerReply | None:
+        question = read.question
+        if body.answering is not None and (
+            not _operates(viewer)
+            or question is None
+            or body.answering != question.target
+            or (body.drafted_id is not None and body.drafted_id != question.target.drafted_id)
+        ):
+            return _stale_question()
+        if question is None or not _operates(viewer):
+            if (
+                not body.drafted_id
+                and (
+                    read.state is None
+                    or (
+                        read.state.kind == "reply"
+                        and read.state.plan is None
+                        and not read.state.answer
+                    )
+                )
+                and (name := bare_calendar(text))
+            ):
+                return _plain_answer(f"What would you like to do with {name}?")
+            return None
+        if body.drafted_id and body.drafted_id != question.target.drafted_id:
+            return None
+        answer = answer_booking(text, question.words)
+        if answer is None:
+            return None
+        if answer.action == "close":
+            state = TaskState(request=text, kind="reply")
+            reply: PlannerReply = _plain_answer(answer.text)
+        else:
+            state = TaskState(
+                request=question.words, kind="question", plan=question.target, started_here=True
+            )
+            reply = QuestionReply(text=answer.text, looked_at=[], draft_focus=question.target)
+        if await states.keep(read, state, answering=True) is None:
+            return _stale_question()
         return reply
 
     @staticmethod
@@ -1683,15 +1778,16 @@ class PlannerFront:
         off (ADR 0061, section 6). `left_out` is what the Planner crossed, kept with the draft."""
         if Role.OPERATOR not in viewer.roles:
             return OperatorsReply(parts=[_cross(text, "operators")])
-        match await drafted.start(
+        outcome, created = await drafted.start_once(
             viewer, text, key, same_words_within=SAME_WORDS_WITHIN, left_out=left_out
-        ):
+        )
+        match outcome:
             case DraftRefused(words=words):
                 return DraftStartedReply(drafted_id=None, refused=words)
             case started:
                 target = (
                     DraftFocus(drafted_id=started.drafted_id, revision=started.revision)
-                    if self._task_states is not None
+                    if created and self._task_states is not None
                     else None
                 )
                 return DraftStartedReply(

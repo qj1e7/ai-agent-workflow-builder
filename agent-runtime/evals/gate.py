@@ -17,7 +17,7 @@ from pathlib import Path
 from typing import Any, Final
 
 from evals.jobs import CASES
-from evals.report import draft_note
+from evals.report import delivery_notes
 
 GATE_MAX_CALLS: Final = 250
 GATE_MAX_DOLLARS: Final = 5.0
@@ -202,7 +202,7 @@ def gate(results: dict[str, Any], judge_agreed: bool) -> tuple[str, bool]:
             _table(lines, f"{label}, {row['job']}, all cases", bars(row["outcomes"], judge_agreed))
             and ok
         )
-        lines += draft_note(row)
+        lines += delivery_notes(row)
         held = [o for o in row["outcomes"] if o["case"] in held_out]
         if held:
             ok = (

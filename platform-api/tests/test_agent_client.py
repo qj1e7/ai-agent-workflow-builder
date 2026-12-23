@@ -1,6 +1,7 @@
 import asyncio
 import json
 import socket
+from collections.abc import AsyncIterator
 from typing import Any
 
 import httpx
@@ -13,11 +14,14 @@ from platform_api.orchestration.agents import (
     CallsFailed,
     Connected,
     ConnectRequest,
+    DrafterFacts,
     GitHubProblem,
     GitHubWorking,
     HttpAgentRuntime,
     ModelAccess,
     ModelTestPassed,
+    WorkflowDraftRequest,
+    WorkflowNotDrafted,
 )
 
 pytestmark = pytest.mark.anyio
@@ -222,6 +226,176 @@ async def test_a_watch_that_fails_never_fails_the_call():
     agents = answering(TESTED, "answered")
     agents.watch_model_calls(Watch(fails=True))
     assert isinstance(await agents.test_model(ACCESS), ModelTestPassed)
+
+
+DRAFT = WorkflowDraftRequest(words="Book a room every Friday", facts=DrafterFacts(), model=ACCESS)
+QUESTION = {
+    "status": "not_drafted",
+    "why": "needs_input",
+    "message": "Which booking system?",
+    "catalogue": "checked",
+    "sent_back": [],
+    "turns": 0,
+}
+READING = b'{"stage":"reading_request"}\n'
+FINAL = (
+    json.dumps({"result": {**QUESTION, "missing": "booking_system"}, "calls": None}) + "\n"
+).encode()
+
+
+def stream_client(
+    body: bytes | httpx.AsyncByteStream, posted: list[httpx.Request]
+) -> HttpAgentRuntime:
+    def serve(request: httpx.Request) -> httpx.Response:
+        posted.append(request)
+        headers = {"Content-Type": "application/x-ndjson"}
+        if isinstance(body, bytes):
+            return httpx.Response(200, content=body, headers=headers)
+        return httpx.Response(200, stream=body, headers=headers)
+
+    client = httpx.AsyncClient(transport=httpx.MockTransport(serve))
+    return HttpAgentRuntime("http://agent-runtime:8100", "agent-key-not-real", client=client)
+
+
+async def test_progress_precedes_the_private_result_on_the_same_authenticated_post():
+    posted: list[httpx.Request] = []
+    reported: list[str] = []
+    watch = Watch()
+
+    async def report(stage: str) -> None:
+        reported.append(stage)
+
+    class Chunks(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield READING[:7]
+            yield READING[7:] + b'{"stage":"searching_catalogue"}\n'
+            assert reported == ["reading_request", "searching_catalogue"]
+            assert watch.seen == []
+            yield b'{"stage":"checking_plan"}\n' + FINAL.replace(b"null", b'"failed 400 model-2"')
+
+    agents = stream_client(Chunks(), posted)
+    agents.watch_model_calls(watch)
+    result = await agents.draft_workflow(DRAFT, report=report)
+    assert isinstance(result, WorkflowNotDrafted) and result.missing == "booking_system"
+    assert reported == ["reading_request", "searching_catalogue", "checking_plan"]
+    assert watch.seen == [(ACCESS, CallsFailed(400, "model-2"))]
+    assert len(posted) == 1
+    request = posted[0]
+    assert request.method == "POST" and request.url.path == "/v1/workflows/draft"
+    assert request.headers["Accept"] == "application/x-ndjson"
+    assert request.headers["X-Agent-Key"] == "agent-key-not-real"
+    assert json.loads(request.content) == DRAFT.model_dump(mode="json")
+
+
+async def test_a_json_runtime_can_answer_the_stream_request_without_a_second_post():
+    watch = Watch()
+    paths: list[str] = []
+    agents = answering(QUESTION, "answered", paths)
+    agents.watch_model_calls(watch)
+
+    async def unexpected(stage: str) -> None:
+        pytest.fail(stage)
+
+    result = await agents.draft_workflow(DRAFT, report=unexpected)
+    assert isinstance(result, WorkflowNotDrafted) and result.missing is None
+    assert watch.seen == [(ACCESS, "answered")]
+    assert paths == ["/v1/workflows/draft"]
+
+
+async def test_a_failed_progress_write_never_loses_the_draft_or_logs_private_text(
+    caplog: pytest.LogCaptureFixture,
+):
+    posted: list[httpx.Request] = []
+    agents = stream_client(READING + FINAL, posted)
+
+    async def unavailable(stage: str) -> None:
+        raise RuntimeError("private database detail")
+
+    result = await agents.draft_workflow(DRAFT, report=unavailable)
+    assert isinstance(result, WorkflowNotDrafted) and result.missing == "booking_system"
+    assert "private database detail" not in caplog.text and len(posted) == 1
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        b"",
+        READING,
+        b'{"stage":"injected"}\n' + FINAL,
+        b'{"stage":"reading_request","words":"private"}\n' + FINAL,
+        FINAL[:-1],
+        FINAL + READING,
+        FINAL + FINAL,
+        FINAL.replace(b"booking_system", b"untrusted"),
+        FINAL.replace(b"needs_input", b"failed"),
+        FINAL.replace(b"null", b'"private"'),
+        b'{"result":{},"calls":"answered"}\n',
+        b" " * (4 * 1024 * 1024) + FINAL,
+    ],
+    ids=[
+        "empty",
+        "no-result",
+        "unknown-stage",
+        "extra-words",
+        "truncated",
+        "stage-after-result",
+        "two-results",
+        "unknown-field",
+        "question-on-a-failure",
+        "bad-health",
+        "bad-result",
+        "oversize",
+    ],
+)
+async def test_bad_streams_do_not_resubmit_or_expose_the_body(body: bytes):
+    posted: list[httpx.Request] = []
+    watch = Watch()
+    reported: list[str] = []
+
+    async def report(stage: str) -> None:
+        reported.append(stage)
+
+    agents = stream_client(body, posted)
+    agents.watch_model_calls(watch)
+    result = await agents.draft_workflow(DRAFT, report=report)
+    assert isinstance(result, AgentRejected) and "private" not in result.detail
+    assert len(posted) == 1 and not watch.seen
+    assert reported == (["reading_request"] if body == READING else [])
+
+
+@pytest.mark.parametrize("cancel", [True, False], ids=["cancelled", "deadline"])
+async def test_stopping_a_draft_closes_the_stream_and_never_starts_another(
+    monkeypatch: pytest.MonkeyPatch, cancel: bool
+):
+    from platform_api.orchestration import agents
+
+    posted: list[httpx.Request] = []
+    reading = asyncio.Event()
+    closed = asyncio.Event()
+
+    class Paused(httpx.AsyncByteStream):
+        async def __aiter__(self) -> AsyncIterator[bytes]:
+            yield READING
+            await asyncio.Event().wait()
+
+        async def aclose(self) -> None:
+            closed.set()
+
+    async def report(stage: str) -> None:
+        reading.set()
+
+    if not cancel:
+        monkeypatch.setattr(agents, "DRAFT_WAIT_SECONDS", 0.05)
+    client = stream_client(Paused(), posted)
+    pending = asyncio.create_task(client.draft_workflow(DRAFT, report=report))
+    await asyncio.wait_for(reading.wait(), timeout=2)
+    if cancel:
+        pending.cancel()
+        with pytest.raises(asyncio.CancelledError):
+            await pending
+    else:
+        assert isinstance(await asyncio.wait_for(pending, timeout=2), AgentUnavailable)
+    assert closed.is_set() and len(posted) == 1
 
 
 async def test_an_idle_connection_is_let_go_well_before_the_runtime_closes_it():

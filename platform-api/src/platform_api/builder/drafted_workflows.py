@@ -26,6 +26,7 @@ from contextlib import AsyncExitStack
 from dataclasses import dataclass, field, replace
 from datetime import datetime, timedelta
 from typing import Any, Final, Literal, Protocol, cast
+from weakref import WeakValueDictionary
 from zoneinfo import ZoneInfo
 
 import httpx
@@ -140,6 +141,8 @@ from platform_api.builder.drafted_views import (
     DraftedListView,
     DraftedState,
     DraftedWorkflowView,
+    DraftProgress,
+    DraftStep,
     FixEvidenceView,
     ListedState,
     RefinementView,
@@ -245,6 +248,7 @@ from platform_api.orchestration import (
     DeployAsk,
     DraftCopyOut,
     DrafterFacts,
+    DraftReporter,
     Ended,
     HeldCopyOut,
     Invalid,
@@ -544,6 +548,9 @@ class Revision:
     """Why the change it was asked for wasn't made, when the drafter couldn't make it. It is then
     the revision before it, as it was."""
 
+    missing: Literal["booking_system"] | None = None
+    progress: DraftProgress | None = None
+
     def is_version(self, digest: str) -> bool:
         """Whether the workflow version with this digest was set up from this revision, under
         the key names of today or of then."""
@@ -639,7 +646,12 @@ async def made_of(conn: Connection, use_case_id: str) -> Maker | None:
 
 class Drafting(Protocol):
     async def draft(
-        self, words: str, facts: DrafterFacts, current: WorkflowPlan | None
+        self,
+        words: str,
+        facts: DrafterFacts,
+        current: WorkflowPlan | None,
+        *,
+        report: DraftReporter | None = None,
     ) -> WorkflowDraftResult | NoModel | RuntimeDown: ...
 
 
@@ -933,6 +945,9 @@ class DraftedWorkflows:
         self._editors = editors
         self._cards = CardLibrary(db)
         self._running: set[asyncio.Task[None]] = set()
+        self._progress_signals: WeakValueDictionary[tuple[str, int], asyncio.Event] = (
+            WeakValueDictionary()
+        )
         self._open_asked: dict[str, datetime] = {}
         self._simulations = simulations or Simulations(db, None)
         self._versions = UseCaseSimulations(db, self._simulations)
@@ -1305,8 +1320,21 @@ class DraftedWorkflows:
         Operator answers the drafted workflow it started, and so do the same words within
         `same_words_within`, for a request with no key of its own. `left_out` is the parts the
         Planner crossed on the words, which the workflow it sets up keeps as its Left out."""
+        outcome, _ = await self.start_once(
+            owner, words, idempotency_key, same_words_within, left_out
+        )
+        return outcome
+
+    async def start_once(
+        self,
+        owner: Principal,
+        words: str,
+        idempotency_key: str | None,
+        same_words_within: timedelta | None,
+        left_out: Sequence[str],
+    ) -> tuple[DraftedWorkflowView | Refused, bool]:
         if PASTED_KEY.search(words):
-            return Refused(KEY_PASTED)
+            return Refused(KEY_PASTED), False
         async with self._db.transaction("builder") as uow:
             await uow.conn.execute(
                 "SELECT pg_advisory_xact_lock(hashtext(%s))", (f"drafted.start:{owner.user_id}",)
@@ -1355,9 +1383,9 @@ class DraftedWorkflows:
                 await _begin(uow.conn, drafted_id, 1, owner.user_id, words, uow.now)
         if started is not None:
             # Viewed once the transaction ends: its checks may ask Jira (#495).
-            return await self._viewed(started, owner)
+            return await self._viewed(started, owner), False
         self._draft_in_the_background(drafted_id, 1)
-        return await self._viewed(drafted_id, owner)
+        return await self._viewed(drafted_id, owner), True
 
     async def change(
         self,
@@ -2779,6 +2807,61 @@ class DraftedWorkflows:
             await asyncio.gather(*going, return_exceptions=True)
         await self._simulations.settle()
 
+    def next_progress(self, drafted_id: str, number: int) -> asyncio.Event:
+        """Subscribe before reading. Only the current readers hold this notification alive.
+        It carries no draft data and a reader on another worker can still poll the database."""
+        key = (drafted_id, number)
+        event = self._progress_signals.get(key)
+        if event is None:
+            event = self._progress_signals[key] = asyncio.Event()
+        return event
+
+    def _wake_readers(self, drafted_id: str, number: int) -> None:
+        if event := self._progress_signals.pop((drafted_id, number), None):
+            event.set()
+
+    async def progress(self, drafted_id: str, number: int) -> DraftProgress | NotFound | None:
+        async with self._db.connection("builder") as conn:
+            row = await (
+                await conn.execute(
+                    "SELECT r.revision, r.state, r.stage, r.stage_sequence, r.started_at,"
+                    " d.discarded_at FROM builder.drafted_revisions r"
+                    " JOIN builder.drafted_workflows d USING (drafted_id)"
+                    " WHERE r.drafted_id = %s ORDER BY r.revision DESC LIMIT 1",
+                    (drafted_id,),
+                )
+            ).fetchone()
+        if row is None:
+            return NotFound()
+        if (
+            row["revision"] != number
+            or row["state"] != "drafting"
+            or row["discarded_at"] is not None
+            or row["stage"] is None
+            or self._db.clock() - row["started_at"] >= DRAFTING_LIMIT
+        ):
+            return None
+        return DraftProgress(revision=number, sequence=row["stage_sequence"], stage=row["stage"])
+
+    async def _record_stage(self, drafted_id: str, number: int, stage: DraftStep) -> None:
+        try:
+            async with asyncio.timeout(1), self._db.transaction("builder") as uow:
+                changed = await uow.conn.execute(
+                    "UPDATE builder.drafted_revisions r SET stage = %s,"
+                    " stage_sequence = stage_sequence + 1"
+                    " WHERE r.drafted_id = %s AND r.revision = %s AND r.state = 'drafting'"
+                    " AND stage IS DISTINCT FROM %s AND started_at > %s"
+                    " AND NOT EXISTS (SELECT 1 FROM builder.drafted_revisions newer"
+                    " WHERE newer.drafted_id = r.drafted_id AND newer.revision > r.revision)"
+                    " AND EXISTS (SELECT 1 FROM builder.drafted_workflows d"
+                    " WHERE d.drafted_id = r.drafted_id AND d.discarded_at IS NULL)",
+                    (stage, drafted_id, number, stage, uow.now - DRAFTING_LIMIT),
+                )
+            if changed.rowcount == 1:
+                self._wake_readers(drafted_id, number)
+        except Exception as error:
+            log.warning("could not record draft progress: %s", type(error).__name__)
+
     async def draft(self, drafted_id: str, number: int) -> None:
         """Drafts one revision: the drafter plans, and code lays it out and checks it."""
         async with self._db.connection("builder") as conn:
@@ -2788,17 +2871,28 @@ class DraftedWorkflows:
         revision = next(r for r in kept.revisions if r.number == number)
         if revision.state != "drafting":
             return
+
+        async def report(stage: DraftStep) -> None:
+            await self._record_stage(drafted_id, number, stage)
+
         if self._n8n is not None and await self._n8n.n8n_version() is None:
             ready = await self._n8n.error_workflow_id() is not None
             await self._not_made(drafted_id, number, PAUSED if ready else N8N_NOT_READY)
             return
         current = kept.current_plan(number)
-        result = await self._drafting.draft(revision.words, await self._facts_for(), current)
+        result = await self._drafting.draft(
+            revision.words, await self._facts_for(), current, report=report
+        )
         match result:
             case WorkflowDrafted(plan=plan, catalogue=catalogue):
+                await report("validating")
                 await self._lay_out(kept, number, plan, catalogue)
             case WorkflowNotDrafted(why="too_long") | ModelProblem(reason="too_slow"):
                 await self._not_made(drafted_id, number, DRAFT_TIMEOUT)
+            case WorkflowNotDrafted(
+                why="needs_input", missing="booking_system", message=message
+            ) if number == 1 and not kept.left_out:
+                await _finish(self._db, drafted_id, number, said=message, missing="booking_system")
             case WorkflowNotDrafted(message=message, instead=instead):
                 await self._not_made(drafted_id, number, message, instead)
             case KeyPasted(message=message):
@@ -2874,6 +2968,8 @@ class DraftedWorkflows:
                 await self._not_made(drafted_id, number, COULDNT_DRAFT)
             except Exception as again:
                 log.error("could not record that %s failed: %s", drafted_id, type(again).__name__)
+        finally:
+            self._wake_readers(drafted_id, number)
 
     async def _lay_out(self, kept: Kept, number: int, plan: WorkflowPlan, catalogue: str) -> None:
         if self._n8n is None or (error_workflow := await self._n8n.error_workflow_id()) is None:
@@ -3199,7 +3295,7 @@ class DraftedWorkflows:
             return base.model_copy(update={"state": "discarded", "why_not_deploy": DISCARDED})
         if newest.state == "drafting":
             if self._drafting_now(newest):
-                return base
+                return base.model_copy(update={"progress": newest.progress})
             return base.model_copy(
                 update={"state": "not_drafted", "said": DRAFT_TIMEOUT, "why_not_deploy": None}
             )
@@ -3208,6 +3304,7 @@ class DraftedWorkflows:
                 update={
                     "state": "not_drafted",
                     "said": newest.said,
+                    "missing": newest.missing if self._task_states is not None else None,
                     "instead": newest.instead,
                     "why_not_deploy": None,
                 }
@@ -3808,7 +3905,8 @@ async def _begin(
 ) -> None:
     await conn.execute(
         "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
-        " started_at, state, idempotency_key) VALUES (%s, %s, %s, %s, %s, 'drafting', %s)",
+        " started_at, state, idempotency_key, stage, stage_sequence)"
+        " VALUES (%s, %s, %s, %s, %s, 'drafting', %s, 'preparing', 1)",
         (drafted_id, number, asked_by, words, now, idempotency_key),
     )
 
@@ -3889,7 +3987,8 @@ async def _as_it_was(
     for wasn't made. `building` marks its own copy in the sandbox n8n as building. False when the
     revision had already ended."""
     finished = await conn.execute(
-        "UPDATE builder.drafted_revisions AS r SET state = 'drafted', finished_at = %s,"
+        "UPDATE builder.drafted_revisions AS r SET state = 'drafted',"
+        " finished_at = %s, stage = NULL,"
         " plan = e.plan, catalogue = e.catalogue, document = e.document, digest = e.digest,"
         " grade = e.grade, findings = e.findings, sources = e.sources, notes = e.notes,"
         " said = NULL, instead = NULL, not_changed = %s, sandbox = %s, sandbox_at = %s"
@@ -3915,6 +4014,7 @@ async def _finish(
     number: int,
     *,
     said: str | None = None,
+    missing: Literal["booking_system"] | None = None,
     instead: str | None = None,
     plan: WorkflowPlan | None = None,
     catalogue: str | None = None,
@@ -3934,7 +4034,7 @@ async def _finish(
         finished = await uow.conn.execute(
             "UPDATE builder.drafted_revisions SET state = %s, finished_at = %s, plan = %s,"
             " catalogue = %s, document = %s, digest = %s, grade = %s, findings = %s, said = %s,"
-            " instead = %s, sources = %s, sandbox = %s, sandbox_at = %s"
+            " instead = %s, sources = %s, sandbox = %s, sandbox_at = %s, missing = %s, stage = NULL"
             " WHERE drafted_id = %s AND revision = %s AND state = 'drafting'",
             (
                 "drafted" if drafted else "not_drafted",
@@ -3950,6 +4050,7 @@ async def _finish(
                 _sources_json(sources or {}),
                 building,
                 None if building is None else uow.now,
+                missing,
                 drafted_id,
                 number,
             ),
@@ -4119,7 +4220,8 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
         await conn.execute(
             "SELECT revision, asked_by, words, started_at, state, plan, document, digest, said,"
             " made_by, sources, catalogue, notes, sandbox, sandbox_at, sandbox_workflow_id,"
-            " sandbox_findings, instead, not_changed FROM builder.drafted_revisions"
+            " sandbox_findings, instead, not_changed, missing, stage, stage_sequence"
+            " FROM builder.drafted_revisions"
             " WHERE drafted_id = %s ORDER BY revision",
             (drafted_id,),
         )
@@ -4143,6 +4245,12 @@ async def _kept(conn: Connection, drafted_id: str) -> Kept | None:
                 copy_of(r, row["sandbox_sent_back"]),
                 r["instead"],
                 not_changed=r["not_changed"],
+                missing=r["missing"],
+                progress=DraftProgress(
+                    revision=r["revision"], sequence=r["stage_sequence"], stage=r["stage"]
+                )
+                if r["stage"] is not None
+                else None,
             )
         )
         for r in rows

@@ -159,6 +159,7 @@ from agent_runtime.reading import (
     TOKEN,
     AsksAbout,
     PlaceRead,
+    ReadTrial,
     SearchRead,
     SkipRead,
     Span,
@@ -2050,6 +2051,8 @@ def answer_task(
     verify_with: ChatFor | None = None,
     read_timeout: float = ANSWER_TIMEOUT_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
+    *,
+    trial: ReadTrial | None = None,
 ) -> AnswerResult:
     """The Planner's one answer. A dead end gets the free reply (ADR 0047), or the fixed
     fallback when the free reply is turned off. The verifier runs on `verify_with`, else on the
@@ -2082,15 +2085,18 @@ def answer_task(
         return checked_reading(original, composed, result)
     read = ask_model(
         chat_for,
-        ANSWER_SYSTEM,
+        trial.system(ANSWER_SYSTEM) if trial else ANSWER_SYSTEM,
         f"The request:\n{request.task}",
-        TaskRead,
+        trial.shape if trial else TaskRead,
         timeout=read_timeout,
         retry_once=True,
         sleep=sleep,
     )
     if isinstance(read, ModelProblem):
         return read
+    if trial:
+        trial.observe(request.task, read)
+        read = TaskRead.model_validate(vars(read))
     answer = _answer(read, request, chat_for)
     parts = parts_of(read, request.task, answer, request.facts)
     gap = dead_end(answer, parts, request.task)
@@ -2103,6 +2109,8 @@ def answer_task(
                 # A model-written "which one?" carries the ids code finds by exact name (C06).
                 answer = with_offered(answer, request.facts)
         if isinstance(answer, DidntFollowAnswer):
+            if trial:
+                trial.fixed_fallback = True
             answer = fallback_of(gap, request, read)
         parts = parts_of(read, request.task, answer, request.facts)
     return Answered(answer=answer, parts=parts, asks_for_a_task=asks_for_a_task(read, request.task))

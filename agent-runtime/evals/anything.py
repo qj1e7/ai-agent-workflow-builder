@@ -318,7 +318,7 @@ def ask_with(planner: Planner) -> Callable[[BaseChatModel, AnythingCase], Answer
             record |= {"tools": outcome.tools, "fell_back": outcome.fell_back}
             record |= {"errors": outcome.errors, "tried": outcome.tried}
         extra = outcome if isinstance(outcome, Led) else None
-        delivery = Delivery(draft_pending(result, case.changes_workflows))
+        delivery = delivery_of(result, case.facts, case.changes_workflows)
         return Answer(result, json.dumps(record), usage_of(replies.messages), extra, delivery)
 
     return ask
@@ -608,6 +608,22 @@ def draft_pending(result: AnswerResult, operator: bool) -> bool:
             return False
 
 
+def delivery_of(
+    result: AnswerResult, facts: PlannerFacts, operator: bool, asked: bool | None = None
+) -> Delivery:
+    if draft_pending(result, operator):
+        return Delivery(True, asked)
+    if isinstance(result, Answered):
+        shown = result.answer
+        if isinstance(shown, ExplainAnswer) and _explanation(shown, facts, operator)[1]:
+            return Delivery(False, asked, "workflow explanation")
+        if isinstance(shown, WhyStoppedAnswer):
+            return Delivery(False, asked, "run diagnosis")
+        if any(_asks_ticket_project(card) for card in cards_of(shown)):
+            return Delivery(False, asked, "Jira project preview")
+    return Delivery(False, asked)
+
+
 def _draft_offer(shown: PlannerAnswer) -> list[str]:
     """The quiet link the platform adds for an Operator to a card from our blocks
     (`_offer_draft` in platform-api)."""
@@ -617,7 +633,9 @@ def _draft_offer(shown: PlannerAnswer) -> list[str]:
 def _asks_ticket_project(card: SetupCardAnswer | PartAnswer) -> bool:
     """A ticket action can ask for its destination separately from its search project."""
     return any(row.kind == "where" and row.state == "missing" for row in card.rows) and any(
-        row.kind == "do" and row.state == "understood" and row.text.startswith("Create one ticket")
+        row.kind == "do"
+        and row.state == "understood"
+        and row.text.startswith(("Create one ticket", "Create 1 Jira ticket"))
         for row in card.rows
     )
 
@@ -824,7 +842,7 @@ def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> 
         case RemoveSoftwareAnswer():
             return _removal(shown, facts)
         case ExplainAnswer():
-            return _explained(shown, facts, operator)
+            return _explanation(shown, facts, operator)[0]
         case FreeReplyAnswer():
             taps = [f"[{choice}]" for choice in shown.choices]
             if shown.form == "cant":
@@ -846,20 +864,12 @@ def _removal(shown: RemoveSoftwareAnswer, facts: PlannerFacts) -> list[str]:
     ]
 
 
-SENTENCE: Final = (
-    "[the sentence its page shows, built by code: when it runs, what it checks, and what it does "
-    "when it finds something, as creating a ticket after approval] [Open the workflow]"
-)
-"""The Portal's explain card (ADR 0051, amended 26 Nov 2026), which the judge can't open."""
-
-
-def _explained(shown: ExplainAnswer, facts: PlannerFacts, operator: bool) -> list[str]:
-    """The Portal's explain card, for each workflow whose name holds every word the answer
-    gives. Words that name none explain the only workflow, and ask which of several, as a new
-    chat with nothing in focus does. With no workflow, the platform says they have none."""
+def _explanation(
+    shown: ExplainAnswer, facts: PlannerFacts, operator: bool
+) -> tuple[list[str], bool]:
     words = shown.workflow_words
     if words is None and facts.workflows_in_all() == 0:
-        return _workflows(facts, None, operator)
+        return _workflows(facts, None, operator), False
     rows = list(facts.workflows or [])
     if words is not None:
         said = set(re.findall(r"\w+", words.casefold())) - {"the", "my", "our"}
@@ -867,10 +877,10 @@ def _explained(shown: ExplainAnswer, facts: PlannerFacts, operator: bool) -> lis
         if not rows:
             return [
                 f"I can’t find a workflow called that. I looked for “{words}”. [Check my workflows]"
-            ]
+            ], False
     if len(rows) != 1 or (words is None and facts.workflows_in_all() != 1):
-        return ["Which workflow?", " ".join(f"[Explain the {w.name}]" for w in rows)]
-    return [f"“{rows[0].name}”: {SENTENCE}"]
+        return ["Which workflow?", " ".join(f"[Explain the {w.name}]" for w in rows)], False
+    return [f"“{rows[0].name}” [Open the workflow]"], True
 
 
 def _named(facts: PlannerFacts, workflow_words: str | None) -> list[WorkflowFact]:

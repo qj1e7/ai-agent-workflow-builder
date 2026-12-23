@@ -99,7 +99,14 @@ from agent_runtime.model_access import problem_for
 from agent_runtime.parts import locate, parts_of, with_which_software
 from agent_runtime.plan_changes import checked_reading
 from agent_runtime.planner import plain, visible_words
-from agent_runtime.reading import SAID_LIMIT, change_unheld, clauses_of, polite, said_schedule
+from agent_runtime.reading import (
+    SAID_LIMIT,
+    ReadTrial,
+    change_unheld,
+    clauses_of,
+    polite,
+    said_schedule,
+)
 from agent_runtime.reply_guard import GuardCheck, about_of
 from agent_runtime.reply_verifier import VerifierFlag, verify
 from agent_runtime.summary import ChatFor
@@ -446,7 +453,7 @@ def _set_up(raw: Mapping[str, Any], turn: Turn) -> Acted:
             said = joined if task_state_on() else None
             answered = Answered(answer=refused, parts=parts, request=said, changed=changed)
             return Shown(answered, visible_words(joined))
-        read = read_front(joined, turn.request, turn.chat_for)
+        read, _ = read_front(joined, turn.request, turn.chat_for)
         if isinstance(read, ModelProblem):
             return Invalid("The platform could not read the joined request just now. Use reply.")
         front, text = read, joined
@@ -1034,25 +1041,32 @@ def _system(text: str, model: BaseChatModel) -> SystemMessage:
     return SystemMessage(content=text)
 
 
-def read_front(text: str, request: AnswerRequest, chat_for: ChatFor) -> Front | ModelProblem:
+def read_front(
+    text: str, request: AnswerRequest, chat_for: ChatFor, trial: ReadTrial | None = None
+) -> tuple[Front | ModelProblem, TaskRead | None]:
     """The rules' reading of `text` and the answer `answer_of` decides from it. A failure is
     logged and noted with its kind (`call_failures`) and how long the call took."""
     started = time.monotonic()
     try:
         model = chat_for(READ_TIMEOUT_SECONDS)
-        messages = [_system(ANSWER_SYSTEM, model), HumanMessage(f"The request:\n{text}")]
-        reply = cast(dict[str, Any], structured(model, TaskRead).invoke(messages))
+        prompt = trial.system(ANSWER_SYSTEM) if trial else ANSWER_SYSTEM
+        messages = [_system(prompt, model), HumanMessage(f"The request:\n{text}")]
+        shape = trial.shape if trial else TaskRead
+        reply = cast(dict[str, Any], structured(model, shape).invoke(messages))
     except Exception as error:
         took = time.monotonic() - started
         log.warning("ai_led: the reading failed: %s after %.1f s", _shape(error), took)
         note(TaskRead.__name__, failure_of(error))
-        return problem_for(error, runs_fall_back=False)
+        return problem_for(error, runs_fall_back=False), None
     read = reply.get("parsed")
     if not isinstance(read, TaskRead):
         log.warning("ai_led: the reading did not parse")
         note(TaskRead.__name__, "unusable_answer")
-        return UNUSABLE
-    return Front(read, answer_of(read, text, request.facts, request.changes_workflows))
+        return UNUSABLE, None
+    original = read if trial else None
+    if trial:
+        read = TaskRead.model_validate(vars(read))
+    return Front(read, answer_of(read, text, request.facts, request.changes_workflows)), original
 
 
 def _lead(
@@ -1133,7 +1147,13 @@ OPEN_DRAFT: Final = "front_open_draft"
 to the read-only question lane (`about_the_open_draft`)."""
 
 
-def led(request: AnswerRequest, chat_for: ChatFor, verify_with: ChatFor | None = None) -> Led:
+def led(
+    request: AnswerRequest,
+    chat_for: ChatFor,
+    verify_with: ChatFor | None = None,
+    *,
+    trial: ReadTrial | None = None,
+) -> Led:
     """The Planner's one answer in ai_led mode, with what the eval reads."""
     refused = word_rule_refusal(request.task)
     if refused is not None:
@@ -1164,9 +1184,13 @@ def led(request: AnswerRequest, chat_for: ChatFor, verify_with: ChatFor | None =
         return replace(checked, result=checked_reading(original, focus, checked.result))
     asked: list[BaseMessage] = [HumanMessage(person_part(request))]
     with ThreadPoolExecutor(max_workers=1) as pool:
-        reading = pool.submit(copy_context().run, read_front, request.task, request, chat_for)
+        reading = pool.submit(
+            copy_context().run, read_front, request.task, request, chat_for, trial
+        )
         first = _lead(asked, chat_for, request.ready_here)
-        front = reading.result()
+        front, observed = reading.result()
+    if trial and observed is not None:
+        trial.observe(request.task, observed)
     if isinstance(front, ModelProblem):
         return Led(front)
     stands = FRONT_STANDS.get(type(front.answer))

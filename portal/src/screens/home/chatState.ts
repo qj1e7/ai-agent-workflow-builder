@@ -1,5 +1,6 @@
 import type { PanelItem } from '../../ui/sidePanel'
 import { panelKey } from '../../ui/sidePanel'
+import { recentDraft } from './recentDraft'
 import { draftedIn, EMPTY, sameChat, showsRevision, threadReducer, type LostRequest, type Thread, type ThreadAction } from './threadState'
 
 /** What Home keeps for one person between visits: the conversation, the words in the box and the line under it, and a message waiting to be read. */
@@ -85,7 +86,9 @@ function withPanel(desk: Desk, panel: PanelState | null): Desk {
   const after = panel?.stack.at(-1)
   const left = before?.kind === 'draft' && (after?.kind !== 'draft' || after.id !== before.id)
   const changedTarget = after?.kind === 'draft' && desk.changing && after.id !== desk.changing.draftedId
-  if (!left && !changedTarget) return { ...desk, panel }
+  const focus = recentDraft(desk.thread, undefined, desk.leftDraftAt)?.focus
+  const switched = focus && (after?.kind === 'workflow' || after?.kind === 'build' || (after?.kind === 'draft' && after.id !== focus.drafted_id))
+  if (!left && !changedTarget && !switched) return { ...desk, panel }
   return { ...desk, panel, changing: null, leftDraftAt: desk.thread.last }
 }
 
@@ -95,7 +98,8 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
       return { ...desk, text: action.text }
     case 'restore_request': {
       const last = desk.thread.messages.at(-1)
-      if (!last || draftedIn(last) !== action.draftedId || desk.text || desk.changing || panelOf(desk.panel)?.item.kind === 'draft') return desk
+      const focus = recentDraft(desk.thread, undefined, desk.leftDraftAt)?.focus
+      if (!last || (draftedIn(last) !== action.draftedId && focus?.drafted_id !== action.draftedId) || desk.text || desk.changing || panelOf(desk.panel)?.item.kind === 'draft') return desk
       return { ...desk, text: action.text, problem: null, leftDraftAt: desk.thread.last }
     }
     case 'problem':
@@ -103,8 +107,11 @@ function deskReducer(desk: Desk, action: DeskAction): Desk {
       return { ...desk, problem: action.problem }
     case 'note':
       return { ...desk, note: { id: (desk.note?.id ?? 0) + 1, text: action.text } }
-    case 'change_start':
-      return { ...desk, changing: action.changing, problem: null }
+    case 'change_start': {
+      const focus = recentDraft(desk.thread, undefined, desk.leftDraftAt)?.focus
+      const switched = focus && (focus.drafted_id !== action.changing.draftedId || focus.revision !== action.changing.revision)
+      return { ...desk, changing: action.changing, problem: null, ...(switched ? { leftDraftAt: desk.thread.last } : {}) }
+    }
     case 'change_cancel':
       return { ...desk, changing: null }
     case 'change_sent':

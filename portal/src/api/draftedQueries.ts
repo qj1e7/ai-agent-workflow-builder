@@ -1,7 +1,8 @@
 import { useCallback, useEffect, useRef } from 'react'
 import { useMutation, useQuery, useQueryClient, type QueryClient, type QueryState } from '@tanstack/react-query'
 import { ApiError, unwrap, type ApiClient } from './client'
-import { pressedAs, useApiClient, useCacheScope } from './context'
+import { pressedAs, useApiClient, useApiFetch, useCacheScope, useSession } from './context'
+import { draftProgressOptions, draftSnapshot } from './draftProgress'
 import { newIdempotencyKey } from './idempotency'
 import type { AfterYesView, DraftAnswerIn, DraftedItemView, DraftedWorkflowView, DeployAgainView, DeployApprovalView, DeployDecisionIn, NewerRevisionOut, PlannerDeployView } from './types'
 
@@ -33,16 +34,36 @@ export function nextDraftRead({ data, dataUpdateCount, status }: Pick<QueryState
   return stillMoving(data) ? DRAFTED_POLL_MS : false
 }
 
+function draftRead(client: ApiClient, cache: QueryClient, user: string, draftedId: string) {
+  const queryKey = draftedKey(user, draftedId)
+  return {
+    queryKey,
+    queryFn: async ({ signal }: { signal: AbortSignal }) => {
+      const view = unwrap(await client.GET('/api/v1/drafted-workflows/{drafted_id}', { signal, params: { path: { drafted_id: draftedId } } }))
+      return draftSnapshot(cache.getQueryData(queryKey), view)
+    },
+  }
+}
+
+/** An action beside a later reply observes the card without requesting the draft again. */
+export function useDraftedSnapshot(draftedId: string) {
+  const read = draftRead(useApiClient(), useQueryClient(), useCacheScope(), draftedId)
+  return useQuery({ ...read, enabled: false }).data
+}
+
 /** A drafted workflow as it stands now, read again while it still moves. */
 export function useDrafted(draftedId: string) {
   const client = useApiClient()
   const user = useCacheScope()
-  return useQuery({
-    queryKey: draftedKey(user, draftedId),
-    queryFn: async () => unwrap(await client.GET('/api/v1/drafted-workflows/{drafted_id}', { params: { path: { drafted_id: draftedId } } })),
+  const cache = useQueryClient()
+  const read = draftRead(client, cache, user, draftedId)
+  const query = useQuery({
+    ...read,
     refetchInterval: (query) => nextDraftRead(query.state),
     enabled: draftedId !== '',
   })
+  useQuery(draftProgressOptions(cache, useSession(), useApiFetch(), read.queryKey, query.data))
+  return query
 }
 
 /**
@@ -151,8 +172,7 @@ export function useReadDrafted(): (draftedId: string) => Promise<DraftedWorkflow
   return useCallback(
     (draftedId: string) =>
       queryClient.fetchQuery({
-        queryKey: draftedKey(user, draftedId),
-        queryFn: async () => unwrap(await client.GET('/api/v1/drafted-workflows/{drafted_id}', { params: { path: { drafted_id: draftedId } } })),
+        ...draftRead(client, queryClient, user, draftedId),
         staleTime: 0,
       }),
     [client, queryClient, user],

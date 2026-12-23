@@ -43,6 +43,7 @@ from platform_api.orchestration import (
     ChangedInN8n,
     DraftCopyOut,
     DrafterFacts,
+    DraftReporter,
     HeldCopyOut,
     KnownOptions,
     ListedWorkflow,
@@ -102,7 +103,12 @@ class Drafter:
     )
 
     async def draft(
-        self, words: str, facts: DrafterFacts, current: WorkflowPlan | None
+        self,
+        words: str,
+        facts: DrafterFacts,
+        current: WorkflowPlan | None,
+        *,
+        report: DraftReporter | None = None,
     ) -> WorkflowDraftResult | NoModel | RuntimeDown:
         self.asked.append((words, facts, current))
         return self.answers.pop(0) if self.answers else drafted(release_check())
@@ -1250,10 +1256,14 @@ async def test_a_change_sent_again_with_its_key_answers_the_revision_it_made(
     draft = lab.drafter.draft
 
     async def held(
-        words: str, facts: DrafterFacts, current: WorkflowPlan | None
+        words: str,
+        facts: DrafterFacts,
+        current: WorkflowPlan | None,
+        *,
+        report: DraftReporter | None = None,
     ) -> WorkflowDraftResult | NoModel | RuntimeDown:
         await go_on.wait()
-        return await draft(words, facts, current)
+        return await draft(words, facts, current, report=report)
 
     monkeypatch.setattr(lab.drafter, "draft", held)
 
@@ -1265,6 +1275,7 @@ async def test_a_change_sent_again_with_its_key_answers_the_revision_it_made(
 
     assert (first.status_code, drafting.status_code, drafted_again.status_code) == (202, 202, 202)
     assert (first.json()["revision"], first.json()["state"]) == (3, "drafting")
+    assert first.json()["progress"] == {"revision": 3, "sequence": 1, "stage": "preparing"}
     assert drafting.json() == first.json()
     assert (drafted_again.json()["revision"], drafted_again.json()["state"]) == (3, "draft")
     assert [words for words, _, _ in lab.drafter.asked].count("post at 10:00 instead") == 1

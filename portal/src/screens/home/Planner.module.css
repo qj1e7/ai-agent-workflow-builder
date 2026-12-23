@@ -429,6 +429,11 @@
   background: var(--surface);
 }
 
+.words > p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
 .who {
   display: block;
   margin-bottom: -6px;

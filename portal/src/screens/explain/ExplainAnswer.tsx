@@ -57,9 +57,10 @@ function Missing({ looked }: { looked: string }) {
 function ExplainCard({ useCaseId, name }: { useCaseId: string; name: string | null }) {
   const useCase = useUseCase(useCaseId)
   const view = useCase.data
+  const workflowName = view?.name ?? name
   return (
     <Card
-      title={view?.name ?? name ?? 'The workflow'}
+      title={workflowName ? <>Workflow <bdi>“{workflowName}”</bdi></> : 'The workflow'}
       actions={
         view ? (
           <OpenButton item={{ kind: 'workflow', id: useCaseId }} to={`/workflows/${encodeURIComponent(useCaseId)}`}>

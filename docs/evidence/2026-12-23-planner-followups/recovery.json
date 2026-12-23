@@ -1,0 +1,76 @@
+{
+  "environment": "Chrome with the local practice services and test model. Failures injected in the browser.",
+  "lostStartResponse": {
+    "request": "Book room A for 7 people every Monday at 9 am",
+    "turns": [
+      "start",
+      "resend the same words",
+      "Outlook"
+    ],
+    "before": {
+      "onRetry": "Edit your request to include the booking system.",
+      "sameKey": true,
+      "sameId": true,
+      "receivedFocus": false,
+      "carriedTarget": false,
+      "replyType": "question",
+      "submitCount": 3,
+      "hadWords": true,
+      "noBooking": true,
+      "editVisible": true,
+      "issues": 0
+    },
+    "after": {
+      "onRetry": "Reply with the name of the system your team uses.",
+      "sameKey": true,
+      "sameId": true,
+      "receivedFocus": true,
+      "carriedTarget": true,
+      "replyType": "question",
+      "submitCount": 3,
+      "hadWords": true,
+      "noBooking": true,
+      "editVisible": true,
+      "issues": 0
+    }
+  },
+  "interruptedStreamAndNextRead": {
+    "reads": [
+      {
+        "status": 200,
+        "revision": 1,
+        "state": "drafting",
+        "approval": false,
+        "deploy": false,
+        "stage": "preparing"
+      },
+      {
+        "status": 503,
+        "simulated": true
+      },
+      {
+        "status": 200,
+        "revision": 1,
+        "state": "draft",
+        "approval": false,
+        "deploy": false
+      },
+      {
+        "status": 200,
+        "revision": 1,
+        "state": "draft",
+        "approval": false,
+        "deploy": false
+      }
+    ],
+    "lostStream": true,
+    "streams": 1,
+    "failedNextRead": true,
+    "reading": true,
+    "showedFailure": false,
+    "readingVisible": true,
+    "posts": 1,
+    "distinctDraftsRead": 1,
+    "issues": 0
+  }
+}

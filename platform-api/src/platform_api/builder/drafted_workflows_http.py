@@ -1,10 +1,14 @@
-from collections.abc import Mapping
+import asyncio
+import json
+import time
+from collections.abc import AsyncIterator, Mapping
+from contextlib import suppress
 from typing import Annotated, Final, Literal
 
 from fastapi import APIRouter, Depends, Header, HTTPException, Query, Request, Response
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, StreamingResponse
 
-from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal
+from platform_api.auth import OPERATORS_ONLY, SIGNED_IN, CurrentPrincipal, PeopleDirectory
 from platform_api.builder.drafted_views import (
     DeployApprovalView,
     DeployDecisionIn,
@@ -15,6 +19,7 @@ from platform_api.builder.drafted_views import (
     DraftedListView,
     DraftedWorkflowView,
     DraftInN8nIn,
+    DraftProgress,
     DraftSimulationIn,
     DraftWorkflowIn,
     NewerRevisionOut,
@@ -30,13 +35,14 @@ from platform_api.builder.drafted_workflows import (
 )
 from platform_api.builder.http import Operator, operators_only
 from platform_api.builder.refinements import OFF
-from platform_api.shared import Principal
+from platform_api.shared import Principal, may_act_as
 from platform_api.wire import ErrorBody, Responses, error_response
 
 router = APIRouter(prefix="/api/v1", tags=["builder"])
 
 DRAFT_WORKFLOWS = "Only an Operator can draft workflows. Ask an Operator on the team."
 NO_SUCH_DRAFT = "No such drafted workflow"
+PROGRESS_POLL_SECONDS = 0.75
 NO_SUCH_APPROVAL = "No such deploy approval"
 DECLINE_NEEDS_A_REASON = "Pick a reason to decline."
 APPROVE_HAS_NO_REASON = "Only a decline has a reason."
@@ -208,6 +214,67 @@ async def read_drafted(
     if view is None:
         raise HTTPException(404, NO_SUCH_DRAFT)
     return view
+
+
+@router.get(
+    "/drafted-workflows/{drafted_id}/progress",
+    description="Stream the latest reached step of one draft revision. A stage event has "
+    "revision, sequence and stage. A complete event only tells the caller to read the card. "
+    "Reading progress never starts or retries drafting.",
+    responses={
+        **SIGNED_IN,
+        404: error_response(NO_SUCH_DRAFT),
+        200: {"content": {"text/event-stream": {"schema": {"type": "string"}}}},
+    },
+    response_class=StreamingResponse,
+)
+async def draft_progress(
+    request: Request,
+    drafted_id: str,
+    revision: Annotated[int, Query(ge=1)],
+    principal: CurrentPrincipal,
+    drafted: CurrentDrafted,
+) -> StreamingResponse:
+    first_signal = drafted.next_progress(drafted_id, revision)
+    first = await drafted.progress(drafted_id, revision)
+    if isinstance(first, NotFound):
+        raise HTTPException(404, NO_SUCH_DRAFT)
+    people: PeopleDirectory = request.app.state.people
+
+    async def stream() -> AsyncIterator[str]:
+        step = first
+        signal = first_signal
+        sequence = 0
+        last_check = last_event = time.monotonic()
+        while isinstance(step, DraftProgress):
+            now = time.monotonic()
+            if now - last_check >= 60:
+                if await people.person(principal.user_id) is None:
+                    return
+                if principal.real is not None:
+                    real = await people.person(principal.real.user_id)
+                    if real is None or not may_act_as(real.roles):
+                        return
+                last_check = now
+            if step.sequence > sequence:
+                sequence = step.sequence
+                yield f"id: {sequence}\nevent: stage\ndata: {step.model_dump_json()}\n\n"
+                last_event = now
+            elif now - last_event >= 15:
+                yield ": keep-alive\n\n"
+                last_event = now
+            with suppress(TimeoutError):
+                await asyncio.wait_for(signal.wait(), PROGRESS_POLL_SECONDS)
+            signal = drafted.next_progress(drafted_id, revision)
+            step = await drafted.progress(drafted_id, revision)
+        done = json.dumps({"revision": revision})
+        yield f"event: complete\ndata: {done}\n\n"
+
+    return StreamingResponse(
+        stream(),
+        media_type="text/event-stream",
+        headers={"Cache-Control": "no-store", "X-Accel-Buffering": "no"},
+    )
 
 
 @router.post(

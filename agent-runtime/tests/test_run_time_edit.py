@@ -21,6 +21,7 @@ from agent_runtime.workflow_drafter import draft_workflow
 from tests.test_workflow_drafter import (
     CATALOGUE,
     GOOD,
+    STREAM,
     WORDS,
     app,
     request,
@@ -203,6 +204,20 @@ def test_with_the_task_state_off_the_drafter_answers_as_before(monday_at_9: Work
     assert isinstance(result, WorkflowDrafted) and result.turns == 1
     assert len(models) == 1 and TEN in str(chat.calls[0][1].content)
     # The run time is code's reading of the words on the drafter's way too.
+    assert run_time_of(result.plan) == ("monday 10:00", "filled")
+
+
+def test_a_streamed_time_edit_checks_the_plan_without_model_calls_or_search(
+    monday_at_9: WorkflowPlan,
+):
+    models: list[ModelAccess] = []
+    client = app(scripted(), {"N8N_CATALOGUE": str(CATALOGUE)}, models)
+    response = client.post("/v1/workflows/draft", json=body_of(TEN, monday_at_9), headers=STREAM)
+    *stages, final = [json.loads(line) for line in response.iter_lines()]
+    assert stages == [{"stage": "reading_request"}, {"stage": "checking_plan"}]
+    assert final["calls"] is None and models == []
+    result = workflow_draft_result_adapter.validate_python(final["result"])
+    assert isinstance(result, WorkflowDrafted) and result.turns == 0
     assert run_time_of(result.plan) == ("monday 10:00", "filled")
 
 

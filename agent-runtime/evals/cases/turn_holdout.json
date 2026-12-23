@@ -1,0 +1,45 @@
+[
+  {
+    "id": "cab-now",
+    "task": "Call a cab for my visitor at 14:45 tomorrow, just this once.",
+    "route": "direct",
+    "expect": "one_time",
+    "script": {
+      "immediate_action": "Call a cab",
+      "proposal": {"kind": "one_time", "evidence": "Call a cab for my visitor at 14:45 tomorrow, just this once"}
+    }
+  },
+  {
+    "id": "cab-weekly",
+    "task": "Call a cab for my visitor each Wednesday at 14:45.",
+    "route": "draft_proxy",
+    "expect": "recurring",
+    "script": {
+      "schedule": "each Wednesday at 14:45",
+      "proposal": {"kind": "recurring", "evidence": "each Wednesday at 14:45"}
+    }
+  },
+  {
+    "id": "possibility",
+    "task": "Is a standing cab reservation even possible?",
+    "route": "direct",
+    "expect": "question",
+    "script": {
+      "asks_about": "abilities",
+      "proposal": {"kind": "question", "evidence": "Is a standing cab reservation even possible"}
+    }
+  },
+  {
+    "id": "switch-hour",
+    "task": "Sorry, I meant 16:10 instead of 14:45.",
+    "previous": {"request": "Call a cab for my visitor at 14:45 tomorrow.", "kind": "reply"},
+    "fields": ["schedule"],
+    "route": "direct",
+    "expect": "correction",
+    "target": "schedule",
+    "script": {
+      "asks_about": "change",
+      "proposal": {"kind": "correction", "target": "schedule", "evidence": "16:10 instead of 14:45"}
+    }
+  }
+]

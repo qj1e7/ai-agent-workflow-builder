@@ -1720,6 +1720,17 @@
       "AnswerIn": {
         "additionalProperties": false,
         "properties": {
+          "answering": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftFocus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The draft question visible when the person replied. A mismatch stops the follow-up. Only the server can select a question."
+          },
           "chat": {
             "anyOf": [
               {
@@ -7935,6 +7946,31 @@
         "title": "DraftList",
         "type": "object"
       },
+      "DraftProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sequence": {
+            "minimum": 1.0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/DraftStep"
+          }
+        },
+        "required": [
+          "revision",
+          "sequence",
+          "stage"
+        ],
+        "title": "DraftProgress",
+        "type": "object"
+      },
       "DraftSettingView": {
         "additionalProperties": false,
         "description": "One setting of the newest revision, with the question that fills it. Code writes every\nword, and a string from the plan, such as its label, is a quoted segment.",
@@ -8120,6 +8156,14 @@
         "title": "DraftSimulationIn",
         "type": "object"
       },
+      "DraftStage": {
+        "enum": [
+          "reading_request",
+          "searching_catalogue",
+          "checking_plan"
+        ],
+        "type": "string"
+      },
       "DraftStartedReply": {
         "additionalProperties": false,
         "description": "The Workflow drafter started on an Operator's words, unchanged (ADR 0051): they asked for\na draft in words, as \"draft an n8n workflow that ...\", which code read before any model, or\nthey ask for a task the Planner's rules can't lay out whole with our blocks (ADR 0057). The\nPortal shows the drafted workflow's card and follows GET\n/api/v1/drafted-workflows/{drafted_id}.",
@@ -8207,6 +8251,20 @@
         ],
         "title": "DraftStartedReply",
         "type": "object"
+      },
+      "DraftStep": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DraftStage"
+          },
+          {
+            "enum": [
+              "preparing",
+              "validating"
+            ],
+            "type": "string"
+          }
+        ]
       },
       "DraftTimes": {
         "additionalProperties": false,
@@ -8790,6 +8848,19 @@
             "title": "Made By",
             "type": "string"
           },
+          "missing": {
+            "anyOf": [
+              {
+                "const": "booking_system",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A detail the drafter asked for on this revision. It grants no edit access.",
+            "title": "Missing"
+          },
           "moved_revision": {
             "anyOf": [
               {
@@ -8849,6 +8920,17 @@
             },
             "title": "Notes",
             "type": "array"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Latest step reached while drafting. Only a finished card gives the result."
           },
           "question": {
             "anyOf": [
@@ -30369,6 +30451,110 @@
           }
         ],
         "summary": "Stop Drafted In N8N",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/drafted-workflows/{drafted_id}/progress": {
+      "get": {
+        "description": "Stream the latest reached step of one draft revision. A stage event has revision, sequence and stage. A complete event only tells the caller to read the card. Reading progress never starts or retries drafting.",
+        "operationId": "draft_progress_api_v1_drafted_workflows__drafted_id__progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "drafted_id",
+            "required": true,
+            "schema": {
+              "title": "Drafted Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such drafted workflow"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Draft Progress",
         "tags": [
           "builder"
         ]

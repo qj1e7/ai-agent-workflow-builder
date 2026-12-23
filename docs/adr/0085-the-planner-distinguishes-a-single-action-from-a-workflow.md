@@ -57,3 +57,40 @@ as a regression case before changing the instructions or the routing rules.
 The internal agent API and its reader in the Platform API both recognise the
 new reason. Update the reader first if updating the two services separately.
 The Portal uses the existing outcome, explanation and editable request.
+
+## Follow-up on 23 December 2026
+
+The server can keep one unanswered booking question on the existing chat
+task. It takes the missing field from the drafter's checked result. A failure
+message that mentions a booking system gives no authority to accept an answer.
+The task must still refer to the revision this chat started, for the same
+person and acting identity. A client can name the revision it saw to reject a
+late answer. The server checks again under the draft lock before saving.
+An answer updates only the chat. A reused or reopened draft can still be
+edited through **Edit request**.
+
+A system name does not establish a working connection. Use the existing
+capability catalogue for known setup limits. Say when access cannot be
+verified. Preserve the request through a clarification, a side question or a
+provider correction. A cancellation closes the question and leaves the
+saved draft intact. These rules depend on the server task state in
+[ADR 0083](0083-the-planner-keeps-each-chats-task-on-the-server-and-code-checks-every-change-to-it.md).
+
+While the drafter works, the private response can carry checked stage names
+and one final result. Readers that request JSON still get a single response.
+The Platform API stores the latest stage and sequence on the revision. A
+signed-in browser can observe progress for that revision. It reads the
+ordinary draft view when the stream ends. Polling that view also recovers a
+missed notification or a disconnect. Only the final view controls what the
+person can do. A status read cannot repeat the task or change its approval.
+
+If the first response is lost, repeating the same turn can find its draft.
+Only the chat still on that original start can also recover the prompt to
+answer in place. The server checks who is acting and which revision is
+current. This read never renews the chat or reopens a cancelled question.
+
+Apply builder migration 0077 before starting the updated Platform API. An
+older runtime can return JSON without progress. Update the Portal after the
+API. No permission, approval policy, model setting or connection changes.
+The [evaluation and desktop checks](../evidence/2026-12-23-planner-followups/README.md)
+explain why the experimental interpretation stays outside the live path.
