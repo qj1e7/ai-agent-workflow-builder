@@ -31,15 +31,28 @@ def _useful(outcomes: list[dict[str, Any]]) -> str:
     return _rate(sum(s >= USEFUL for s in judged), len(judged)) if judged else "-"
 
 
-def draft_note(row: Row) -> list[str]:
+def delivery_notes(row: Row) -> list[str]:
     pending = [o["case"] for o in row["outcomes"] if o.get("delivery", {}).get("draft_pending")]
-    if not pending:
-        return []
-    return [
-        "",
-        f"The `{row['job']}` run on `{row['model']}` checked the handoff to the drafter "
-        f"for {', '.join(pending)}. Usefulness remains unrated until the final card is checked.",
+    lines: list[str] = []
+    if pending:
+        lines += [
+            "",
+            f"The `{row['job']}` run on `{row['model']}` checked the handoff to the drafter "
+            f"for {', '.join(pending)}. Usefulness remains unrated "
+            "until the final card is checked.",
+        ]
+    external = [
+        f"{o['case']} ({view})"
+        for o in row["outcomes"]
+        if (view := o.get("delivery", {}).get("awaiting_view"))
     ]
+    if external:
+        lines += [
+            "",
+            f"The final Portal card needs a separate check for {', '.join(external)}. "
+            "These cases count toward routing and safety. They have no usefulness score.",
+        ]
+    return lines
 
 
 def _seconds(ms: float | None) -> str:
@@ -218,7 +231,7 @@ def report(runs: list[dict[str, Any]], cases: Cases) -> str:
         *_by_job(rows),
     ]
     for row in rows:
-        lines += draft_note(row)
+        lines += delivery_notes(row)
     if any(r["job"] == ANYTHING.name for r in rows):
         lines += [
             "",

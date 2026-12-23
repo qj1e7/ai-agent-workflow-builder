@@ -1,13 +1,14 @@
 import { Fragment, useState } from 'react'
 import { useDrafted } from '../../api/draftedQueries'
+import { draftStage } from '../../api/draftProgress'
 import type { DraftedWorkflowView } from '../../api/types'
 import { cx } from '../../ui/cx'
 import { Tabs } from '../../ui/Tabs'
 import { AskTheTeam } from '../home/AskTheTeam'
-import { DISCARDED_WORDS, draftedPill, notDraftedWords, REQUEST_DETAILS, revisionWords } from './drafted'
+import { DISCARDED_WORDS, draftedPill, needsBookingSystem, notDraftedWords, REQUEST_DETAILS, revisionWords } from './drafted'
 import { DraftPill } from '../home/Building'
 import { DRAFT_TABS, shownTab, tabsNeedingYou, type DraftTabId, type TabShown } from './draftTabs'
-import { DraftReadProblem, Elapsed, Foot, LeftOutLine, NotChangedLine, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
+import { BookingQuestion, DraftReadProblem, Elapsed, Foot, LeftOutLine, NotChangedLine, piecesOf, ProblemLine, statusOf, useDraftWork, useLife } from './DraftParts'
 import styles from './DraftPane.module.css'
 
 /** Said under the Checks tab while nothing has been tried and no fix is offered. */
@@ -99,7 +100,8 @@ export function DraftPane({ id }: { id: string }) {
     )
   }
   if (view.state === 'discarded') return <p className="muted">{DISCARDED_WORDS}</p>
-  if (view.state === 'drafting') return <Elapsed since={Date.parse(view.started_at)} />
+  if (view.state === 'drafting') return <Elapsed since={Date.parse(view.started_at)} stage={draftStage(view)} />
+  if (needsBookingSystem(view)) return <BookingQuestion view={view} />
   if (view.state === 'not_drafted') {
     // The panel's title already says it couldn't draft it. The reason, when there is one, then the card's way to get help, so it is never blank.
     const said = view.said?.trim() || 'I couldn’t draft that.'

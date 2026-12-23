@@ -14,6 +14,7 @@ from zoneinfo import ZoneInfo
 
 import httpx
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.responses import StreamingResponse
 from fastapi.security import APIKeyHeader
 
 from agent_runtime.abilities import CAPABILITY_LIST, not_ready_here
@@ -42,6 +43,7 @@ from agent_runtime.contract import (
     ConnectResult,
     DraftRequest,
     DraftResult,
+    DraftStage,
     ExplainWordingRequest,
     ExplainWordingResult,
     FindSoftwareRequest,
@@ -64,6 +66,7 @@ from agent_runtime.contract import (
     WorkflowDraftRequest,
     WorkflowDraftResult,
 )
+from agent_runtime.draft_stream import DRAFT_STREAM, draft_stream
 from agent_runtime.drafter_knowledge import Knowledge, KnowledgeAt, N8nMcp, knowledge_at
 from agent_runtime.drafting import choose_agents, draft_card
 from agent_runtime.events import Clock, EventLog, EventSink
@@ -128,7 +131,7 @@ from agent_runtime.vulnerabilities import (
     Nvd,
     Osv,
 )
-from agent_runtime.workflow_drafter import DEFAULT_DRAFTER_MODEL, draft_workflow
+from agent_runtime.workflow_drafter import DEFAULT_DRAFTER_MODEL, drafting
 
 log = logging.getLogger(__name__)
 
@@ -255,7 +258,7 @@ most for what is left of the turn's 32 seconds (`turn_time`), so a long reading 
 for the question lane, the free reply and the verifier, which then fall back."""
 
 
-def _planner_read_timeout(env: Mapping[str, str]) -> float:
+def planner_read_timeout(env: Mapping[str, str]) -> float:
     raw = env.get("PLANNER_READ_TIMEOUT_SECONDS", "").strip()
     if not raw:
         return ANSWER_TIMEOUT_SECONDS
@@ -393,7 +396,7 @@ class Settings:
             langfuse=_langfuse(env),
             planner_mode=_planner_mode(env),
             task_state=_task_state(env),
-            planner_read_timeout=_planner_read_timeout(env),
+            planner_read_timeout=planner_read_timeout(env),
             drafter_model=env.get("DRAFTER_MODEL", "").strip() or DEFAULT_DRAFTER_MODEL,
             n8n_catalogue=Path(env.get("N8N_CATALOGUE", "").strip() or IN_THE_IMAGE),
             drafter_knowledge=_drafter_knowledge(env),
@@ -639,6 +642,7 @@ def create_app(
         request: Request, call_next: Callable[[Request], Awaitable[Response]]
     ) -> Response:
         with seen() as calls:
+            request.state.model_calls = calls
             response = await call_next(request)
         found = calls.found()
         if found is not None:
@@ -823,26 +827,51 @@ def create_app(
         with traces.job("practice-explain", body.model.api_key) as traced:
             return explain_failures(body, traced.models(chat))
 
-    @app.post("/v1/workflows/draft", dependencies=[Depends(require_key)])
-    def draft_a_workflow(body: WorkflowDraftRequest) -> WorkflowDraftResult:
+    @app.post(
+        "/v1/workflows/draft",
+        dependencies=[Depends(require_key)],
+        response_model=WorkflowDraftResult,
+        response_model_exclude={"missing"},
+    )
+    def draft_a_workflow(
+        body: WorkflowDraftRequest, request: Request
+    ) -> WorkflowDraftResult | StreamingResponse:
         try:
             catalogue = catalogues.get()
         except CatalogueUnusable as unusable:
             log.error("drafter: %s", unusable)
             raise HTTPException(status_code=503, detail=str(unusable)) from unusable
-        if config.task_state and (alone := run_time_edit(body, catalogue)) is not None:
-            # Only the hour it runs at moves, so no model is asked (C05).
-            log.info("drafter: code moved only the run time, with no model")
-            return alone
-        drafter = body.model.model_copy(update={"model": config.drafter_model})
-        chat = active.chat_source(drafter)
-        knowledge = active.knowledge
-        if knowledge is not None and not knowledge.matches(catalogue):
-            knowledge = None
-        if chat is None:
-            return NO_MODEL
-        with traces.job("workflow-draft", body.model.api_key) as traced:
-            return draft_workflow(body, traced.models(chat), catalogue, knowledge=knowledge)
+
+        def run(
+            report: Callable[[DraftStage], None], go_on: Callable[[], bool]
+        ) -> WorkflowDraftResult:
+            report("reading_request")
+            if config.task_state and (alone := run_time_edit(body, catalogue)) is not None:
+                report("checking_plan")
+                log.info("drafter: code moved only the run time, with no model")
+                return alone
+            drafter = body.model.model_copy(update={"model": config.drafter_model})
+            chat = active.chat_source(drafter)
+            knowledge = active.knowledge
+            if knowledge is not None and not knowledge.matches(catalogue):
+                knowledge = None
+            if chat is None:
+                return NO_MODEL
+            with traces.job("workflow-draft", body.model.api_key) as traced:
+                return drafting(
+                    body,
+                    traced.models(chat),
+                    catalogue,
+                    knowledge=knowledge,
+                    report=report,
+                    go_on=go_on,
+                )[0]
+
+        if request.headers.get("accept", "").lower() == DRAFT_STREAM:
+            return StreamingResponse(
+                draft_stream(run, request.state.model_calls), media_type=DRAFT_STREAM
+            )
+        return run(lambda _: None, lambda: True)
 
     @app.post("/v1/fixes", status_code=202, dependencies=[Depends(require_key)])
     def start_a_fix(body: FixStart) -> FixAccepted:

@@ -2613,6 +2613,7 @@ class WorkflowDrafted(WireModel):
 
 
 type NotDraftedWhy = Literal["gave_up", "no_tool_call", "too_long", "failed", "needs_input"]
+type DraftStage = Literal["reading_request", "searching_catalogue", "checking_plan"]
 
 
 class WorkflowNotDrafted(WireModel):
@@ -2625,6 +2626,7 @@ class WorkflowNotDrafted(WireModel):
         "failed: the platform's own code failed while it answered a tool, so it stopped. "
         "needs_input: the drafter needs a missing detail before it can plan."
     )
+    missing: Literal["booking_system"] | None = None
     message: str = COULDNT_DRAFT
     instead: str | None = Field(
         default=None,

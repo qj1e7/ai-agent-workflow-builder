@@ -6,6 +6,7 @@ import type { CardStart } from './SetupCard'
 /** A failed read belongs to the card or saved revision that was selected when it was sent. */
 export type ReadRetry =
   | { readonly chat: string; readonly draftedId: string }
+  | { readonly chat: string; readonly answering: NonNullable<PlannerAnswerIn['answering']> }
   | { readonly chat: string; readonly planId: number; readonly name: string }
 
 export type Message =
@@ -162,6 +163,7 @@ export interface KeyedTurn {
   readonly chat: string
   readonly text: string
   readonly readDraftId?: string
+  readonly answering?: PlannerAnswerIn['answering']
   readonly key: string
 }
 
@@ -169,9 +171,10 @@ export interface KeyedTurn {
  * Sending the same words about the same draft in the same chat, after the answer to them was lost, reuses that turn's
  * key, so the platform finds the draft the turn made, however late, and never makes a second (C11). Any other turn gets a new key.
  */
-export function keyForTurn(lost: KeyedTurn | null, chat: string, text: string, fresh: () => string = newIdempotencyKey, readDraftId?: string): KeyedTurn {
-  if (lost !== null && lost.chat === chat && lost.readDraftId === readDraftId && lost.text.trim() === text.trim()) return lost
-  return { chat, text, key: fresh(), ...(readDraftId ? { readDraftId } : {}) }
+export function keyForTurn(lost: KeyedTurn | null, chat: string, text: string, fresh: () => string = newIdempotencyKey, readDraftId?: string, answering?: PlannerAnswerIn['answering']): KeyedTurn {
+  if (lost !== null && lost.chat === chat && lost.readDraftId === readDraftId && lost.text.trim() === text.trim() &&
+    lost.answering?.drafted_id === answering?.drafted_id && lost.answering?.revision === answering?.revision) return lost
+  return { chat, text, key: fresh(), ...(readDraftId ? { readDraftId } : {}), ...(answering ? { answering } : {}) }
 }
 
 /** The chat a message to the Planner goes in: the thread's own, or a new one for its first message. */

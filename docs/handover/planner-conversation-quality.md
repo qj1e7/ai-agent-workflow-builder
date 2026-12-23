@@ -2,9 +2,23 @@
 
 23 December 2026 · Engineering and product follow-up
 
-Keep the current desktop layout and the current approval checks. Spend the next
-cycle on understanding a turn, answering it promptly and measuring the final
-result. We can try the first three changes with software already in the project.
+Keep the desktop layout and approval checks. The first trial used the existing
+software to interpret a turn, answer it promptly and measure the final result.
+
+## What we tried on 23 December
+
+The [desktop walkthrough and paired trials](../evidence/2026-12-23-planner-followups/README.md)
+cover the three changes below. Keep the current reader in production. The
+experimental reader took longer on 14 of 15 model reads, missed the short
+answer to a booking question and misread a manual Jira request as recurring.
+It lives only in the [comparison tool](../../agent-runtime/evals/turn_replay.md).
+
+The changes people can use rely on the task the server already holds.
+Answering “Outlook” keeps the request and explains the connection limit.
+“I don’t know” explains how to find the name of the booking system.
+A side question leaves the draft open. **Edit request** stays beside the
+latest reply. Progress shows the steps the drafter has reached. The Portal
+reads the saved result after a disconnect. These paths never grant approval.
 
 ## What went wrong
 
@@ -29,12 +43,10 @@ separately from the reply or card the person saw.
 See the [desktop checks and measurements](../evidence/2026-12-23-planner-intent/README.md).
 
 The quick answer covers a narrow family of requests. The first follow-up
-worth tackling is what happens after the Planner asks which booking system to
-use. Today, **Edit request** restores the full task. Someone used to a chat
-assistant is likely to type just “Outlook”. A better next version should
-recognise that as an answer to the outstanding question, retain the room and
-schedule, then check whether the team has a usable connection. Naming a system
-does not prove that access exists or that a booking was made.
+focused on what happens after the Planner asks which booking system to use.
+People could already restore the full task with **Edit request**, but typing
+just “Outlook” lost the subject. A system name is evidence of the person's
+choice. It proves neither access nor a successful reservation.
 
 ## Patterns worth borrowing
 
@@ -48,7 +60,7 @@ their products against this app.
 | [n8n AI Workflow Builder](https://docs.n8n.io/advanced-ai/ai-workflow-builder/) | Lets people refine a proposed workflow and review credentials and parameters. | When a draft is blocked, give the exact missing app, access or parameter if the check identified one. Allow a correction without losing other choices. |
 | [Rasa CALM](https://rasa.com/docs/learn/concepts/calm/) | A language model proposes commands and a dialogue manager decides how to handle them. | Separate interpretation from changes. A proposed correction needs evidence from the current turn and a valid target in this chat. Code owns permissions, revisions and approval. |
 
-## Next three changes, in order
+## The three changes and their acceptance criteria
 
 ### 1. Teach the existing reader to recognise more kinds of turns
 
@@ -102,19 +114,20 @@ route and model, and include timeouts, retries and failures in the totals.
 * For a long task, use [LangGraph updates and custom events](https://docs.langchain.com/oss/python/langgraph/streaming)
   to send only stages the server actually reached, such as checking a connection
   or validating a draft. Connect those events to the existing card and preserve
-  the current status lookup after a disconnect. Streaming requires a transport
-  from the runtime through the API to the Portal. It is a separate change.
+  the current status lookup after a disconnect. The runtime streams to the
+  API, which saves each change and notifies the Portal.
 * Keep generated claims private until the checks finish. A read retry should
   only fetch the same draft. A repeat submission needs the same request identity.
 
-For the next trial, aim for a usable direct answer in under a second at the
+For each trial, aim for a usable direct answer in under a second at the
 95th percentile on a warm local desktop. Measure at least 30 turns per route.
 For model-assisted turns, establish a baseline on the configured model before
 setting a target. Time to a spinner is not a useful answer.
 
 Start with the slowest step in each trace. For example, the desktop trials
 found two different waits. A completed booking question waited for the next
-status read, which an earlier first check fixed. An unfamiliar request once
+status read. A local worker now wakes waiting readers after it saves a
+change. A periodic check covers other workers. An unfamiliar request once
 timed out while the model was still reading it. For that second case, compare
 the current reader with a smaller model on the same redacted conversations.
 Measure whether it preserves dates, negations, questions and corrections.

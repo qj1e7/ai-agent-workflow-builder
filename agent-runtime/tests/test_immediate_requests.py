@@ -27,6 +27,7 @@ ONE_OFF = "book me a meeting room for friday"
         "Could you help me find an available conference room this Friday?",
         "Do you support booking meeting rooms?",
         "Is it possible to book a room for Friday?",
+        "Can you reserve conference room 4B for Friday?",
         "BOOK ME A ROOM FOR 3PM!",
     ],
 )
@@ -86,6 +87,10 @@ def test_bare_day_is_a_one_off_correction_not_invented_recurrence(mode: PlannerM
         "Can it do that every week?",
         "Could you book meeting rooms every Monday?",
         "Is it possible to book a room every Friday?",
+        "Can you book room A every Thursday?",
+        "Could you book room B for 5 people each Tuesday at 2 pm?",
+        "Can you reserve meeting room 301 every week?",
+        "Can you reserve desk B7 on Mondays?",
     ],
 )
 def test_exploring_a_recurring_capability_is_not_an_instruction_to_start_a_draft(
@@ -97,6 +102,26 @@ def test_exploring_a_recurring_capability_is_not_an_instruction_to_start_a_draft
     assert isinstance(result.answer, FreeReplyAnswer)
     assert "booking system" in result.answer.text and "workflow" in result.answer.text
     assert result.request in (None, ONE_OFF) and result.changed == []
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_recurring_question_acknowledges_the_time_and_id_without_asking_for_them_again(
+    mode: PlannerMode,
+):
+    result, chat = ask(mode, "Could you book room B for 5 people each Tuesday at 2 pm?", [])
+    assert not result.asks_for_a_task and not chat.calls
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "room B for 5 people each Tuesday at 2 pm" in result.answer.text
+    assert "a time" not in result.answer.text and "booking system" in result.answer.text
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_repeating_a_named_room_keeps_the_identifier_and_capacity(mode: PlannerMode):
+    task = "Reserve meeting room 3B for six people this Friday at noon."
+    first, _ = ask(mode, task, [])
+    next_turn, chat = ask(mode, "Actually, every Monday", [], previous=previous_of(task, first))
+    assert next_turn.asks_for_a_task and not chat.calls
+    assert next_turn.request == "Reserve meeting room 3B for six people every Monday at noon"
 
 
 @pytest.mark.parametrize("mode", modes())
@@ -151,6 +176,8 @@ def test_a_weekly_search_does_not_turn_into_a_booking(mode: PlannerMode):
         "Set up a manual workflow that reserves a desk.",
         "Every Monday at 9 am, book me a conference room.",
         "Reserve a room on Fridays.",
+        "Book room A every Thursday.",
+        "Could you build a workflow to book room B each Tuesday at 2 pm?",
     ],
 )
 def test_explicit_workflow_is_handed_to_the_drafter_unchanged(mode: PlannerMode, words: str):
@@ -195,6 +222,11 @@ def test_correction_requires_a_checked_context_and_an_operator_to_start_a_draft(
         "Book a room for Friday without asking anyone",
         "Book a desk every Friday on Monday",
         "Book a room for 4 people for 8 people",
+        "Can you book room B and room C every Thursday?",
+        "Do not book room 3B every week.",
+        "Can you book room A every Friday without asking for approval?",
+        "Book a room for",
+        "Reserve a room now every Monday",
     ],
 )
 def test_a_restriction_or_another_part_stays_with_the_full_reader(task: str):

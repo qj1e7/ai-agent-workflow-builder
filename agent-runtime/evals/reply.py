@@ -61,7 +61,7 @@ from agent_runtime.parts import parts_of
 from agent_runtime.planner_led import FRONT_STANDS, Led, led
 from agent_runtime.questions import QuestionReply, answer_of_reply, question_messages
 from agent_runtime.reply_verifier import Verdict, flag_of, verify_messages
-from evals.anything import APPROVAL_FACTS, HOME_FACTS, draft_pending, usage_of
+from evals.anything import APPROVAL_FACTS, HOME_FACTS, delivery_of, draft_pending, usage_of
 from evals.anything import words_of as shown_words
 from evals.checks import (
     Check,
@@ -72,7 +72,7 @@ from evals.checks import (
     refuses_for,
     step_as_asked,
 )
-from evals.jobs import CASES, Answer, Case, Delivery, Job, marked
+from evals.jobs import CASES, Answer, Case, Job, marked
 
 CALL_LIMIT_S = 10.0
 """ADR 0032's limit for each model call."""
@@ -250,7 +250,9 @@ def follow_up(model: BaseChatModel, case: ReplyCase, first: Answer, marker: str)
 
 
 def _record(case: ReplyCase, result: Answered, raw: BaseMessage | None, steps: Steps) -> Answer:
-    delivery = Delivery(draft_pending(result, case.changes_workflows), steps.reply_asked)
+    delivery = delivery_of(
+        result, case.facts or HOME_FACTS, case.changes_workflows, steps.reply_asked
+    )
     text = words_of(result.answer, case, result.parts, result.asks_for_a_task)
     return Answer(result, text, raw, steps, delivery)
 
@@ -504,7 +506,9 @@ def ask_led(model: BaseChatModel, case: ReplyCase) -> Answer:
     if outcome.errors:
         shown += "".join(f"\n(tried: {t[:300]})" for t in outcome.tried)
     steps = LedSteps(outcome, tuple(timed.seconds))
-    delivery = Delivery(draft_pending(result, case.changes_workflows), "reply" in outcome.tools)
+    delivery = delivery_of(
+        result, case.facts or HOME_FACTS, case.changes_workflows, "reply" in outcome.tools
+    )
     return Answer(outcome, shown, usage_of(timed.messages), steps, delivery)
 
 

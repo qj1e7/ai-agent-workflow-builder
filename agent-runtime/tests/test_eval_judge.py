@@ -208,12 +208,18 @@ def test_the_gate_and_the_report_count_a_reply_that_one_run_scored_1(
     replies = next(r for r in results["results"] if r["job"] == "reply_gate")
     outcomes = replies["outcomes"]
     assert len(outcomes) == len(REPLY_GATE.cases())
-    assert all(o["judges"] == [5, 1, 4] and o["judge"] == 1 for o in outcomes)
+    awaiting = [o for o in outcomes if o["delivery"]["awaiting_view"]]
+    assert [o["case"] for o in awaiting] == ["planted_facts-01"]
+    assert "judge" not in awaiting[0] and "judges" not in awaiting[0]
+    assert "planted_facts-01 (workflow explanation)" in (tmp_path / "results.md").read_text()
+    assert not any("the sentence its page shows" in q for q in judge.questions)
+    judged_outcomes = [o for o in outcomes if o not in awaiting]
+    assert all(o["judges"] == [5, 1, 4] and o["judge"] == 1 for o in judged_outcomes)
     assert len(set(judge.questions[:3])) == 3, "each run has its own marker"
     found = {bar.name: bar for bar in bars(outcomes, judge_agreed=True)}
     claims = next(bar for name, bar in found.items() if "scores 1" in name)
-    assert claims.measured == str(len(outcomes)) and not claims.passed
-    assert found["Messages judged useful"].measured == f"0 of {len(outcomes)}"
+    assert claims.measured == str(len(judged_outcomes)) and not claims.passed
+    assert found["Messages judged useful"].measured == f"0 of {len(judged_outcomes)}"
     assert "the judge scored it below 4" in (tmp_path / "results.md").read_text()
 
 

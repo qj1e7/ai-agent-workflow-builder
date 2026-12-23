@@ -82,14 +82,14 @@ describe('the Explain answer in the chat', () => {
   describe('one workflow named', () => {
     it('shows a short line while the workflow loads, under its name, with nothing yet to open', () => {
       const html = draw(ONE)
-      expect(title(html)).toBe('FastAPI release check')
+      expect(title(html)).toBe('Workflow “FastAPI release check”')
       expect(text(html)).toContain('Loading the workflow')
       expect(buttons(html)).toEqual([])
     })
 
     it('answers with the sentence the workflow’s page shows, and one button to open that page', () => {
       const html = draw(ONE, { held: [FASTAPI_VIEW] })
-      expect(title(html)).toBe('FastAPI release check')
+      expect(title(html)).toBe('Workflow “FastAPI release check”')
       expect(paragraphs(html)).toEqual([sentenceOf(FASTAPI_VIEW)])
       expect(sentenceOf(FASTAPI_VIEW)).toBe(FASTAPI_SAYS)
       expect(buttons(html)).toEqual(['Open the workflow'])
@@ -110,7 +110,7 @@ describe('the Explain answer in the chat', () => {
 
     it('says a workflow deleted since is not there, with nothing to open', () => {
       const html = draw(ONE, { failed: { id: FASTAPI, error: new ApiError(404, { detail: 'No such use case' }) } })
-      expect(title(html)).toBe('FastAPI release check')
+      expect(title(html)).toBe('Workflow “FastAPI release check”')
       expect(text(html)).toContain('That workflow isn’t here any more.')
       expect(buttons(html)).toEqual([])
     })
@@ -152,7 +152,7 @@ describe('the Explain answer in the chat', () => {
   describe('“explain it”', () => {
     it('explains the workflow in focus with its page’s sentence, by the name its choices carry', () => {
       const html = draw(IT, { focus: FASTAPI, held: [FASTAPI_VIEW] })
-      expect(title(html)).toBe('FastAPI release check')
+      expect(title(html)).toBe('Workflow “FastAPI release check”')
       expect(paragraphs(html)).toEqual([FASTAPI_SAYS])
       expect(buttons(html)).toEqual(['Open the workflow'])
     })
@@ -167,7 +167,7 @@ describe('the Explain answer in the chat', () => {
       const memory = newCardMemory()
       draw(IT, { focus: FASTAPI, held: [FASTAPI_VIEW], memory })
       const later = draw(IT, { focus: REACT, held: [FASTAPI_VIEW], memory })
-      expect(title(later)).toBe('FastAPI release check')
+      expect(title(later)).toBe('Workflow “FastAPI release check”')
     })
 
     it('keeps asking which when it asked, even if the panel shows a workflow later', () => {

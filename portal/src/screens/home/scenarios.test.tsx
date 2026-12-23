@@ -720,6 +720,110 @@ describe('C16: a task read fails', () => {
 })
 
 
+describe('the Planner needs a booking system for a draft', () => {
+  const words = 'Book a room for six every Friday at 9 am'
+  const draft_focus = { drafted_id: DRAFTED_ID, revision: 1 }
+  const started = { ...DRAFT_STARTED, draft_focus }
+  const waiting = { ...READY, ...draft_focus, card_revision: 1, state: 'not_drafted', missing: 'booking_system', words } as DraftedWorkflowView
+  const session = signedIn(ALICE)
+  const key = draftedKey(session.cacheScope(), DRAFTED_ID)
+  const reply: PlannerReply = { answer: 'question', text: 'Which system should I use?', looked_at: [], about_software: [], parts: [], trace_id: null, draft_focus }
+  const open = (text: string, answer = () => Promise.resolve(json(reply))) => {
+    const h = harness({ [ALICE]: { ...EMPTY_DESK, thread: answeredIn(EMPTY, words, started), text } }, request => isChange(pathOf(request)) ? json(REVISION_3) : answer())
+    h.queryClient.setQueryData(key, waiting)
+    return h
+  }
+
+  it.each(['Outlook', 'Use Outlook instead', 'Move it to 10 am', 'Who approves this?', 'What about my watchlist?', 'Never mind'])('lets the Planner interpret “%s” against the exact question', async text => {
+    const h = open(text)
+    h.chat(session).sendText()
+    await settle()
+    expect(h.seen.filter(isDraftWrite)).toEqual([])
+    expect(h.seen.filter(isPlanner).map(s => s.body)).toMatchObject([{ text, chat: CHAT_A, answering: draft_focus }])
+    expect(h.seen[0]?.body).not.toHaveProperty('drafted_id')
+  })
+
+  it('keeps the question through a side answer and a lost reply, then closes it when the Planner releases focus', async () => {
+    let turn = 0
+    const h = open('Who approves it?', async () => {
+      turn++
+      if (turn === 2) return lost()
+      return json(turn === 1 ? reply : ANSWER)
+    })
+    h.chat(session).sendText()
+    await settle()
+    h.act(ALICE, { type: 'typed', text: 'Never mind' })
+    h.chat(session).sendText()
+    await settle()
+    h.chat(session).sendText()
+    await settle()
+    expect(h.seen[1]?.body).toMatchObject({ text: 'Never mind', answering: draft_focus })
+    expect(h.seen[2]?.key).toBe(h.seen[1]?.key)
+    expect(h.seen[2]?.body).toEqual(h.seen[1]?.body)
+    h.act(ALICE, { type: 'typed', text: 'Outlook' })
+    h.chat(session).sendText()
+    await settle()
+    expect(h.seen[3]?.body).not.toHaveProperty('answering')
+  })
+
+  it('restores the original words after a follow-up and releases the question on the next send', async () => {
+    const h = open('Outlook')
+    h.chat(session).sendText()
+    await settle()
+    h.chat(session).restoreRequest(DRAFTED_ID)
+    expect(h.desk(ALICE).text).toBe(words)
+    h.chat(session).sendText()
+    await settle()
+    expect(h.seen[1]?.body).toEqual({ text: words, chat: CHAT_A, release_plan: true })
+  })
+
+  it('retries a slow answer only against the original question, leaving other typing in the box', async () => {
+    const h = open('Outlook', () => Promise.resolve(json(TOO_SLOW)))
+    h.chat(session).sendText()
+    await settle()
+    const last = h.desk(ALICE).thread.messages.at(-1)
+    if (last?.kind !== 'reply') throw new Error('Expected a failed read in chat')
+    h.act(ALICE, { type: 'typed', text: 'Other words' })
+    h.chat(session).sendWords(last.typed, last.retryRead)
+    await settle()
+    expect(h.seen[1]?.body).toEqual({ text: 'Outlook', chat: CHAT_A, answering: draft_focus })
+    expect(h.desk(ALICE).text).toBe('Other words')
+    h.queryClient.setQueryData(key, { ...waiting, revision: 2 })
+    h.chat(session).sendWords(last.typed, last.retryRead)
+    await settle()
+    expect(h.seen).toHaveLength(2)
+    expect(h.desk(ALICE).problem).toContain('question is no longer open')
+  })
+
+  it('does not revive the question after selecting a different draft for a change', async () => {
+    const h = open('Outlook')
+    h.chat(session).startChange({ ...CHANGING, draftedId: 'dw_other' })
+    h.chat(session).cancelChange()
+    h.chat(session).sendText()
+    await settle()
+    expect(h.seen[0]?.body).toEqual({ text: 'Outlook', chat: CHAT_A, release_plan: true })
+  })
+
+  it.each(['close', 'switch'])('releases the question after a panel %s', async how => {
+    const h = open('Outlook')
+    if (how === 'close') h.chat(session).openPanel({ kind: 'draft', id: DRAFTED_ID }, null)
+    else h.chat(session).openPanel({ kind: 'draft', id: 'dw_other' }, null)
+    h.chat(session).closePanel()
+    h.chat(session).sendText()
+    await settle()
+    expect(h.seen[0]?.body).toEqual({ text: 'Outlook', chat: CHAT_A, release_plan: true })
+  })
+
+  it.each([READY, { ...waiting, revision: 2 }, { ...waiting, missing: null }, { ...waiting, state: 'draft' }])('never answers a different revision, a normal failure or a finished draft', async view => {
+    const h = open('Outlook')
+    h.queryClient.setQueryData(key, view)
+    h.chat(session).sendText()
+    await settle()
+    expect(h.seen[0]?.body).toMatchObject({ text: 'Outlook' })
+    expect(h.seen[0]?.body).not.toHaveProperty('answering')
+  })
+})
+
 describe('questions and a time change after a draft appears in chat', () => {
   const draft_focus = { drafted_id: DRAFTED_ID, revision: READY.revision }
   const saved = { ...DRAFT_STARTED, draft_focus }

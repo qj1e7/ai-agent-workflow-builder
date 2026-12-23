@@ -179,7 +179,9 @@ class Outcome:
     @property
     def ready_to_judge(self) -> bool:
         """A raw model error or a drafting placeholder cannot stand in for a final reply."""
-        if not self.answer or (self.delivery and self.delivery.draft_pending):
+        if not self.answer or (
+            self.delivery and (self.delivery.draft_pending or self.delivery.awaiting_view)
+        ):
             return False
         return all(c.passed for c in self.checks if c.name == "answered")
 

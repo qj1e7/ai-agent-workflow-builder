@@ -25,6 +25,9 @@ _WORKFLOW = (
     r"(?:manual |recurring )?workflow (?:to|that)"
 )
 _ASK = r"(?:(?:can|could) (?:you|it)|is it possible to|do you support)"
+# Keep a room or desk number with the noun. A free-form name here could eat a
+# time, a restriction, or a second instruction that needs the full reader.
+_IDENTIFIER = r"(?a:[a-z][0-9]{0,4}|[0-9]{1,4}[a-z]?)"
 _BOOK = re.compile(
     rf"(?:(?:{_ASK}|(?:would|will) you) )?(?:please )?"
     rf"(?:(?P<workflow>{_WORKFLOW}) |(?P<repeat>{_REPEAT})(?: (?P<at>{TIME.pattern}))?,? )?"
@@ -32,7 +35,7 @@ _BOOK = re.compile(
     r"(?P<action>book|reserve|find|get|secure)s?(?: (?:me|us))?|i need|any chance of|"
     r"(?P<looking>i(?:'m|’m| am) looking for)|booking) "
     r"(?P<subject>(?:a |the |an |one )?(?:available |free )?"
-    r"(?:(?:meeting |conference )?rooms?|(?:hot )?desks?))"
+    rf"(?:(?:meeting |conference )?room|(?:hot )?desk)(?:s| {_IDENTIFIER})?)"
     rf"(?: for (?:me|us))?(?: (?P<size>{_SIZE}))?"
     rf"(?: (?:for |on )?{_WHEN})?(?: (?:for )?{_TIME})?(?: (?P<capacity>{_SIZE}))?"
     r"(?:[.?] (?:can|could) you (?:help me )?(?P<second>book|reserve|get|find) "
@@ -184,9 +187,14 @@ def direct_response(request: AnswerRequest) -> Answered | None:
             composed = request.previous.request
             changed = []
         workflow = False
+        action = "find" if booking.action == "Find" else "reserve"
+        details = " ".join(
+            filter(None, (booking.subject, booking.size, booking.when, booking.time))
+        )
+        missing_time = "" if booking.time else " and a time for each reservation"
         text = (
-            "I can’t make a recurring reservation here. A workflow would need access to "
-            "your booking system and a time for each reservation."
+            f"I can’t {action} {details} from this chat. "
+            f"A workflow would need access to your booking system{missing_time}."
         )
     elif workflow:
         text = (

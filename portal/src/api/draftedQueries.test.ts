@@ -1,4 +1,4 @@
-import { QueryClient } from '@tanstack/react-query'
+import { QueryClient, QueryObserver } from '@tanstack/react-query'
 import { describe, expect, it } from 'vitest'
 import newerRevision from '../../../contracts/fixtures/builder/drafted.newer-revision.json'
 import readyDraft from '../../../contracts/fixtures/builder/drafted.ready.json'
@@ -9,6 +9,8 @@ import testFailed from '../../../contracts/fixtures/builder/planner-deploy.test-
 import waiting from '../../../contracts/fixtures/builder/planner-deploy.waiting.json'
 import { ApiError, type ApiClient } from './client'
 import { deployPlannerOptions, draftedKey, keepDraftedOptions, keyForChange, newestRevisionOf, nextDraftRead, plannerDeployKey, plannerMoving, readAgainOnceLive } from './draftedQueries'
+import { draftProgressOptions, draftSnapshot } from './draftProgress'
+import { authorizedFetch, createDevSession } from './session'
 import { keys } from './queries'
 import { ALICE, AS_CAROL, pressedThenSwitched } from './testing'
 import type { DraftedWorkflowView, PlannerDeployView } from './types'
@@ -30,6 +32,91 @@ describe('when to read a new draft again', () => {
     expect(nextDraftRead({ ...first, data: { ...first.data, state: 'not_drafted' } })).toBe(false)
     expect(nextDraftRead({ ...first, data: readyDraft as DraftedWorkflowView })).toBe(false)
     expect(nextDraftRead({ ...first, data: undefined })).toBe(false)
+  })
+})
+
+describe('draft progress belongs to one person and a single drafting revision', () => {
+  const draft: DraftedWorkflowView = { ...(readyDraft as DraftedWorkflowView), state: 'drafting', revision: 2, progress: { revision: 2, sequence: 1, stage: 'preparing' } }
+  const key = draftedKey('alice', draft.drafted_id)
+
+  it('preserves a streamed stage across a slow read of the same revision, but never across a new revision or completion', () => {
+    const current: DraftedWorkflowView = { ...draft, progress: { revision: 2, sequence: 3, stage: 'checking_plan' } }
+    expect(draftSnapshot(current, draft).progress).toEqual(current.progress)
+    expect(draftSnapshot(current, { ...draft, progress: { revision: 2, sequence: 3, stage: 'reading_request' } }).progress).toEqual(current.progress)
+    expect(draftSnapshot(current, { ...draft, revision: 3, progress: null }).progress).toBeNull()
+    expect(draftSnapshot(current, readyDraft as DraftedWorkflowView)).toEqual(readyDraft)
+  })
+
+  function stream() {
+    const client = new QueryClient()
+    client.setQueryData(key, draft)
+    const session = createDevSession(null)
+    const source = new TransformStream<Uint8Array, Uint8Array>()
+    const writer = source.writable.getWriter()
+    const requests: Request[] = []
+    const fetch = authorizedFetch(session, input => {
+      requests.push(input as Request)
+      return Promise.resolve(new Response(source.readable, { headers: { 'Content-Type': 'text/event-stream' } }))
+    }, 'http://portal.test')
+    const options = draftProgressOptions(client, session, fetch, key, draft)
+    const subscribe = () => new QueryObserver(client, options).subscribe(() => undefined)
+    const send = (body: string) => writer.write(new TextEncoder().encode(body))
+    const read = () => client.getQueryData<DraftedWorkflowView>(key)
+    return { client, subscribe, send, read, session, requests }
+  }
+
+  it('shares the stream until the final observer leaves, ignoring duplicate, malformed and unrecognised updates', async () => {
+    const s = stream()
+    const leaveCard = s.subscribe()
+    const leavePane = s.subscribe()
+    await s.send('event: stage\ndata: {"revision":2,"sequence":2,')
+    await s.send('"stage":"checking_plan","private":"ignore"}\n\n')
+    leaveCard()
+    await s.send('event: stage\ndata: {"revision":2,"sequence":2,"stage":"reading_request"}\n\n')
+    await s.send('event: stage\ndata: {"revision":2,"sequence":3,"stage":"unverified"}\n\n')
+    await s.send('event: stage\ndata: bad JSON\n\n')
+    await s.send(': keepalive\n\n')
+    expect(s.read()?.progress).toEqual({ revision: 2, sequence: 2, stage: 'checking_plan' })
+    expect(s.requests).toHaveLength(1)
+    expect(s.requests[0]?.signal.aborted).toBe(false)
+    leavePane()
+    expect(s.requests[0]?.signal.aborted).toBe(true)
+  })
+
+  it('only a matching completion reads the status immediately, never using stream data for a final answer', async () => {
+    const s = stream()
+    let reads = 0
+    const stop = new QueryObserver(s.client, {
+      queryKey: key, staleTime: Infinity, queryFn: () => {
+        reads++
+        return Promise.resolve(readyDraft as DraftedWorkflowView)
+      },
+    }).subscribe(() => undefined)
+    const leave = s.subscribe()
+    await s.send('event: complete\ndata: {"revision":1}\n\n')
+    await s.send(': keepalive\n\n')
+    expect(reads).toBe(0)
+    await s.send('event: complete\ndata: {"revision":2,"state":"deployed"}\n\n')
+    await expect.poll(() => s.read()?.state).toBe('draft')
+    expect(reads).toBe(1)
+    stop()
+    leave()
+  })
+
+  it.each(['switch', 'newer', 'finished'])('drops late progress and completion after %s', async reason => {
+    const s = stream()
+    const leave = s.subscribe()
+    await s.send(': started\n\n')
+    if (reason === 'switch') s.session.choose('bob')
+    if (reason === 'newer') s.client.setQueryData(key, { ...draft, revision: 3 })
+    if (reason === 'finished') s.client.setQueryData(key, readyDraft)
+    const before = s.read()
+    await s.send('event: stage\ndata: {"revision":2,"sequence":3,"stage":"validating"}\n\nevent: complete\ndata: {"revision":2}\n\n')
+    await expect.poll(() => s.client.isFetching()).toBe(0)
+    expect(s.read()).toEqual(before)
+    expect(s.client.getQueryState(key)?.isInvalidated).toBe(false)
+    expect(s.client.getQueryData(draftedKey('bob', draft.drafted_id))).toBeUndefined()
+    leave()
   })
 })
 

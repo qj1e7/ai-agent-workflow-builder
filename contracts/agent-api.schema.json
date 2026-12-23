@@ -6467,6 +6467,19 @@
           "title": "Message",
           "type": "string"
         },
+        "missing": {
+          "anyOf": [
+            {
+              "const": "booking_system",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Missing"
+        },
         "sent_back": {
           "items": {
             "$ref": "#/$defs/SentBack"

@@ -54,6 +54,7 @@ ROUTES = {
     ("GET", "/api/v1/drafted-workflows"),
     ("POST", "/api/v1/drafted-workflows/in-sandbox"),
     ("GET", "/api/v1/drafted-workflows/{drafted_id}"),
+    ("GET", "/api/v1/drafted-workflows/{drafted_id}/progress"),
     ("POST", "/api/v1/drafted-workflows/{drafted_id}/changes"),
     ("POST", "/api/v1/drafted-workflows/{drafted_id}/deploy"),
     ("POST", "/api/v1/drafted-workflows/{drafted_id}/answers"),

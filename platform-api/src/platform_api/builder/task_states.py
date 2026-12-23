@@ -24,7 +24,7 @@ from typing import Any, Final
 from psycopg.types.json import Jsonb
 from pydantic import Field
 
-from platform_api.db import Database, UnitOfWork
+from platform_api.db import Connection, Database, UnitOfWork
 from platform_api.orchestration import CurrentPlan
 from platform_api.shared import Principal, UserId
 from platform_api.wire import WireModel
@@ -65,6 +65,32 @@ class TaskState:
     offered: tuple[str, ...] = ()
     answer: str | None = None
     plan: CurrentPlan | DraftFocus | None = None
+    started_here: bool = False
+
+
+@dataclass(frozen=True)
+class BookingQuestion:
+    target: DraftFocus
+    words: str
+
+
+async def _pending(
+    conn: Connection, owner: TaskOwner, target: DraftFocus
+) -> BookingQuestion | DraftFocus | None:
+    row = await (
+        await conn.execute(
+            "SELECT r.words, r.revision, r.state, r.missing FROM builder.drafted_revisions r"
+            " JOIN builder.drafted_workflows d USING (drafted_id)"
+            " WHERE d.drafted_id = %s AND d.owner = %s AND d.discarded_at IS NULL"
+            " ORDER BY r.revision DESC LIMIT 1",
+            (target.drafted_id, owner.acting_as),
+        )
+    ).fetchone()
+    if not row or row["revision"] != target.revision:
+        return None
+    if row["missing"] == "booking_system":
+        return BookingQuestion(target, row["words"])
+    return target if row["state"] == "drafting" else None
 
 
 @dataclass(frozen=True)
@@ -77,6 +103,19 @@ class TaskRead:
     state: TaskState | None
     version: int
     at: datetime
+    pending: BookingQuestion | DraftFocus | None = None
+
+    @property
+    def question(self) -> BookingQuestion | None:
+        return self.pending if isinstance(self.pending, BookingQuestion) else None
+
+    def replay_focus(self, drafted_id: str) -> DraftFocus | None:
+        """A lost start can come back before or after its question. Only the original
+        chat, still on that start, may show the prompt to answer in place."""
+        if self.state is None or self.state.kind != "draft_started":
+            return None
+        target = self.pending.target if isinstance(self.pending, BookingQuestion) else self.pending
+        return target if target and target.drafted_id == drafted_id else None
 
 
 def _state(row: Mapping[str, Any]) -> TaskState:
@@ -88,6 +127,7 @@ def _state(row: Mapping[str, Any]) -> TaskState:
         software=row["software"],
         offered=tuple(row["offered"]),
         answer=row["answer"],
+        started_here=row["draft_origin_version"] == row["version"],
         plan=DraftFocus.model_validate(plan)
         if saved
         else CurrentPlan.model_validate(plan)
@@ -109,10 +149,14 @@ class TaskStates:
                     (owner.person, owner.acting_as, owner.chat),
                 )
             ).fetchone()
-        if row is None:
-            return TaskRead(owner, None, 0, uow.now)
-        fresh = uow.now - row["last_message_at"] < LASTS
-        return TaskRead(owner, _state(row) if fresh else None, row["version"], uow.now)
+            if row is None:
+                return TaskRead(owner, None, 0, uow.now)
+            fresh = uow.now - row["last_message_at"] < LASTS
+            state = _state(row) if fresh else None
+            pending = None
+            if state and state.started_here and isinstance(state.plan, DraftFocus):
+                pending = await _pending(uow.conn, owner, state.plan)
+            return TaskRead(owner, state, row["version"], uow.now, pending)
 
     async def advance_draft(self, uow: UnitOfWork, owner: TaskOwner, target: DraftFocus) -> bool:
         """Advance the selected revision in the same transaction as its time-only correction.
@@ -137,24 +181,47 @@ class TaskStates:
         ).fetchone()
         return row is not None
 
-    async def keep(self, read: TaskRead, state: TaskState) -> int | None:
+    async def keep(
+        self, read: TaskRead, state: TaskState, *, answering: bool = False
+    ) -> int | None:
         """Keeps the state a turn's answer left, as the next version after the one the turn read.
         The new version, or None when the chat's state changed since, so the answer was late and
         nothing changed."""
         owner = read.owner
-        async with self._db.transaction("builder") as uow:
+        question = read.question if answering else None
+        if answering and question is None:
+            return None
+        transaction = (
+            self._db.holding("builder", f"drafted:{question.target.drafted_id}")
+            if question
+            else self._db.transaction("builder")
+        )
+        async with transaction as uow:
+            if question:
+                if question != await _pending(uow.conn, owner, question.target):
+                    return None
+                current = await uow.conn.execute(
+                    "SELECT 1 FROM builder.planner_task_states WHERE person = %s"
+                    " AND acting_as = %s AND chat = %s AND version = %s"
+                    " AND draft_origin_version = version AND last_message_at > %s FOR UPDATE",
+                    (owner.person, owner.acting_as, owner.chat, read.version, uow.now - LASTS),
+                )
+                if not await current.fetchone():
+                    return None
             row = await (
                 await uow.conn.execute(
                     "INSERT INTO builder.planner_task_states AS s (person, acting_as, chat,"
                     " request, kind, software, offered, answer, current_plan, version,"
-                    " last_message_at)"
+                    " last_message_at, draft_origin_version)"
                     " VALUES (%(person)s, %(acting_as)s, %(chat)s, %(request)s, %(kind)s,"
-                    " %(software)s, %(offered)s, %(answer)s, %(plan)s, 1, %(at)s)"
+                    " %(software)s, %(offered)s, %(answer)s, %(plan)s, 1, %(at)s,"
+                    " CASE WHEN %(started)s THEN 1 END)"
                     " ON CONFLICT (person, acting_as, chat) DO UPDATE SET"
                     " request = EXCLUDED.request, kind = EXCLUDED.kind,"
                     " software = EXCLUDED.software, offered = EXCLUDED.offered,"
                     " answer = EXCLUDED.answer, current_plan = EXCLUDED.current_plan,"
                     " version = s.version + 1,"
+                    " draft_origin_version = CASE WHEN %(started)s THEN s.version + 1 END,"
                     " last_message_at = EXCLUDED.last_message_at"
                     " WHERE s.version = %(read)s"
                     " RETURNING version",
@@ -172,6 +239,7 @@ class TaskStates:
                         else None,
                         "at": read.at,
                         "read": read.version,
+                        "started": state.started_here and isinstance(state.plan, DraftFocus),
                     },
                 )
             ).fetchone()

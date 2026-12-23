@@ -41,7 +41,9 @@ from platform_api.orchestration.agents import (
     Drafted,
     DrafterFacts,
     DraftFact,
+    DraftReporter,
     DraftResult,
+    DraftStage,
     EditAnswer,
     EditCant,
     ExampleSpec,
@@ -443,7 +445,12 @@ from platform_api.orchestration.spec import (
     WatchedSoftware,
     WatchlistTask,
 )
-from platform_api.orchestration.system_catalogue import CATALOGUE, kept_from, system_called
+from platform_api.orchestration.system_catalogue import (
+    CATALOGUE,
+    NeedsSetup,
+    kept_from,
+    system_called,
+)
 from platform_api.orchestration.system_github import (
     GitHubNotRead,
     GitHubReleases,
@@ -594,6 +601,7 @@ __all__ = [
     "fewest_approvers",
     "guarded_by_asks",
     "CATALOGUE",
+    "NeedsSetup",
     "RolesNow",
     "RETRY_POLICY",
     "RetryPolicy",
@@ -987,6 +995,8 @@ __all__ = [
     "calls_failing",
     "DeclinedTest",
     "DraftResult",
+    "DraftReporter",
+    "DraftStage",
     "Drafted",
     "InputKind",
     "LibraryCard",

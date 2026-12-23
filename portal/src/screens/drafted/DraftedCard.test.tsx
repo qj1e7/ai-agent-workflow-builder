@@ -340,6 +340,27 @@ describe('the drafted workflow card', () => {
   const NOT_DRAFTED = notDrafted as DraftedWorkflowView
   const BECAUSE = 'The only Jira change I can make is creating a ticket. I can’t close, delete or edit old tickets.'
 
+  it('asks only for the missing booking system and offers Edit request without promising a reply on an unselected card', () => {
+    const view: DraftedWorkflowView = { ...NOT_DRAFTED, missing: 'booking_system', words: 'Reserve a room for five on Fridays', said: BECAUSE }
+    const html = render(<DraftedCard draftedId={view.drafted_id} revision={view.card_revision} restoreRequest={() => undefined} />, { view })
+    expect(text(html)).toContain('Which booking system should the workflow use?')
+    expect(text(html)).toContain(view.words)
+    expect(text(html)).not.toMatch(/couldn’t draft|Jira|Reply with/)
+    expect(buttons(html)).toEqual(['Edit request'])
+    const readOnly = render(<DraftedCard draftedId={view.drafted_id} revision={view.card_revision} restoreRequest={() => undefined} />, { view, me: BOB })
+    expect(text(readOnly)).toContain('Nothing was booked.')
+    expect(text(readOnly)).not.toMatch(/Reply with|Edit your request/)
+    expect(buttons(readOnly)).toEqual([])
+  })
+
+  it('shows a reported stage only on the corresponding drafting revision', () => {
+    const progress = { revision: 1, sequence: 2, stage: 'searching_catalogue' } as const
+    const view = { ...(drafting as DraftedWorkflowView), progress }
+    expect(text(card(view))).toContain('Looking for available steps')
+    expect(text(card({ ...view, progress: { ...progress, revision: 2 } }))).not.toContain('Looking for available steps')
+    expect(text(card({ ...NOT_DRAFTED, progress }))).not.toContain('Looking for available steps')
+  })
+
   it.each([null, '', '  ', 'I couldn’t draft that.', "I couldn't draft that"])('gives a concrete next step for a failed draft without a reason (%s)', (said) => {
     const html = card({ ...NOT_DRAFTED, said })
     expect(text(html)).toContain('Include what starts the workflow, which app to use and the result you need.')

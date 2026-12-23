@@ -70,7 +70,7 @@ class Clause:
     ask: Ask
 
 
-def _asks_to_be_told(text: str) -> bool:
+def asks_to_be_told(text: str) -> bool:
     return QUESTION.match(COURTESY.sub("", text, count=1)) is not None
 
 
@@ -80,7 +80,7 @@ def _changes(text: str) -> bool:
 
 def _decides(text: str) -> bool:
     """An approve or decline asked for. In a question, "anything to approve" asks what waits."""
-    told = _asks_to_be_told(text)
+    told = asks_to_be_told(text)
     return any(not (told and TO_BEFORE.search(text[: m.start()])) for m in DECIDE.finditer(text))
 
 
@@ -95,7 +95,7 @@ def ask_of(text: str) -> Ask:
         return "decided"
     if decides:
         return "decide"
-    if _asks_to_be_told(text):
+    if asks_to_be_told(text):
         return "question"
     return "change" if _changes(text) else "other"
 

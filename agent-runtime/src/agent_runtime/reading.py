@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache, wraps
-from typing import Concatenate, Final, Literal, cast
+from typing import Concatenate, Final, Literal, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -272,6 +272,17 @@ class TaskRead(BaseModel):
     place: PlaceRead | None = Field(
         default=None, description="Where the new ticket goes. Null when the request does not say."
     )
+
+
+class ReadTrial(Protocol):
+    """Only paired evals supply this for the original request's uncertain read."""
+
+    shape: type[TaskRead]
+    fixed_fallback: bool
+
+    def system(self, prompt: str) -> str: ...
+
+    def observe(self, words: str, reading: TaskRead) -> None: ...
 
 
 # The words each structure explains. Every list here can only make the platform claim less:

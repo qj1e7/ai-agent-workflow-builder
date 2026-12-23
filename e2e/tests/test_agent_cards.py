@@ -135,6 +135,39 @@ def test_a_typed_request_is_answered_by_the_model_and_saves_nothing(
     assert api.get("alice", "/api/v1/use-cases")["use_cases"] == before
 
 
+def _planner_turn(api: Api, chat: str, words: str) -> Json:
+    return api.post(
+        "alice",
+        "/api/v1/planner/answer",
+        {"text": words, "chat": chat},
+        headers={"Idempotency-Key": str(uuid.uuid4())},
+        expect=(200,),
+    ).json()
+
+
+def test_an_approval_question_then_a_day_change_keeps_the_rest_of_the_plan(
+    api: Api, mock_model: None
+) -> None:
+    chat = str(uuid.uuid4())
+    first = _planner_turn(
+        api,
+        chat,
+        "Every Monday at 9am, check LangGraph for new releases and raise a Jira ticket "
+        "if there's a new one.",
+    )
+    assert first["answer"] == "setup_card" and first["ask_before_writes"] is True
+    side = _planner_turn(api, chat, "Who approves it?")
+    assert side["answer"] == "reply" and "Approver" in side["text"]
+    changed = _planner_turn(api, chat, "Move it to Tuesday")
+    assert changed["answer"] == "setup_card" and changed["ask_before_writes"] is True
+    before = {row["kind"]: row for row in first["rows"]}
+    after = {row["kind"]: row for row in changed["rows"]}
+    assert before.pop("schedule")["text"] == "Every Monday at 9am"
+    assert after.pop("schedule")["text"] == "Every Tuesday at 9am"
+    assert "LangGraph" in after["look_for"]["text"] and "Jira" in after["do"]["text"]
+    assert before == after
+
+
 def test_the_planner_keeps_a_report_and_its_time_choice_in_one_chat_by_default(
     api: Api, mock_model: None
 ) -> None:
@@ -142,13 +175,7 @@ def test_the_planner_keeps_a_report_and_its_time_choice_in_one_chat_by_default(
     chat = str(uuid.uuid4())
 
     def say(words: str, conversation: str = chat) -> Json:
-        return api.post(
-            "alice",
-            "/api/v1/planner/answer",
-            {"text": words, "chat": conversation},
-            headers={"Idempotency-Key": str(uuid.uuid4())},
-            expect=(200,),
-        ).json()
+        return _planner_turn(api, conversation, words)
 
     assert say("I need a report.")["form"] == "clarify"
     assert say("Open bugs in MOCK.")["answer"] == "setup_card"

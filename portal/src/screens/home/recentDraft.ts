@@ -1,5 +1,6 @@
 import type { DraftedWorkflowView, QuestionReply } from '../../api/types'
 import type { PanelItem } from '../../ui/sidePanel'
+import { needsBookingSystem } from '../drafted/drafted'
 import { asksAboutTheDraft, isConversation } from './draftQuestion'
 import { draftedIn, type Thread } from './threadState'
 
@@ -12,6 +13,11 @@ export function recentDraft(thread: Thread, panel: PanelItem | undefined, leftDr
   if (panel?.kind === 'draft' && panel.id !== id) return { id: panel.id, focus: null }
   if (panel?.kind === 'workflow' || panel?.kind === 'build') return null
   return id ? { id, focus } : null
+}
+
+/** The server checks whether this chat still owns the question when the answer arrives. */
+export function bookingTarget(view: DraftedWorkflowView | undefined, focus: QuestionReply['draft_focus']) {
+  return view && needsBookingSystem(view) && focus?.drafted_id === view.drafted_id && focus.revision === view.revision ? focus : null
 }
 
 const POINTS_HERE = /\b(?:this|it|that|the (?:draft|plan|ticket|workflow|schedule)|approve|approval|what (?:time|happens|happened|would happen)|when|who signs|what if|which project|what else|need anything|need from me|next|preview|recap)\b/i

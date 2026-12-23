@@ -1,6 +1,6 @@
 import type { Ms, RunId } from './brand'
 import { parseEvent, parsePage, type RunEvent } from './parse'
-import { createSseParser, textChunks, type SseFrame } from './sse'
+import { createSseParser, textChunks, type SseFrame } from '../api/sse'
 
 export type FetchLike = (input: string, init?: RequestInit) => Promise<Response>
 

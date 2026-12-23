@@ -159,7 +159,7 @@ export function Thread({ thread, now, page, memory }: ThreadProps) {
                     <span className="visually-hidden">Planner: </span>
                     <NewestAnswer.Provider value={message.id === newest}>
                       <CardLive.Provider value={message.id === newest}>
-                        <DraftedCard draftedId={message.draftedId} revision={message.revision} pressed={message.at ?? null} />
+                        <DraftedCard draftedId={message.draftedId} revision={message.revision} pressed={message.at ?? null} restoreRequest={page.restoreRequest} />
                       </CardLive.Provider>
                     </NewestAnswer.Provider>
                   </div>

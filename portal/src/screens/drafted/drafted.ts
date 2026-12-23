@@ -62,8 +62,12 @@ export function draftedPill(state: DraftedWorkflowView['state'], life?: UseCaseS
 export const NOT_DRAFTED_TITLE = 'I couldn’t draft that'
 export const REQUEST_DETAILS = 'Include what starts the workflow, which app to use and the result you need.'
 
-export const draftedTitle = (view: Pick<DraftedWorkflowView, 'name' | 'state'>): string =>
-  view.name ?? (view.state === 'drafting' ? DRAFTING_TITLE : view.state === 'not_drafted' ? NOT_DRAFTED_TITLE : 'The n8n workflow')
+export const needsBookingSystem = (view: Pick<DraftedWorkflowView, 'state' | 'missing'>): boolean =>
+  view.state === 'not_drafted' && view.missing === 'booking_system'
+
+export const draftedTitle = (view: Pick<DraftedWorkflowView, 'name' | 'state' | 'missing'>): string =>
+  needsBookingSystem(view) ? 'Which booking system should the workflow use?' :
+    view.name ?? (view.state === 'drafting' ? DRAFTING_TITLE : view.state === 'not_drafted' ? NOT_DRAFTED_TITLE : 'The n8n workflow')
 
 /** Why a draft wasn't made, past the words its heading already says. Empty when they are all it says. */
 export const notDraftedWords = (said: string | null): string => (said ?? '').trim().replace(/^I couldn['’]t draft that\b\.?\s*/i, '')
