@@ -1,0 +1,919 @@
+{
+  "measurement": "Selected Chrome conversations against the practice stack. Only synthetic input, answer text, choices and card fields are included.",
+  "conversations": [
+    {
+      "scenario": "Selecting and retiring previews",
+      "turns": [
+        {
+          "input": "I need a report.",
+          "answer": "reply",
+          "reply": "What should your report cover?",
+          "choices": [
+            "Summarise open Jira bugs",
+            "Summarise closed Jira tickets"
+          ]
+        },
+        {
+          "input": "Open bugs in MOCK.",
+          "answer": "setup_card",
+          "name": "Summary of open bug tickets",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "",
+              "state": "missing"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Sum them up",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "",
+              "state": "missing"
+            }
+          ],
+          "ask_before_writes": true
+        },
+        {
+          "input": "Every Monday at 9 am Singapore time.",
+          "answer": "setup_card",
+          "name": "Summary of open bug tickets",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Every Monday at 9 am Singapore time",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Sum them up",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "",
+              "state": "missing"
+            }
+          ],
+          "ask_before_writes": true
+        },
+        {
+          "input": "What if we moved it to Friday?",
+          "answer": "reply",
+          "reply": "It would run every Friday at 9 am Singapore time. I haven’t changed the plan. It’s still set to run every Monday at 9 am Singapore time. Which would you prefer?",
+          "choices": [
+            "Every Friday at 9 am",
+            "Keep the current schedule"
+          ]
+        },
+        {
+          "input": "When will it run?",
+          "answer": "reply",
+          "reply": "It would run every Monday at 9 am Singapore time."
+        },
+        {
+          "input": "Every Friday at 9 am",
+          "answer": "setup_card",
+          "name": "Summary of open bug tickets",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Every Friday at 9 am Singapore time",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Sum them up",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "",
+              "state": "missing"
+            }
+          ],
+          "ask_before_writes": true
+        },
+        {
+          "input": "Could it run 15 minutes earlier?",
+          "answer": "reply",
+          "reply": "It would run every Friday at 08:45 Singapore time. I haven’t changed the plan. It’s still set to run every Friday at 9 am Singapore time. Which would you prefer?",
+          "choices": [
+            "Every Friday at 08:45",
+            "Keep the current schedule"
+          ]
+        },
+        {
+          "input": "Yes.",
+          "answer": "reply",
+          "reply": "Which option should I use?",
+          "choices": [
+            "Every Friday at 08:45",
+            "Keep the current schedule"
+          ]
+        },
+        {
+          "input": "Keep the current schedule",
+          "answer": "reply",
+          "reply": "It would run every Friday at 9 am Singapore time."
+        },
+        {
+          "input": "Could it run 15 minutes earlier?",
+          "answer": "reply",
+          "reply": "It would run every Friday at 08:45 Singapore time. I haven’t changed the plan. It’s still set to run every Friday at 9 am Singapore time. Which would you prefer?",
+          "choices": [
+            "Every Friday at 08:45",
+            "Keep the current schedule"
+          ]
+        },
+        {
+          "input": "What if we switched Monday to Thursday?",
+          "answer": "reply",
+          "reply": "The day you want to replace doesn’t match this plan. It would run every Friday at 9 am Singapore time. I’ve left it unchanged. Tell me just the new day."
+        },
+        {
+          "input": "Use that schedule.",
+          "answer": "reply",
+          "reply": "Which day and time do you mean? The plan is unchanged."
+        },
+        {
+          "input": "Could it run 15 minutes earlier?",
+          "answer": "reply",
+          "reply": "It would run every Friday at 08:45 Singapore time. I haven’t changed the plan. It’s still set to run every Friday at 9 am Singapore time. Which would you prefer?",
+          "choices": [
+            "Every Friday at 08:45",
+            "Keep the current schedule"
+          ]
+        },
+        {
+          "input": "Use that schedule.",
+          "answer": "setup_card",
+          "name": "Summary of open bug tickets",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Every Friday at 08:45 Singapore time",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Sum them up",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "",
+              "state": "missing"
+            }
+          ],
+          "ask_before_writes": true
+        }
+      ]
+    },
+    {
+      "scenario": "Manual Jira request, weekly schedule and back",
+      "turns": [
+        {
+          "input": "Draft one Jira ticket for MOCK. Manual only. Ask before creating it. Never post to Teams.",
+          "answer": "setup_card",
+          "name": "MOCK ticket",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Only run it manually",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "",
+              "state": "missing"
+            },
+            {
+              "field": "do",
+              "text": "Create 1 Jira ticket",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "Jira project MOCK",
+              "state": "understood"
+            }
+          ],
+          "ask_before_writes": true,
+          "constraints": [
+            "Ask before creating it",
+            "Never post to Teams"
+          ]
+        },
+        {
+          "input": "Call it Weekly review.",
+          "answer": "setup_card",
+          "name": "Weekly review",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Only run it manually",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "",
+              "state": "missing"
+            },
+            {
+              "field": "do",
+              "text": "Create 1 Jira ticket",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "Jira project MOCK",
+              "state": "understood"
+            }
+          ],
+          "ask_before_writes": true,
+          "constraints": [
+            "Ask before creating it",
+            "Never post to Teams"
+          ]
+        },
+        {
+          "input": "Who would approve this?",
+          "answer": "reply",
+          "reply": "An Approver reviews the workflow before it goes live. If a run makes changes, it also asks an Approver first. The approval step would send a Teams notice. You asked for no Teams posts. Choose a Jira search first. Then you can decide whether to allow just that notice."
+        },
+        {
+          "input": "Actually, Fridays at 9 am Singapore time.",
+          "answer": "setup_card",
+          "name": "Weekly review",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Fridays at 9 am Singapore time",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "",
+              "state": "missing"
+            },
+            {
+              "field": "do",
+              "text": "Create 1 Jira ticket",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "Jira project MOCK",
+              "state": "understood"
+            }
+          ],
+          "ask_before_writes": true,
+          "constraints": [
+            "Ask before creating it",
+            "Never post to Teams"
+          ]
+        },
+        {
+          "input": "No, Mondays. Keep everything else.",
+          "answer": "setup_card",
+          "name": "Weekly review",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Mondays at 9 am Singapore time",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "",
+              "state": "missing"
+            },
+            {
+              "field": "do",
+              "text": "Create 1 Jira ticket",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "Jira project MOCK",
+              "state": "understood"
+            }
+          ],
+          "ask_before_writes": true,
+          "constraints": [
+            "Ask before creating it",
+            "Never post to Teams"
+          ]
+        },
+        {
+          "input": "Will you post to Teams?",
+          "answer": "reply",
+          "reply": "The approval step would send a Teams notice. You asked for no Teams posts. Choose a Jira search first. Then you can decide whether to allow just that notice."
+        },
+        {
+          "input": "What if we moved that an hour later?",
+          "answer": "reply",
+          "reply": "It would run on Mondays at 10:00 Singapore time. I haven’t changed the plan. It’s still set to run on Mondays at 9 am Singapore time. Which would you prefer?",
+          "choices": [
+            "Mondays at 10:00",
+            "Keep the current schedule"
+          ]
+        },
+        {
+          "input": "Use that schedule.",
+          "answer": "setup_card",
+          "name": "Weekly review",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Mondays at 10:00 Singapore time",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "",
+              "state": "missing"
+            },
+            {
+              "field": "do",
+              "text": "Create 1 Jira ticket",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "Jira project MOCK",
+              "state": "understood"
+            }
+          ],
+          "ask_before_writes": true,
+          "constraints": [
+            "Ask before creating it",
+            "Never post to Teams"
+          ]
+        },
+        {
+          "input": "Manual only.",
+          "answer": "setup_card",
+          "name": "Weekly review",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Only run it manually",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "",
+              "state": "missing"
+            },
+            {
+              "field": "do",
+              "text": "Create 1 Jira ticket",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "Jira project MOCK",
+              "state": "understood"
+            }
+          ],
+          "ask_before_writes": true,
+          "constraints": [
+            "Ask before creating it",
+            "Never post to Teams"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "On-demand ticket with two restrictions",
+      "turns": [
+        {
+          "input": "Please draft one new Jira issue for project MOCK. On demand. Ask before creating it. Never post to Teams.",
+          "answer": "setup_card",
+          "name": "MOCK ticket",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "On demand",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "",
+              "state": "missing"
+            },
+            {
+              "field": "do",
+              "text": "Create 1 Jira ticket",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "Jira project MOCK",
+              "state": "understood"
+            }
+          ],
+          "ask_before_writes": true,
+          "constraints": [
+            "Ask before creating it",
+            "Never post to Teams"
+          ]
+        },
+        {
+          "input": "When will it run?",
+          "answer": "reply",
+          "reply": "It would run only when you start it."
+        },
+        {
+          "input": "What would you do?",
+          "answer": "reply",
+          "reply": "“MOCK ticket” is still a plan. It would run only when you start it. It would create 1 Jira ticket. The result would go to Jira project MOCK. The approval step would send a Teams notice. You asked for no Teams posts. This card needs a Jira search. Which tickets should it use?"
+        },
+        {
+          "input": "What else do you need from me?",
+          "answer": "reply",
+          "reply": "This card needs a Jira search. Which tickets should it use?"
+        },
+        {
+          "input": "Will you post to Teams?",
+          "answer": "reply",
+          "reply": "The approval step would send a Teams notice. You asked for no Teams posts. Choose a Jira search first. Then you can decide whether to allow just that notice."
+        },
+        {
+          "input": "Call it Weekly review.",
+          "answer": "setup_card",
+          "name": "Weekly review",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "On demand",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "",
+              "state": "missing"
+            },
+            {
+              "field": "do",
+              "text": "Create 1 Jira ticket",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "Jira project MOCK",
+              "state": "understood"
+            }
+          ],
+          "ask_before_writes": true,
+          "constraints": [
+            "Ask before creating it",
+            "Never post to Teams"
+          ]
+        }
+      ]
+    },
+    {
+      "scenario": "Correcting a report and rejecting a stale value",
+      "turns": [
+        {
+          "input": "I need a report.",
+          "answer": "reply",
+          "reply": "What should your report cover?",
+          "choices": [
+            "Summarise open Jira bugs",
+            "Summarise closed Jira tickets"
+          ]
+        },
+        {
+          "input": "Open bugs in MOCK.",
+          "answer": "setup_card",
+          "name": "Summary of open bug tickets",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "",
+              "state": "missing"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Sum them up",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "",
+              "state": "missing"
+            }
+          ],
+          "ask_before_writes": true
+        },
+        {
+          "input": "Every Monday at 9 am Singapore time.",
+          "answer": "setup_card",
+          "name": "Summary of open bug tickets",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Every Monday at 9 am Singapore time",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Sum them up",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "",
+              "state": "missing"
+            }
+          ],
+          "ask_before_writes": true
+        },
+        {
+          "input": "Are you creating a ticket?",
+          "answer": "reply",
+          "reply": "This plan only reads and summarises Jira tickets. It won’t create or change a ticket."
+        },
+        {
+          "input": "Friday, not Monday.",
+          "answer": "setup_card",
+          "name": "Summary of open bug tickets",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Every Friday at 9 am Singapore time",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Sum them up",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "",
+              "state": "missing"
+            }
+          ],
+          "ask_before_writes": true
+        },
+        {
+          "input": "When will it run?",
+          "answer": "reply",
+          "reply": "It would run every Friday at 9 am Singapore time."
+        },
+        {
+          "input": "Actually, 10 am instead of 09:00.",
+          "answer": "setup_card",
+          "name": "Summary of open bug tickets",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Every Friday at 10 am Singapore time",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Sum them up",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "",
+              "state": "missing"
+            }
+          ],
+          "ask_before_writes": true
+        },
+        {
+          "input": "What did I ask for again?",
+          "answer": "reply",
+          "reply": "“Summary of open bug tickets” is still a plan. It would run every Friday at 10 am Singapore time. It would look for open bug tickets in MOCK. Then it would sum them up. Where should the summary go? If you want a new Jira ticket, tell me which project to put it in."
+        },
+        {
+          "input": "10 am instead of 9 pm.",
+          "answer": "reply",
+          "reply": "The time you want to replace doesn’t match this plan. It would run every Friday at 10 am Singapore time. I’ve left it unchanged. Tell me just the new time."
+        },
+        {
+          "input": "Who approves it?",
+          "answer": "reply",
+          "reply": "An Approver reviews the workflow before it goes live. So far this plan only reads and summarises tickets. There’s no change to approve during a run."
+        },
+        {
+          "input": "What time is it set for now?",
+          "answer": "reply",
+          "reply": "It would run every Friday at 10 am Singapore time."
+        }
+      ]
+    },
+    {
+      "scenario": "Recap after a time change and an approval question",
+      "turns": [
+        {
+          "input": "I need a report.",
+          "answer": "reply",
+          "reply": "What should your report cover?",
+          "choices": [
+            "Summarise open Jira bugs",
+            "Summarise closed Jira tickets"
+          ]
+        },
+        {
+          "input": "Open bugs in MOCK.",
+          "answer": "setup_card",
+          "name": "Summary of open bug tickets",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "",
+              "state": "missing"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Sum them up",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "",
+              "state": "missing"
+            }
+          ],
+          "ask_before_writes": true
+        },
+        {
+          "input": "Every Monday at 9 am Singapore time.",
+          "answer": "setup_card",
+          "name": "Summary of open bug tickets",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Every Monday at 9 am Singapore time",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Sum them up",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "",
+              "state": "missing"
+            }
+          ],
+          "ask_before_writes": true
+        },
+        {
+          "input": "Are you creating a ticket?",
+          "answer": "reply",
+          "reply": "This plan only reads and summarises Jira tickets. It won’t create or change a ticket."
+        },
+        {
+          "input": "An hour later, please.",
+          "answer": "setup_card",
+          "name": "Summary of open bug tickets",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Every Monday at 10:00 Singapore time",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Sum them up",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "",
+              "state": "missing"
+            }
+          ],
+          "ask_before_writes": true
+        },
+        {
+          "input": "Could you do 15 minutes earlier?",
+          "answer": "setup_card",
+          "name": "Summary of open bug tickets",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Every Monday at 09:45 Singapore time",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Sum them up",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "",
+              "state": "missing"
+            }
+          ],
+          "ask_before_writes": true
+        },
+        {
+          "input": "Who approves it?",
+          "answer": "reply",
+          "reply": "An Approver reviews the workflow before it goes live. So far this plan only reads and summarises tickets. There’s no change to approve during a run."
+        },
+        {
+          "input": "Remind me what we decided.",
+          "answer": "reply",
+          "reply": "“Summary of open bug tickets” is still a plan. It would run every Monday at 09:45 Singapore time. It would look for open bug tickets in MOCK. Then it would sum them up. Where should the summary go? If you want a new Jira ticket, tell me which project to put it in."
+        }
+      ]
+    },
+    {
+      "scenario": "Teams notice before and after choosing a search",
+      "turns": [
+        {
+          "input": "Draft one Jira ticket for MOCK. Manual only. Ask before creating it. Never post to Teams.",
+          "answer": "setup_card",
+          "name": "MOCK ticket",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Only run it manually",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "",
+              "state": "missing"
+            },
+            {
+              "field": "do",
+              "text": "Create 1 Jira ticket",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "Jira project MOCK",
+              "state": "understood"
+            }
+          ],
+          "ask_before_writes": true,
+          "constraints": [
+            "Ask before creating it",
+            "Never post to Teams"
+          ]
+        },
+        {
+          "input": "Will you post to Teams?",
+          "answer": "reply",
+          "reply": "The approval step would send a Teams notice. You asked for no Teams posts. Choose a Jira search first. Then you can decide whether to allow just that notice."
+        },
+        {
+          "input": "Open bugs in MOCK.",
+          "answer": "setup_card",
+          "name": "MOCK ticket",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Only run it manually",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Create 1 Jira ticket",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "Jira project MOCK",
+              "state": "understood"
+            }
+          ],
+          "ask_before_writes": true,
+          "constraints": [
+            "Ask before creating it",
+            "Never post to Teams"
+          ]
+        },
+        {
+          "input": "Will you post to Teams?",
+          "answer": "reply",
+          "reply": "The approval step would send a Teams notice. You asked for no Teams posts. The Teams checkbox on the final card covers just that notice."
+        },
+        {
+          "input": "yes",
+          "answer": "reply",
+          "reply": "Your plan is unchanged. A chat reply doesn’t give approval or start a run. You asked for no Teams posts. Choose on the card whether to allow just the approval notice."
+        },
+        {
+          "input": "Will you post to Teams?",
+          "answer": "reply",
+          "reply": "The approval step would send a Teams notice. You asked for no Teams posts. The Teams checkbox on the final card covers just that notice."
+        },
+        {
+          "input": "Call it Weekly review.",
+          "answer": "setup_card",
+          "name": "Weekly review",
+          "rows": [
+            {
+              "field": "schedule",
+              "text": "Only run it manually",
+              "state": "understood"
+            },
+            {
+              "field": "look_for",
+              "text": "Open bug tickets in MOCK",
+              "state": "understood"
+            },
+            {
+              "field": "do",
+              "text": "Create 1 Jira ticket",
+              "state": "understood"
+            },
+            {
+              "field": "where",
+              "text": "Jira project MOCK",
+              "state": "understood"
+            }
+          ],
+          "ask_before_writes": true,
+          "constraints": [
+            "Ask before creating it",
+            "Never post to Teams"
+          ]
+        }
+      ]
+    }
+  ]
+}

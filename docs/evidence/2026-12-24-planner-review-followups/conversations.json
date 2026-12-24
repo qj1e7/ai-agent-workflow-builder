@@ -1,0 +1,346 @@
+{
+  "general": [
+    {
+      "input": "Draft one Jira ticket for MOCK. Manual only. Ask before creating it. Never post to Teams.",
+      "message": "I’ll ask the drafter to prepare the steps for your request. You can check them and fill in any missing settings before going live.",
+      "question": null,
+      "field": null,
+      "day": "manual",
+      "at": null,
+      "revision": 1,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": true
+    },
+    {
+      "input": "Call it Weekly review.",
+      "message": "Here’s the request so far. “Draft one Jira ticket for MOCK. Manual only. Ask before creating it. Never post to Teams. Call it Weekly review.” No draft has been created.",
+      "question": null,
+      "field": null,
+      "day": "manual",
+      "at": null,
+      "revision": 2,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": true
+    },
+    {
+      "input": "Will you post to Teams?",
+      "message": "You asked for no Teams posts. An approval step would need a Teams notice. Check that conflict before using the draft.",
+      "question": null,
+      "field": null,
+      "day": "manual",
+      "at": null,
+      "revision": 2,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": true
+    },
+    {
+      "input": "Actually, Fridays at 9 am Singapore time.",
+      "message": "I’ve set the plan to run every Friday at 09:00 (Asia/Singapore).",
+      "question": null,
+      "field": null,
+      "day": "friday",
+      "at": "09:00",
+      "revision": 3,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": true
+    },
+    {
+      "input": "No, Mondays. Keep everything else.",
+      "message": "I’ve set the plan to run every Monday at 09:00 (Asia/Singapore).",
+      "question": null,
+      "field": null,
+      "day": "monday",
+      "at": "09:00",
+      "revision": 4,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": true
+    },
+    {
+      "input": "Could it run 15 minutes earlier?",
+      "message": "It would run every Monday at 08:45. Your plan still says every Monday at 09:00 (Asia/Singapore).",
+      "question": null,
+      "field": null,
+      "day": "monday",
+      "at": "09:00",
+      "revision": 4,
+      "allow_notice": false,
+      "schedule_preview": {
+        "day": "monday",
+        "at": "08:45"
+      },
+      "review_open": true
+    },
+    {
+      "input": "Use that schedule.",
+      "message": "I’ve set the plan to run every Monday at 08:45 (Asia/Singapore).",
+      "question": null,
+      "field": null,
+      "day": "monday",
+      "at": "08:45",
+      "revision": 5,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": true
+    },
+    {
+      "input": "Use that schedule.",
+      "message": "Which day and time do you mean? The plan is unchanged.",
+      "question": null,
+      "field": null,
+      "day": "monday",
+      "at": "08:45",
+      "revision": 5,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": true
+    },
+    {
+      "input": "Remind me what we decided.",
+      "message": "Here’s the request so far. “Draft one Jira ticket for MOCK. Ask before creating it. Never post to Teams. Call it Weekly review. Every Monday at 08:45 Asia/Singapore.” No draft has been created.",
+      "question": null,
+      "field": null,
+      "day": "monday",
+      "at": "08:45",
+      "revision": 5,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": true
+    }
+  ],
+  "reminder": [
+    {
+      "input": "Every Monday at 9 am create a reminder ticket in Jira project MOCK. Ask an Approver before creating it.",
+      "message": "",
+      "question": "What short title should the reminder ticket have?",
+      "field": "title",
+      "day": "monday",
+      "at": "09:00",
+      "revision": 1,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    },
+    {
+      "input": "Move it half an hour earlier.",
+      "message": "I’ve set the plan to run every Monday at 08:30 (Asia/Singapore).",
+      "question": "What short title should the reminder ticket have?",
+      "field": "title",
+      "day": "monday",
+      "at": "08:30",
+      "revision": 2,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    },
+    {
+      "input": "11 am instead of 9 am.",
+      "message": "The time you want to replace doesn’t match this plan. The plan is set to run every Monday at 08:30 (Asia/Singapore). I’ve left it unchanged. Tell me just the new time.",
+      "question": "What short title should the reminder ticket have?",
+      "field": "title",
+      "day": "monday",
+      "at": "08:30",
+      "revision": 2,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    },
+    {
+      "input": "Friday, not Monday.",
+      "message": "I’ve set the plan to run every Friday at 08:30 (Asia/Singapore).",
+      "question": "What short title should the reminder ticket have?",
+      "field": "title",
+      "day": "friday",
+      "at": "08:30",
+      "revision": 3,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    }
+  ],
+  "release": [
+    {
+      "input": "Check Kubernetes releases every Monday at 9 am. Create a Jira ticket in MOCK after approval. No Teams posts.",
+      "message": "",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "09:00",
+      "revision": 1,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    },
+    {
+      "input": "Who approves this? Move it 15 minutes earlier.",
+      "message": "With Ask an Approver, an Approver gets a Teams notice and decides in the app. If they decline or don’t respond in time, the run stops. I’ve set the plan to run every Monday at 08:45 (Asia/Singapore).",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "08:45",
+      "revision": 2,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    },
+    {
+      "input": "What if we moved it an hour later?",
+      "message": "It would run every Monday at 09:45. Your plan still says every Monday at 08:45 (Asia/Singapore).",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "08:45",
+      "revision": 2,
+      "allow_notice": false,
+      "schedule_preview": {
+        "day": "monday",
+        "at": "09:45"
+      },
+      "review_open": false
+    },
+    {
+      "input": "Three minutes earlier.",
+      "message": "08:42 isn’t on a five-minute interval. Try 08:40 or 08:45. The plan is unchanged. The plan is set to run every Monday at 08:45 (Asia/Singapore).",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "08:45",
+      "revision": 2,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    },
+    {
+      "input": "Move it 3 minutes earlier.",
+      "message": "08:42 isn’t on a five-minute interval. Try 08:40 or 08:45. The plan is unchanged. The plan is set to run every Monday at 08:45 (Asia/Singapore).",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "08:45",
+      "revision": 2,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    },
+    {
+      "input": "Move it 10 hours earlier.",
+      "message": "That would move the run across midnight. The plan is unchanged. The plan is set to run every Monday at 08:45 (Asia/Singapore). Which day and time should I use?",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "08:45",
+      "revision": 2,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    }
+  ],
+  "approval_and_time": [
+    {
+      "input": "Check Kubernetes releases every Monday at 9 am. Create a Jira ticket in MOCK after approval. No Teams posts.",
+      "message": "",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "09:00",
+      "revision": 1,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    },
+    {
+      "input": "Who approves this, and could it run 15 minutes earlier?",
+      "message": "With Ask an Approver, an Approver gets a Teams notice and decides in the app. If they decline or don’t respond in time, the run stops. It would run every Monday at 08:45. Your plan still says every Monday at 09:00 (Asia/Singapore).",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "09:00",
+      "revision": 1,
+      "allow_notice": false,
+      "schedule_preview": {
+        "day": "monday",
+        "at": "08:45"
+      },
+      "review_open": false
+    },
+    {
+      "input": "Who approves it? Move it to Friday and post to Teams.",
+      "message": "With Ask an Approver, an Approver gets a Teams notice and decides in the app. If they decline or don’t respond in time, the run stops. The plan is unchanged. Could you give me just one timing change?",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "09:00",
+      "revision": 1,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    },
+    {
+      "input": "Use that schedule.",
+      "message": "Which day and time do you mean? The plan is unchanged.",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "09:00",
+      "revision": 1,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    },
+    {
+      "input": "Who signs off, and could it run three minutes earlier?",
+      "message": "With Ask an Approver, an Approver gets a Teams notice and decides in the app. If they decline or don’t respond in time, the run stops. 08:57 isn’t on a five-minute interval. Try 08:55 or 09:00. The plan is unchanged. The plan is set to run every Monday at 09:00 (Asia/Singapore).",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "09:00",
+      "revision": 1,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    },
+    {
+      "input": "Who approves it? Could it run 15 minutes earlier?",
+      "message": "With Ask an Approver, an Approver gets a Teams notice and decides in the app. If they decline or don’t respond in time, the run stops. It would run every Monday at 08:45. Your plan still says every Monday at 09:00 (Asia/Singapore).",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "09:00",
+      "revision": 1,
+      "allow_notice": false,
+      "schedule_preview": {
+        "day": "monday",
+        "at": "08:45"
+      },
+      "review_open": false
+    },
+    {
+      "input": "Use that schedule.",
+      "message": "I’ve set the plan to run every Monday at 08:45 (Asia/Singapore).",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "08:45",
+      "revision": 2,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    },
+    {
+      "input": "Use that schedule.",
+      "message": "Which day and time do you mean? The plan is unchanged.",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "08:45",
+      "revision": 2,
+      "allow_notice": false,
+      "schedule_preview": null,
+      "review_open": false
+    }
+  ]
+}

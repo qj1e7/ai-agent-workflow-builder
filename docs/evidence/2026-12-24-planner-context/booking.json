@@ -1,0 +1,105 @@
+{
+  "before": [
+    {
+      "input": "Book a meeting room for 8 people on Friday at 9 am",
+      "answer": "reply",
+      "reply": "I can’t reserve a room from this chat. For Friday, check your usual booking system or ask whoever manages meeting rooms."
+    },
+    {
+      "input": "Who approves it?",
+      "answer": "reply",
+      "reply": "I didn’t follow that. What would you like to do?"
+    },
+    {
+      "input": "Actually Monday at 9:15, not Friday.",
+      "answer": "didnt_follow",
+      "visible_excerpt": "I didn’t follow that"
+    },
+    {
+      "input": "Can you do that every week?",
+      "answer": "abilities",
+      "visible_excerpt": "What I can do"
+    }
+  ],
+  "after": [
+    {
+      "input": "Book a meeting room for 8 people on Friday at 9 am",
+      "answer": "reply",
+      "reply": "I can’t reserve a room from this chat. For Friday, check your usual booking system or ask whoever manages meeting rooms."
+    },
+    {
+      "input": "Who approves it?",
+      "answer": "reply",
+      "reply": "Check your booking system to see who handles approval. I can’t see its rules or book anything here."
+    },
+    {
+      "input": "Actually Monday at 9:15, not Friday.",
+      "answer": "reply",
+      "reply": "For Monday at 9:15, look for a meeting room for 8 people in your booking system. Nothing was booked."
+    },
+    {
+      "input": "Can you do that every week?",
+      "answer": "reply",
+      "reply": "I can’t reserve a meeting room for 8 people every week on Monday at 9:15 from this chat. A workflow would need access to your booking system."
+    }
+  ],
+  "wrong_day_and_invalid_time": [
+    {
+      "input": "Book a meeting room for 8 people on Friday at 9 am",
+      "answer": "reply",
+      "reply": "I can’t reserve a room from this chat. For Friday, check your usual booking system or ask whoever manages meeting rooms."
+    },
+    {
+      "input": "Who approves it?",
+      "answer": "reply",
+      "reply": "Check your booking system to see who handles approval. I can’t see its rules or book anything here."
+    },
+    {
+      "input": "Monday at 10 am, not Tuesday",
+      "answer": "reply",
+      "reply": "You mentioned Friday. Which day should I use?"
+    },
+    {
+      "input": "Monday at 17pm, not Friday",
+      "answer": "reply",
+      "reply": "That time isn’t valid. I’ve kept the original request. Which day and time did you mean? For example, “Monday at 9:15 am”."
+    },
+    {
+      "input": "Can you do that every week?",
+      "answer": "reply",
+      "reply": "I can’t reserve a meeting room for 8 people every week on Friday at 9 am from this chat. A workflow would need access to your booking system."
+    },
+    {
+      "input": "Actually Monday at 9:15, not Friday.",
+      "answer": "reply",
+      "reply": "For Monday at 9:15, look for a meeting room for 8 people in your booking system. Nothing was booked."
+    },
+    {
+      "input": "Can you do that every week?",
+      "answer": "reply",
+      "reply": "I can’t reserve a meeting room for 8 people every week on Monday at 9:15 from this chat. A workflow would need access to your booking system."
+    }
+  ],
+  "no_active_workflow": [
+    {
+      "input": "Who approves it?",
+      "answer": "reply",
+      "reply": "If a workflow needs approval to go live, an Approver reviews it in the app. You can’t approve your own work. Open the draft to check the approval steps."
+    },
+    {
+      "input": "Who would sign off?",
+      "answer": "reply",
+      "reply": "If a workflow needs approval to go live, an Approver reviews it in the app. You can’t approve your own work. Open the draft to check the approval steps."
+    },
+    {
+      "input": "Can I approve my own work?",
+      "answer": "refused",
+      "visible_excerpt": "You can’t approve your own work."
+    },
+    {
+      "input": "Why not?",
+      "answer": "reply",
+      "reply": "A separate review helps catch mistakes before a change takes effect. If approval is required, someone else with the Approver role must give it."
+    }
+  ]
+}

@@ -1,0 +1,120 @@
+[
+  {
+    "width": 1440,
+    "height": 900,
+    "normal": {
+      "field": {
+        "top": 468,
+        "bottom": 583,
+        "visible": true,
+        "locked": false,
+        "fullText": true
+      },
+      "save": {
+        "top": 653,
+        "bottom": 692,
+        "visible": true,
+        "locked": false,
+        "fullText": true
+      }
+    },
+    "failure": {
+      "field": {
+        "top": 427,
+        "bottom": 542,
+        "visible": true,
+        "locked": false,
+        "fullText": true
+      },
+      "save": {
+        "top": 612,
+        "bottom": 651,
+        "visible": true,
+        "locked": false,
+        "fullText": true
+      },
+      "alert": {
+        "top": 651,
+        "bottom": 692,
+        "visible": true,
+        "locked": false,
+        "fullText": true
+      }
+    },
+    "recovered": {
+      "note": {
+        "top": 572,
+        "bottom": 644,
+        "visible": true,
+        "locked": true,
+        "fullText": true
+      },
+      "link": {
+        "top": 651,
+        "bottom": 671,
+        "visible": true,
+        "locked": false,
+        "fullText": true
+      }
+    }
+  },
+  {
+    "width": 1280,
+    "height": 720,
+    "normal": {
+      "field": {
+        "top": 288,
+        "bottom": 403,
+        "visible": true,
+        "locked": false,
+        "fullText": true
+      },
+      "save": {
+        "top": 473,
+        "bottom": 512,
+        "visible": true,
+        "locked": false,
+        "fullText": true
+      }
+    },
+    "failure": {
+      "field": {
+        "top": 247,
+        "bottom": 362,
+        "visible": true,
+        "locked": false,
+        "fullText": true
+      },
+      "save": {
+        "top": 432,
+        "bottom": 471,
+        "visible": true,
+        "locked": false,
+        "fullText": true
+      },
+      "alert": {
+        "top": 471,
+        "bottom": 512,
+        "visible": true,
+        "locked": false,
+        "fullText": true
+      }
+    },
+    "recovered": {
+      "note": {
+        "top": 392,
+        "bottom": 464,
+        "visible": true,
+        "locked": true,
+        "fullText": true
+      },
+      "link": {
+        "top": 471,
+        "bottom": 491,
+        "visible": true,
+        "locked": false,
+        "fullText": true
+      }
+    }
+  }
+]
