@@ -653,7 +653,13 @@ const featureLabel = (text: string) => /\bask the team\b/i.test(text) ? 'Ask the
 export function ReplyCant({ reply, typed, ask, variant }: { reply: FreeReply; typed: string; ask: (text: string) => void; variant: 'primary' | 'secondary' }) {
   const offer = reply.offer
   if (offer) return <Button variant={variant} onClick={() => ask(offer.request)}>{offerLabel(offer.request)}</Button>
-  return <AskTheTeam capability={typed} label={featureLabel(reply.text)} starter={`I asked the Planner for: ${typed}`} secondary={variant === 'secondary'} />
+  // Only the server's checked request for this answer may add context to a follow-up.
+  const task = reply.request?.trim() || typed
+  const question = typed.trim()
+  const starter = task !== question && question
+    ? `I asked the Planner for “${task}”.\n\nI followed up with “${question}”`
+    : `I asked the Planner for: ${task}`
+  return <AskTheTeam capability={task} label={featureLabel(reply.text)} starter={starter} secondary={variant === 'secondary'} />
 }
 
 /** What sits under a free reply’s words, one case for each form. The words themselves are drawn as the answer’s sentence, as plain text. */

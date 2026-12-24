@@ -75,7 +75,7 @@ test('a missing feature uses the actual request and never files it under an unre
   await page.route('**/api/v1/team-requests', async route => {
     if (route.request().method() === 'GET') return route.fallback()
     requests.push(route.request().postDataJSON())
-    await route.fulfill({ status: 201, json: { request_id: 'req_feature', delivery: null } })
+    await route.fulfill({ status: 201, json: { request_id: 'req_feature', note: 'I asked the Planner for: ' + words, practice: false } })
   })
   await page.goto('/')
   await ask(page, words)
@@ -86,6 +86,188 @@ test('a missing feature uses the actual request and never files it under an unre
   await expect(thread(page)).toContainText('Saved as a request for the team.')
   expect(requests).toEqual([expect.objectContaining({ about: { capability: words } })])
 })
+
+const teamNote = (page: Page) => thread(page).getByLabel('What should the team know?')
+const submitNote = (page: Page) => thread(page).getByRole('button', { name: /^Save (the request|and notify Teams)$/ })
+
+async function featureForm(page: Page, words: string, request?: string) {
+  await page.route('**/api/v1/planner/answer', route => route.fulfill({ json: {
+    ...aside, form: 'cant', context: null, text: 'I can’t make that reservation here.', request,
+  } }))
+  await page.goto('/')
+  await ask(page, words)
+  await thread(page).getByRole('button', { name: 'Request this feature' }).click()
+  await expect(teamNote(page)).toBeFocused()
+}
+
+test('the feature note shows the checked request and the follow-up without sharing removed words', async ({ page }) => {
+  await open(page)
+  const task = 'Book desk B7 on Monday at 9 am'
+  const question = 'Can you do that every week?'
+  const sent: unknown[] = []
+  await page.route('**/api/v1/team-requests', async route => {
+    if (route.request().method() === 'GET') return route.fallback()
+    const body: unknown = route.request().postDataJSON()
+    sent.push(body)
+    await route.fulfill({ status: 201, json: { request_id: 'req_note', note: 'Please support recurring reservations.', practice: true } })
+  })
+  await featureForm(page, question, task)
+  const initial = await teamNote(page).inputValue()
+  expect(initial).toContain(task)
+  expect(initial).toContain(question)
+  expect(sent).toHaveLength(0)
+  await teamNote(page).fill('Please support recurring reservations.')
+  await thread(page).getByLabel('This is a practice request').check()
+  await submitNote(page).click()
+  await expect(thread(page)).toContainText('Saved as a request for the team.')
+  expect(sent).toEqual([{
+    kind: 'ask_the_team', about: { capability: 'Feature request' },
+    note: 'Please support recurring reservations.', practice: true,
+  }])
+})
+
+test('a long feature note requires an explicit edit and keeps complete Unicode characters', async ({ page }, testInfo) => {
+  await open(page)
+  const sent: unknown[] = []
+  await page.route('**/api/v1/team-requests', async route => {
+    if (route.request().method() === 'GET') return route.fallback()
+    sent.push(route.request().postDataJSON())
+    await route.fulfill({ status: 201, json: { request_id: 'req_long', note: '🗓'.repeat(1000), practice: false } })
+  })
+  const words = 'TEST - please ignore. ' + 'Room A, '.repeat(125) + 'without posting to Teams'
+  await featureForm(page, words)
+  expect(await teamNote(page).inputValue()).toContain('without posting to Teams')
+  await expect(teamNote(page)).toHaveAttribute('aria-invalid', 'true')
+  await expect(submitNote(page)).toBeDisabled()
+  await expect(thread(page)).toContainText('1,000 characters')
+  await expectAccessible(page, testInfo.outputDir, 'feature-note-limit')
+  await teamNote(page).fill('🗓'.repeat(1001))
+  await expect(submitNote(page)).toBeDisabled()
+  await teamNote(page).fill('🗓'.repeat(1000))
+  await expect(submitNote(page)).toBeEnabled()
+  expect(sent).toHaveLength(0)
+  await submitNote(page).click()
+  await expect(thread(page)).toContainText('Saved as a request for the team.')
+  expect(sent).toEqual([expect.objectContaining({ note: '🗓'.repeat(1000), about: { capability: 'Feature request' } })])
+})
+
+test('an edited feature request retry points to the saved version and keeps unsaved words', async ({ page }, testInfo) => {
+  await open(page)
+  const keys: string[] = []
+  const original = 'TEST - please ignore. Book desk B7 for Monday.'
+  const revised = 'TEST - please ignore. Please support desk reservations.'
+  await page.route('**/api/v1/team-requests', async route => {
+    const request = route.request()
+    if (request.method() === 'GET') return route.fallback()
+    keys.push(await request.headerValue('Idempotency-Key') ?? '')
+    if (keys.length === 1) return route.abort('failed')
+    await route.fulfill({ status: 200, json: {
+      request_id: 'req_recovered', note: 'I asked the Planner for: ' + original, practice: false,
+      posted_to_teams: false, not_posted_because: 'no_channel',
+    } })
+  })
+  await featureForm(page, original)
+  await submitNote(page).click()
+  await expect(thread(page).getByRole('alert')).toBeVisible()
+  await teamNote(page).fill(revised)
+  await submitNote(page).click()
+  const result = thread(page).getByRole('status').filter({ hasText: 'earlier request' })
+  await expect(result).toContainText('Your changes weren’t saved.')
+  await expect(result).not.toContainText('Saved as a request for the team.')
+  await expect(result.getByRole('link')).toHaveAttribute('href', /req_recovered/)
+  await expect(result.getByRole('textbox')).toHaveValue(revised)
+  await expect(result.getByRole('textbox')).toHaveAttribute('readonly', '')
+  expect(keys).toHaveLength(2)
+  expect(keys[0]).toBeTruthy()
+  expect(keys[1]).toBe(keys[0])
+  await expectAccessible(page, testInfo.outputDir, 'feature-note-recovered')
+})
+
+for (const change of ['same note', 'changed practice flag'] as const) {
+  test('a slow feature request stays locked while saving and compares the retry with the ' + change, async ({ page }) => {
+    await open(page)
+    const keys: string[] = []
+    const words = 'TEST - please ignore. Book a desk.'
+    let release: () => void = () => undefined
+    const pending = new Promise<void>(resolve => { release = resolve })
+    await page.route('**/api/v1/team-requests', async route => {
+      const request = route.request()
+      if (request.method() === 'GET') return route.fallback()
+      keys.push(await request.headerValue('Idempotency-Key') ?? '')
+      if (keys.length === 1) {
+        await pending
+        return route.abort('failed')
+      }
+      await route.fulfill({ status: 200, json: {
+        request_id: 'req_first', note: 'I asked the Planner for: ' + words, practice: true,
+        posted_to_teams: false, not_posted_because: 'no_channel',
+      } })
+    })
+    await featureForm(page, words)
+    const practice = thread(page).getByLabel('This is a practice request')
+    await practice.check()
+    await submitNote(page).click()
+    try {
+      await expect(teamNote(page)).not.toBeEditable()
+      await expect(practice).toBeDisabled()
+      await expect(thread(page).getByRole('button', { name: 'Never mind', exact: true })).toBeDisabled()
+    } finally {
+      release()
+    }
+    await expect(thread(page).getByRole('alert')).toBeVisible()
+    if (change === 'changed practice flag') await practice.uncheck()
+    await submitNote(page).click()
+    if (change === 'changed practice flag') {
+      await expect(thread(page)).toContainText('The saved request is marked as practice.')
+      await expect(thread(page)).toContainText('Your changes weren’t saved.')
+    } else {
+      await expect(thread(page)).toContainText('Saved as a request for the team.')
+    }
+    expect(keys).toHaveLength(2)
+    expect(keys[0]).toBeTruthy()
+    expect(keys[1]).toBe(keys[0])
+  })
+}
+
+for (const size of [{ width: 1280, height: 720 }, { width: 1440, height: 900 }]) {
+  test('the feature form and any save error stay above the chat box at desktop width ' + String(size.width), async ({ page }) => {
+    await page.setViewportSize(size)
+    await open(page)
+    const task = 'Book a meeting room for 8 people on Monday at 9 am'
+    const turns = [
+      ['Book a meeting room for 8 people on Friday at 9 am', 'Check your usual booking system.'],
+      ['Who approves it?', 'Your booking system has the approval details.'],
+      ['Monday instead of Friday.', 'Check your booking system for a room for 8 people on Monday at 9 am.'],
+      ['Can you do that every week?', 'A recurring booking needs a connection to your booking system.'],
+    ] as const
+    let index = 0
+    await page.route('**/api/v1/planner/answer', route => {
+      const text = turns[index++]?.[1]
+      return route.fulfill({ json: {
+        ...aside, context: null, form: index === turns.length ? 'cant' : 'answer', text, request: task,
+      } })
+    })
+    await page.route('**/api/v1/team-requests', route =>
+      route.request().method() === 'GET' ? route.fallback() : route.abort('failed'))
+    await page.goto('/')
+    for (const [question, response] of turns) {
+      await ask(page, question)
+      await expect(thread(page)).toContainText(response)
+    }
+    const opener = thread(page).getByRole('button', { name: 'Request this feature' })
+    await opener.click()
+    await expect(teamNote(page)).toBeFocused()
+    await expect(teamNote(page)).toBeInViewport({ ratio: 1 })
+    await expect(submitNote(page)).toBeInViewport({ ratio: 1 })
+    expect(await teamNote(page).evaluate(el => el.scrollHeight <= el.clientHeight + 1)).toBe(true)
+    await submitNote(page).click()
+    await expect(thread(page).getByRole('alert')).toBeInViewport({ ratio: 1 })
+    await expect(teamNote(page)).toBeInViewport({ ratio: 1 })
+    await thread(page).getByRole('button', { name: 'Never mind', exact: true }).click()
+    await expect(opener).toBeFocused()
+    await expect(opener).toBeInViewport({ ratio: 1 })
+  })
+}
 
 test('the booking question keeps the request through a reply, and Edit request releases it', async ({ page }, testInfo) => {
   await open(page)
