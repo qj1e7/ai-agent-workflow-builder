@@ -356,8 +356,9 @@ describe('Check my workflows about the one workflow they have', () => {
     expect(said).not.toContain(PLANTED)
   })
 
-  it('keeps a test run, an approval wait and a completed run distinct from active execution', () => {
-    expect(oneWorkflowSay(one({ last_run: { ...last('working'), test: true } }), NOW, nameOf)).toBe('A test run is in progress.')
+  it('keeps a check, an approval wait and a completed run distinct from active execution', () => {
+    expect(oneWorkflowSay(one({ last_run: { ...last('working'), test: true } }), NOW, nameOf)).toBe('A check is in progress.')
+    expect(oneWorkflowSay(one({ last_run: { ...last('awaiting_approval'), test: true } }), NOW, nameOf)).toBe('A check is waiting for approval.')
     expect(oneWorkflowSay(one({ last_run: last('awaiting_approval') }), NOW, nameOf)).toBe('It’s waiting for approval.')
     expect(oneWorkflowSay(one({ last_run: last('succeeded') }), NOW, nameOf)).toContain('It’s switched on, but it isn’t running right now. Last run today,')
   })

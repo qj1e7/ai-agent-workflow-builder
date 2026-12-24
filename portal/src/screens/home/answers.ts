@@ -440,11 +440,11 @@ export function workflowsSay(rows: readonly Row[], asker: Asker = 'operator', ty
 function currentRun({ last_run: last, state }: UseCaseView): string | null {
   if (!last) return null
   if (isRunning(last)) {
-    if (last.test) return 'A test run is in progress.'
+    if (last.test) return 'A check is in progress.'
     return state === 'on' ? 'It’s running now.' : 'A run that started earlier is still in progress.'
   }
   if (last.state === 'awaiting_approval') {
-    if (last.test) return 'A test run is waiting for approval.'
+    if (last.test) return 'A check is waiting for approval.'
     return state === 'on' ? 'It’s waiting for approval.' : 'An earlier run is waiting for approval.'
   }
   return null
