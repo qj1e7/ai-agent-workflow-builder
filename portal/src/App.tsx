@@ -112,7 +112,7 @@ export function App({ now = WALL_CLOCK }: { now?: () => Date }) {
   else content = <AppRoutes context={{ name: me.data?.display ?? null, now: at, operator: isOperator(me.data) }} />
 
   return (
-    <ChatProvider>
+    <ChatProvider discovery={isOperator(me.data) && me.data?.planner_discovery === true} recoverDrafts={isOperator(me.data)}>
       <TourDrawerContext.Provider value={tourDrawer}>
       <TourProvider person={me.data ?? null}>
         <button type="button" className={styles['skip']} onClick={skipToMain}>

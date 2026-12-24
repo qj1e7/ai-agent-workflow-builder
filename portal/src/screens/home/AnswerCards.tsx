@@ -26,6 +26,9 @@ import { SoftwareActions } from './WatchlistActions'
 import { ExplainAnswer } from '../explain/ExplainAnswer'
 import { RemoveSoftwareAnswer } from './RemoveSoftware'
 import { AnyBlockLink } from '../drafted/AnyBlockLink'
+import { workflowPath } from '../workflows/workflow'
+import { usePlanner } from './ChatProvider'
+import { PlanQuestion } from './PlanView'
 import { HandsOver } from './handOver'
 import { readFailed, type ReadRetry } from './threadState'
 import { DraftedCard } from '../drafted/DraftedCard'
@@ -65,6 +68,8 @@ export function startOf(reply: SetupCardReply | PartReply, typed: string, offere
 /** A set-up card, and a part answer as one: what it can’t do is a cross on the card itself, with Ask the team. */
 export function SetupCardAnswer({ reply, typed, anyBlock }: { reply: SetupCardReply | PartReply; typed: string; anyBlock?: ReactNode }) {
   const ask = useContext(AskPlanner)
+  const planner = usePlanner()
+  if (planner) return <AnyBlockLink words={reply.draft_words ?? reply.request ?? typed} />
   if (reply.answer === 'setup_card' && reply.ticket && !reply.also) return <TicketCard reply={reply} />
   const canCorrect = reply.answer === 'setup_card' && (reply.chat_editable ?? !!reply.request) && !reply.also
   return <SetupCard start={startOf(reply, typed)} anyBlock={anyBlock} correctPlan={canCorrect ? ask : null} />
@@ -89,7 +94,8 @@ function OneLineCant({ row, typed }: { row: CantRowView; typed: string }) {
  */
 export function CantAnswer({ reply, typed }: { reply: CantReply; typed: string }) {
   const alternative = reply.alternative
-  if (cantOnCard(reply) && alternative?.answer === 'setup_card') return <SetupCard start={startOf(withCrosses(alternative, reply, crossesOnCard), typed)} />
+  const planner = usePlanner()
+  if (!planner && cantOnCard(reply) && alternative?.answer === 'setup_card') return <SetupCard start={startOf(withCrosses(alternative, reply, crossesOnCard), typed)} />
   // A time of its own is said on the watched software's card, or above software not watched yet, so never on this card too.
   const named = reply.cant.filter((row) => row.needs !== null && !isOwnTime(reply, row))
   const missing = named.filter((row) => !oneLine(row))
@@ -701,6 +707,10 @@ export function Answer({ reply, typed, page, focus = null, pressed = null, again
   const asker = useAsker()
   const newest = useContext(NewestAnswer)
   switch (reply.answer) {
+    case 'discovery':
+      return <PlanQuestion plan={reply} active={newest} />
+    case 'discovery_created':
+      return <div><ButtonLink to={workflowPath(reply)}>Open draft</ButtonLink></div>
     case 'setup_card':
       return (
         <HandsOver>

@@ -79,6 +79,16 @@ from platform_api.builder.deploys import (
     version_approved,
     write_words,
 )
+from platform_api.builder.discovery_effects import ReviewedEffects
+from platform_api.builder.discovery_store import (
+    DiscoveryConflict,
+    DiscoveryStore,
+    DiscoveryUnavailable,
+    Receipt,
+    Review,
+    Snapshot,
+    operator,
+)
 from platform_api.builder.drafted_in_n8n import (
     TIME_ZONE_NOT_KEPT,
     NotReadBack,
@@ -191,7 +201,7 @@ from platform_api.builder.step_numbers import (
     without_usual_numbers,
 )
 from platform_api.builder.sweep import grading_mark
-from platform_api.builder.task_states import DraftFocus, TaskStates, owner_of
+from platform_api.builder.task_states import DraftFocus, TaskState, TaskStates, owner_of
 from platform_api.builder.team_defaults import TeamDefaults, copied_into
 from platform_api.builder.tell_places import (
     tell_settings,
@@ -1368,24 +1378,45 @@ class DraftedWorkflows:
                     started = str(row["drafted_id"])
             drafted_id = new_id("dw")
             if started is None:
-                await uow.conn.execute(
-                    "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at,"
-                    " use_case_id, idempotency_key, left_out) VALUES (%s, %s, %s, %s, %s, %s)",
-                    (
-                        drafted_id,
-                        owner.user_id,
-                        uow.now,
-                        new_id("uc"),
-                        idempotency_key,
-                        list(left_out),
-                    ),
-                )
-                await _begin(uow.conn, drafted_id, 1, owner.user_id, words, uow.now)
+                await _start_in(uow, drafted_id, owner.user_id, words, idempotency_key, left_out)
         if started is not None:
             # Viewed once the transaction ends: its checks may ask Jira (#495).
             return await self._viewed(started, owner), False
         self._draft_in_the_background(drafted_id, 1)
         return await self._viewed(drafted_id, owner), True
+
+    async def start_reviewed(
+        self,
+        viewer: Principal,
+        chat: str,
+        review: Review,
+        key: str,
+        checked: Snapshot,
+        words: str,
+        effects: ReviewedEffects,
+    ) -> Receipt | Refused:
+        """Only the scoped receipt can replay this start. A legacy key must never recover it
+        under another sign-in or chat, even with the same effective Operator."""
+        owner = operator(viewer, chat)
+        store = DiscoveryStore(self._db)
+        if prior := await store.result(owner, review, key):
+            return prior
+        if PASTED_KEY.search(words):
+            return Refused(KEY_PASTED)
+        if self._task_states is None:
+            raise DiscoveryUnavailable
+        read = await self._task_states.read(owner)
+        receipt = Receipt("general", new_id("dw"), "")
+        async with store.claim(owner, review, key, checked, receipt, effects) as won:
+            if isinstance(won, Receipt):
+                return won
+            await _start_in(won, receipt.draft_id, viewer.user_id, words, None, ())
+            focus = DraftFocus(drafted_id=receipt.draft_id, revision=1)
+            state = TaskState(words, "draft_started", plan=focus, started_here=True)
+            if await self._task_states.keep_in(won, read, state) is None:
+                raise DiscoveryConflict
+        self._draft_in_the_background(receipt.draft_id, 1)
+        return receipt
 
     async def change(
         self,
@@ -2866,6 +2897,7 @@ class DraftedWorkflows:
         """Drafts one revision: the drafter plans, and code lays it out and checks it."""
         async with self._db.connection("builder") as conn:
             kept = await _kept(conn, drafted_id)
+            effects = await DiscoveryStore.effects(conn, drafted_id) if number == 1 else None
         if kept is None:
             return
         revision = next(r for r in kept.revisions if r.number == number)
@@ -2886,6 +2918,13 @@ class DraftedWorkflows:
         match result:
             case WorkflowDrafted(plan=plan, catalogue=catalogue):
                 await report("validating")
+                if effects and (problem := effects.mismatch(plan, self._zone)):
+                    await self._not_made(
+                        drafted_id,
+                        number,
+                        f"{problem} Nothing ran. Review your request and try again.",
+                    )
+                    return
                 await self._lay_out(kept, number, plan, catalogue)
             case WorkflowNotDrafted(why="too_long") | ModelProblem(reason="too_slow"):
                 await self._not_made(drafted_id, number, DRAFT_TIMEOUT)
@@ -3892,6 +3931,22 @@ def _held_by_today(checked: Checked) -> str | None:
     if report.needs_an_answer:
         return NEEDED_NOW
     return None
+
+
+async def _start_in(
+    uow: UnitOfWork,
+    drafted_id: str,
+    owner: UserId,
+    words: str,
+    idempotency_key: str | None,
+    left_out: Sequence[str],
+) -> None:
+    await uow.conn.execute(
+        "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at,"
+        " use_case_id, idempotency_key, left_out) VALUES (%s, %s, %s, %s, %s, %s)",
+        (drafted_id, owner, uow.now, new_id("uc"), idempotency_key, list(left_out)),
+    )
+    await _begin(uow.conn, drafted_id, 1, owner, words, uow.now)
 
 
 async def _begin(

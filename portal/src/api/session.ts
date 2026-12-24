@@ -21,6 +21,13 @@ export class SignedOut extends Error {
   }
 }
 
+export class SessionChanged extends Error {
+  constructor() {
+    super('The account changed before the request could be sent.')
+    this.name = 'SessionChanged'
+  }
+}
+
 interface SessionBase {
   /** Present once Act as is laid over the session (withActAs). */
   readonly actAs?: ActAs
@@ -147,6 +154,7 @@ export function authorizedFetch(session: Session, fetchImpl: typeof fetch, origi
     const request = requestFor(input, init, origin)
     const url = new URL(request.url)
     if (url.origin !== origin || !url.pathname.startsWith(API_PREFIX)) return fetchImpl(request)
+    const owner = url.pathname === '/api/v1/planner/answer' || url.pathname === '/api/v1/planner/drafts' ? session.cacheScope() : null
     let credentials: Credentials
     try {
       credentials = await session.credentials()
@@ -154,6 +162,7 @@ export function authorizedFetch(session: Session, fetchImpl: typeof fetch, origi
       if (error instanceof SignedOut) return notSignedIn()
       throw error
     }
+    if (owner !== null && session.cacheScope() !== owner) throw new SessionChanged()
     for (const [name, value] of Object.entries(credentials)) request.headers.set(name, value)
     const probe = () => fetchImpl(new Request(new URL('/api/v1/me', origin), { headers: request.headers }))
     const response = await fetchImpl(request)

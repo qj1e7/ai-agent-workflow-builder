@@ -1,6 +1,6 @@
 import type { KeyedChange } from '../../api/draftedQueries'
 import { newIdempotencyKey } from '../../api/idempotency'
-import type { PlannerAnswerIn, PlannerReply } from '../../api/types'
+import type { DiscoveryInput, PlannerAnswerIn, PlannerReply } from '../../api/types'
 import type { CardStart } from './SetupCard'
 
 /** A failed read belongs to the card or saved revision that was selected when it was sent. */
@@ -164,6 +164,7 @@ export interface KeyedTurn {
   readonly text: string
   readonly readDraftId?: string
   readonly answering?: PlannerAnswerIn['answering']
+  readonly discovery?: DiscoveryInput
   readonly key: string
 }
 
@@ -171,10 +172,11 @@ export interface KeyedTurn {
  * Sending the same words about the same draft in the same chat, after the answer to them was lost, reuses that turn's
  * key, so the platform finds the draft the turn made, however late, and never makes a second (C11). Any other turn gets a new key.
  */
-export function keyForTurn(lost: KeyedTurn | null, chat: string, text: string, fresh: () => string = newIdempotencyKey, readDraftId?: string, answering?: PlannerAnswerIn['answering']): KeyedTurn {
+export function keyForTurn(lost: KeyedTurn | null, chat: string, text: string, fresh: () => string = newIdempotencyKey, readDraftId?: string, answering?: PlannerAnswerIn['answering'], discovery?: DiscoveryInput | null): KeyedTurn {
   if (lost !== null && lost.chat === chat && lost.readDraftId === readDraftId && lost.text.trim() === text.trim() &&
+    !!lost.discovery === !!discovery && lost.discovery?.action === discovery?.action && lost.discovery?.plan_id === discovery?.plan_id && lost.discovery?.revision === discovery?.revision &&
     lost.answering?.drafted_id === answering?.drafted_id && lost.answering?.revision === answering?.revision) return lost
-  return { chat, text, key: fresh(), ...(readDraftId ? { readDraftId } : {}), ...(answering ? { answering } : {}) }
+  return { chat, text, key: fresh(), ...(readDraftId ? { readDraftId } : {}), ...(answering ? { answering } : {}), ...(discovery ? { discovery } : {}) }
 }
 
 /** The chat a message to the Planner goes in: the thread's own, or a new one for its first message. */
@@ -214,6 +216,7 @@ export function previousOf(thread: Thread): PreviousTurn | null {
   const last = thread.messages.findLast((m) => m.kind === 'reply' && m.reply.answer !== 'offline')
   if (last === undefined || last.kind !== 'reply') return null
   const { reply, typed } = last
+  if (reply.answer === 'discovery' || reply.answer === 'discovery_created') return null
   return {
     // The whole request the Planner composed from the task before, when it did, so a second correction changes that (ADR 0083).
     request: reply.request ?? typed,

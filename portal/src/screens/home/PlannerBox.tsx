@@ -24,6 +24,9 @@ interface PlannerBoxProps {
   readonly onExamples?: (() => void) | null
   /** What it can do, linked beside Examples for someone who may open it. */
   readonly canDoPath?: string | null
+  readonly tools?: ReactNode
+  readonly hint?: string
+  readonly keepTyping?: boolean
 }
 
 /** The sketch's words, the same for everyone and before and after the first message. */
@@ -40,7 +43,7 @@ export const tooLongWords = (over: number): string =>
   `This is ${over.toLocaleString('en-GB')} ${over === 1 ? 'character' : 'characters'} too long to send. The limit is ${BOX_LIMIT.toLocaleString('en-GB')}.`
 
 /** The Planner's box. Enter sends, Shift+Enter starts a new line, and the box grows with the text. */
-export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSend, bot = null, changing = null, onExamples = null, canDoPath = null }: PlannerBoxProps) {
+export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSend, bot = null, changing = null, onExamples = null, canDoPath = null, tools, hint = BOX_WORDS, keepTyping = false }: PlannerBoxProps) {
   const grown = useRef(0)
   useEffect(() => {
     const box = boxRef.current
@@ -84,23 +87,24 @@ export function PlannerBox({ text, busy, empty, problem, boxRef, onChange, onSen
           ref={boxRef}
           rows={1}
           value={text}
-          readOnly={busy}
+          readOnly={busy && !keepTyping}
           aria-busy={busy || undefined}
           aria-invalid={over > 0 || undefined}
-          placeholder={changing ? CHANGE_PLACEHOLDER : BOX_WORDS}
+          placeholder={changing ? CHANGE_PLACEHOLDER : hint}
           enterKeyHint="send"
           aria-describedby={line ? 'planner-problem' : undefined}
           onChange={(event) => onChange(event.target.value)}
           onKeyDown={onKeyDown}
         />
-        {onExamples ? (
+        {tools}
+        {!tools && onExamples ? (
           <button type="button" className={styles['examples']} aria-disabled={busy || undefined} aria-haspopup="dialog" onClick={() => (busy ? undefined : onExamples())}>
             <ProtoIcon name="spark" size={16} />
             {EXAMPLES_LINK}
           </button>
         ) : null}
-        {canDoPath ? <Link to={canDoPath} className={styles['examples']}>What it can do</Link> : null}
-        <button type="submit" className={styles['send']} aria-label="Send" aria-disabled={busy || undefined}>
+        {!tools && canDoPath ? <Link to={canDoPath} className={styles['examples']}>What it can do</Link> : null}
+        <button type="submit" className={styles['send']} aria-label="Send" aria-disabled={busy || undefined} data-quiet={!!tools && !ready || undefined}>
           <ProtoIcon name="up" size={22} />
         </button>
       </div>

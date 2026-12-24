@@ -13,16 +13,22 @@ import logging
 import re
 import secrets
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Annotated, Final, Literal, Protocol, Self
+from typing import TYPE_CHECKING, Annotated, Final, Literal, Protocol, Self
 
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
 from pydantic.config import JsonDict
 
 from platform_api.builder import asks
 from platform_api.builder.booking import answer_booking, bare_calendar
-from platform_api.builder.drafted_workflows import SAME_WORDS_WITHIN, DraftedWorkflows
+from platform_api.builder.discovery_store import DiscoveryConflict
+from platform_api.builder.drafted_workflows import (
+    KEY_PASTED,
+    PASTED_KEY,
+    SAME_WORDS_WITHIN,
+    DraftedWorkflows,
+)
 from platform_api.builder.drafted_workflows import Refused as DraftRefused
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.models import (
@@ -77,6 +83,8 @@ from platform_api.orchestration import (
     CurrentPlan,
     Day,
     DidntFollowAnswer,
+    DiscoveryContext,
+    DiscoveryReading,
     DraftFact,
     EditAnswer,
     EditCant,
@@ -117,6 +125,9 @@ from platform_api.orchestration import (
 )
 from platform_api.shared import Principal, Role, may_change_settings
 from platform_api.wire import WireIn, WireModel
+
+if TYPE_CHECKING:
+    from platform_api.builder.discovery import Discovery
 
 log = logging.getLogger(__name__)
 
@@ -174,7 +185,49 @@ class PreviousIn(WireIn):
     )
 
 
+type PlanReference = Annotated[
+    str,
+    StringConstraints(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"),
+]
+
+
+class DiscoveryInput(WireIn):
+    """A user gesture against the plan the Operator last saw. Text stays on AnswerIn."""
+
+    plan_id: PlanReference | None = None
+    revision: int | None = Field(default=None, ge=1)
+    action: Literal[
+        "message",
+        "allow_notice",
+        "remove_notice",
+        "cancel",
+        "refresh",
+        "project",
+        "repository",
+        "schedule",
+        "general",
+    ] = Field(default_factory=lambda: "message")
+
+    @model_validator(mode="after")
+    def _reference(self) -> Self:
+        if (self.plan_id is None) != (self.revision is None):
+            raise ValueError("Send the plan and its revision together.")
+        if self.plan_id is None and self.action not in {"message", "general", "refresh"}:
+            raise ValueError("This choice needs an active plan.")
+        return self
+
+
+class EndorsePlan(WireIn):
+    """Only references. All draft inputs come from the reviewed plan on the server."""
+
+    chat: PlanReference
+    plan_id: PlanReference
+    revision: int = Field(ge=1)
+    review_id: PlanReference
+
+
 class AnswerIn(WireIn):
+    discovery: DiscoveryInput | None = Field(default=None, exclude_if=lambda value: value is None)
     text: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
         | None
@@ -240,6 +293,10 @@ class AnswerIn(WireIn):
     def _one_of_text_or_intent(self) -> Self:
         if (self.text is None) == (self.intent is None):
             raise ValueError("Send the text the person typed, or the intent they tapped, not both")
+        if self.discovery is not None and (
+            not self.text or not self.chat or self.answering or self.drafted_id or self.release_plan
+        ):
+            raise ValueError("Planning needs a message in a chat without an open draft.")
         if self.previous is not None and self.text is None:
             raise ValueError("The previous turn goes with typed text only")
         if self.drafted_id is not None and self.text is None:
@@ -824,6 +881,59 @@ class DraftStartedReply(DraftAwareReply):
     )
 
 
+class DiscoveryFact(WireModel):
+    field: str
+    label: str
+    value: str
+    note: str | None = None
+
+
+class DiscoveryChoice(WireModel):
+    value: str
+    label: str
+
+
+class DiscoveryReply(Reply):
+    """One actionable question, or a new review after the platform checked every input."""
+
+    answer: Literal["discovery"] = "discovery"
+    plan_id: str
+    revision: int
+    review_id: str | None
+    name: str
+    message: str
+    question: str | None
+    why: str | None
+    field: str | None
+    blocked: bool
+    allow_notice: bool
+    can_pause: bool
+    similar: SimilarWorkflow | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="A current release check for this repository and Jira project. The new "
+        "draft would be separate and can have different timing or approval.",
+    )
+    facts: list[DiscoveryFact]
+    choices: list[DiscoveryChoice]
+    day: str | None
+    at: str | None
+    zone: str
+
+
+class DiscoveryCreated(Reply):
+    """The built-in builder created one inactive use case from the endorsed plan."""
+
+    answer: Literal["discovery_created"] = "discovery_created"
+    use_case_id: str
+    name: str
+
+
+type DiscoveryResult = Annotated[
+    DiscoveryCreated | DraftStartedReply | DiscoveryReply, Field(discriminator="answer")
+]
+
+
 class OperatorsReply(Reply):
     """A change asked by someone who isn't an Operator. Only Operators set up and change
     workflows, so nothing is offered that changes anything (ADR 0043)."""
@@ -921,6 +1031,8 @@ type PlannerReply = Annotated[
     | RemoveSoftwareReply
     | ExplainReply
     | DraftStartedReply
+    | DiscoveryReply
+    | DiscoveryCreated
     | OperatorsReply
     | DecidedReply
     | DecideReply
@@ -928,6 +1040,14 @@ type PlannerReply = Annotated[
     | N8nReply,
     Field(discriminator="answer"),
 ]
+
+
+@dataclass(frozen=True)
+class TypedAnswer:
+    reply: PlannerReply
+    task: bool = False
+    parts: list[PartView] = field(default_factory=list[PartView])
+    discovery: DiscoveryReading | None = None
 
 
 class PartCheckFits(WireModel):
@@ -1497,7 +1617,9 @@ class PlannerFront:
         ready_here: Collection[str] = (),
         task_states: TaskStates | None = None,
         approval_control: ApprovalControl | None = None,
+        discovery: Discovery | None = None,
     ) -> None:
+        self.discovery = discovery
         self._drafted = drafted
         self._task_states = task_states
         """The chats' task states, with PLANNER_TASK_STATE on (ADR 0083). None while it is off,
@@ -1531,9 +1653,23 @@ class PlannerFront:
         next state. An offline answer leaves it as it was, so Try again still follows the task
         (C10). The Portal's trace_id is still read for the typed-again flag, which is signed for
         the person, so it can flag only their own turn."""
+        if body.discovery is not None:
+            if self.discovery is None or self._task_states is None or not key:
+                raise DiscoveryConflict
+            if Role.OPERATOR not in viewer.roles:
+                return OperatorsReply()
+            if not self.discovery.offered_to(viewer):
+                raise DiscoveryConflict
+            if body.text and PASTED_KEY.search(body.text) and not body.discovery.plan_id:
+                # A correction with a pasted key stays on its previous plan. An
+                # opening with a key never reaches the interpreter or task state.
+                return _plain_answer(KEY_PASTED)
+        elif self.discovery and body.chat and body.text and Role.OPERATOR in viewer.roles:
+            await self.discovery.require_reference(viewer, body.chat)
         if (
             key is not None
             and body.text is not None
+            and body.discovery is None
             and body.drafted_id is None
             and Role.OPERATOR in viewer.roles
             and self._drafted is not None
@@ -1574,7 +1710,10 @@ class PlannerFront:
             else None
         )
         previous = None if released else previous_of(read)
-        if read is not None and body.text and not released:
+        following_plan = body.discovery and (
+            body.discovery.plan_id or body.discovery.action != "message"
+        )
+        if read is not None and body.text and not released and not following_plan:
             handled = await self._follow_up(body, viewer, read, body.text, self._task_states)
             if handled is not None:
                 return handled
@@ -1585,6 +1724,9 @@ class PlannerFront:
             ):
                 body = body.model_copy(update={"drafted_id": read.question.target.drafted_id})
         reply = await self._answer(body, viewer, previous, key, plan)
+        if isinstance(reply, DiscoveryReply):
+            # Discovery already saved the answer atomically with its own scoped state.
+            return reply
         if read is not None and body.text is not None and not isinstance(reply, NoSuchWorkflow):
             state = task_state_of(reply, body.text, plan)
             if state is not None:
@@ -1676,6 +1818,18 @@ class PlannerFront:
             return await self._about_the_draft(
                 body.text, body.drafted_id, viewer, previous, body.chat
             )
+        if body.discovery is not None:
+            assert self.discovery and key and body.chat and body.text
+            text = body.text
+
+            async def interpret(context: DiscoveryContext) -> TypedAnswer:
+                return await self._typed(
+                    text, viewer, None if context.plan else previous, body.chat, discovery=context
+                )
+
+            return await self.discovery.turn(
+                viewer, body.chat, body.discovery, text, key, previous, interpret
+            )
         if (
             body.text is not None
             and DRAFT_WORDS.search(body.text)
@@ -1691,9 +1845,8 @@ class PlannerFront:
             return decided
         drafted: list[PartView] = []
         if body.text is not None:
-            reply, task, drafted = await self._typed(
-                body.text, viewer, previous, body.chat, plan=plan
-            )
+            typed = await self._typed(body.text, viewer, previous, body.chat, plan=plan)
+            reply, task, drafted = typed.reply, typed.task, typed.parts
         else:
             assert body.intent is not None
             reply, task = await self._intent(body.intent, body.use_case_id), False
@@ -1758,7 +1911,8 @@ class PlannerFront:
             return QuestionReply(
                 text="I can’t find that draft. Open it again from Workflows.", looked_at=[]
             )
-        reply, _, _ = await self._typed(text, viewer, previous, chat, open_draft=draft_fact(view))
+        typed = await self._typed(text, viewer, previous, chat, open_draft=draft_fact(view))
+        reply = typed.reply
         if isinstance(reply, QuestionReply) and self._task_states is not None and chat:
             target = DraftFocus(drafted_id=view.drafted_id, revision=view.revision)
             return reply.model_copy(update={"draft_focus": target})
@@ -1845,7 +1999,8 @@ class PlannerFront:
         chat: str | None,
         open_draft: DraftFact | None = None,
         plan: CurrentPlan | None = None,
-    ) -> tuple[PlannerReply, bool, list[PartView]]:
+        discovery: DiscoveryContext | None = None,
+    ) -> TypedAnswer:
         """The answer to typed words, whether the runtime's reading found they ask for a task
         (ADR 0057), and its parts as a draft would take them (`as_drafted`). An offline answer
         found none. With an open draft, the words are a question about it, and the answer only
@@ -1863,6 +2018,8 @@ class PlannerFront:
                 facts = await self._facts.read(viewer, text)
                 if reads_only:
                     facts = facts.model_copy(update={"open_draft": open_draft})
+                elif discovery is not None:
+                    facts = facts.model_copy(update={"discovery": discovery})
                 elif plan is not None:
                     if self._approval_control is not None:
                         mode = choice_of(await self._approval_control.state())
@@ -1878,25 +2035,23 @@ class PlannerFront:
                 )
         except TimeoutError:
             log.warning("The Planner's answer took longer than %g seconds", ANSWER_LIMIT_SECONDS)
-            return offline("too_slow"), False, []
+            return TypedAnswer(offline("too_slow"))
         match result:
             case NoModel():
-                return offline("no_model", may_change_settings(viewer.roles)), False, []
+                return TypedAnswer(offline("no_model", may_change_settings(viewer.roles)))
             case RuntimeDown(detail=detail):
                 log.warning("The Planner's answer fell back to the offline answer: %s", detail)
-                return offline("trouble"), False, []
+                return TypedAnswer(offline("trouble"))
             case ModelProblem(reason=reason):
                 log.warning("The Planner's answer fell back to the offline answer: %s", reason)
                 failing = await self._model_failing() if reason == "failed" else None
                 if failing is not None:
-                    return (
+                    return TypedAnswer(
                         model_failing(
                             failing,
                             Role.OPERATOR in viewer.roles,
                             may_change_settings(viewer.roles),
                         ),
-                        False,
-                        [],
                     )
                 why: FixedFallback = (
                     "model_refused"
@@ -1905,8 +2060,12 @@ class PlannerFront:
                     if reason == "too_slow"
                     else "trouble"
                 )
-                return offline(why, may_change_settings(viewer.roles)), False, []
+                return TypedAnswer(offline(why, may_change_settings(viewer.roles)))
             case Answered(answer=answer, parts=parts, asks_for_a_task=task, request=composed):
+                if discovery and discovery.plan and not result.discovery:
+                    # An older or unavailable interpreter cannot turn a correction
+                    # into an operation on a different workflow.
+                    answer, task = only_reads(answer), False
                 if reads_only:
                     answer, task = only_reads(answer), False
                 reply = await self._finish(answer, viewer)
@@ -1914,7 +2073,7 @@ class PlannerFront:
                 seen = reply.model_copy(
                     update={"parts": parts_seen, "trace_id": trace.id, "request": composed}
                 )
-                return seen, task, [as_drafted(p) for p in parts]
+                return TypedAnswer(seen, task, [as_drafted(p) for p in parts], result.discovery)
 
     async def _finish(self, answer: PlannerAnswer, viewer: Principal) -> PlannerReply:
         match answer:

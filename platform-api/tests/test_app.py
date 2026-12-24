@@ -85,6 +85,7 @@ ROUTES = {
     ("POST", "/api/v1/builder/plan"),
     ("POST", "/api/v1/planner/answer"),
     ("POST", "/api/v1/planner/check-part"),
+    ("POST", "/api/v1/planner/drafts"),
     ("GET", "/api/v1/capabilities"),
     ("POST", "/api/v1/agent-use-cases"),
     ("GET", "/api/v1/watchlist"),

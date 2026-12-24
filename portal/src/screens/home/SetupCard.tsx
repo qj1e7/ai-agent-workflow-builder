@@ -100,6 +100,7 @@ import { ASKED_NEXT, partMark, type Mark } from './parts'
 import { approvalStepParts, PUT_IT_BACK, REMOVE_THE_STEP, stepWords } from './approvalStep'
 import { crossParts, PartsList, type Part } from './PartsList'
 import { CardLive, CardUpdated, NewestAnswer, useMainButton } from './primary'
+import { usePlanner } from './ChatProvider'
 import { DraftSaveProblem, SAVED_DRAFTS } from './SavedDrafts'
 import styles from './SetupCard.module.css'
 import { teamPlace, teamTime } from '../workflows/times'
@@ -502,6 +503,8 @@ interface SetupProps {
 
 export function SetupCard({ start, anyBlock = null, correctPlan = null }: SetupProps) {
   const live = useContext(CardLive)
+  const planner = usePlanner()
+  if (planner && !start.draftId && !start.resumed) return <p className="muted">{start.form.name}</p>
   const card = <SettingUp start={start} anyBlock={anyBlock} correctPlan={correctPlan} />
   return (
     <>

@@ -137,6 +137,8 @@ NOT_N8N: Final[dict[tuple[str, str], str]] = {
     ("builder/drafts_http.py", "builder"): "the builder, whose calls to n8n are scanned inside it",
     ("builder/drafted_workflows_http.py", "drafted"): "the drafted workflows, whose calls to n8n "
     "are scanned inside them",
+    ("builder/planner_http.py", "discovery"): "the Planner review service creates an inactive "
+    "draft through the builder, whose calls to n8n are scanned inside it",
     ("builder/service.py", "moves"): "the moves to n8n, whose calls to n8n are scanned inside them",
     ("orchestration/http.py", "orchestrator"): "the orchestrator, whose calls to n8n are scanned "
     "inside it",

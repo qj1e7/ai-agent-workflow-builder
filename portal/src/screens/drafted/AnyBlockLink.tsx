@@ -7,7 +7,7 @@ import { pressOnce, useLatch } from '../../api/latch'
 import { Button } from '../../ui/Button'
 import { useMainButton } from '../home/primary'
 import { useAsker } from '../home/asker'
-import { useShowDraft } from '../home/ChatProvider'
+import { usePlanner, useShowDraft } from '../home/ChatProvider'
 import { useHandOver } from '../home/handOver'
 import { ANY_BLOCK } from './drafted'
 import styles from './Drafted.module.css'
@@ -21,6 +21,7 @@ export function AnyBlockLink({ words, action }: { words: string | null; action?:
   const main = useMainButton()
   const operator = useAsker() === 'operator'
   const show = useShowDraft()
+  const planner = usePlanner()
   const scope = useHandOver()
   const start = useStartDrafting()
   const latch = useLatch()
@@ -28,6 +29,10 @@ export function AnyBlockLink({ words, action }: { words: string | null; action?:
   const [key] = useState(newIdempotencyKey)
   const [problem, setProblem] = useState<string | null>(null)
   if (!operator || words === null || show === null) return null
+  if (planner) {
+    if (main !== 'primary' || planner.plan || !words.trim()) return null
+    return <Button onClick={() => planner.tell('general', words)}>Review this request</Button>
+  }
   const prepare = () => {
     if (start.isPending) return
     const pressed = Date.now()

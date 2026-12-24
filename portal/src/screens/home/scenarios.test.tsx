@@ -122,7 +122,7 @@ function Grab({ onChat }: { onChat: (chat: Chat) => void }) {
  * One person's Home with a fake platform. `chat` draws ChatProvider from the desks as they stand and hands back
  * what the page would call. `act` plays something the person does that needs no provider, such as typing.
  */
-function harness(start: Desks, platform: (request: Request) => Response | Promise<Response>) {
+function harness(start: Desks, platform: (request: Request) => Response | Promise<Response>, discovery = false, recoverDrafts = false) {
   world.dispatched.length = 0
   const queryClient = new QueryClient()
   const seen: Seen[] = []
@@ -144,7 +144,7 @@ function harness(start: Desks, platform: (request: Request) => Response | Promis
       renderToStaticMarkup(
         <QueryClientProvider client={queryClient}>
           <ApiProvider session={session} platformFetch={platformFetch} origin={ORIGIN} baseUrl={ORIGIN}>
-            <ChatProvider initial={desks()}>
+            <ChatProvider initial={desks()} discovery={discovery} recoverDrafts={recoverDrafts}>
               <Grab onChat={(chat) => drawn.push(chat)} />
             </ChatProvider>
           </ApiProvider>
@@ -179,6 +179,328 @@ async function moveOnToChatB(h: ReturnType<typeof harness>): Promise<void> {
   await settle()
   h.act(ALICE, { type: 'typed', text: B_MORE })
 }
+
+describe('a conversation before a draft exists', () => {
+  const plan = {
+    answer: 'discovery', plan_id: 'plan-1', revision: 1, review_id: null, name: 'Release check',
+    message: 'I found Kubernetes on GitHub.', question: 'What should happen next?', why: 'You choose what changes.',
+    field: 'outcome', blocked: false, allow_notice: false, can_pause: false,
+    facts: [{ field: 'source', label: 'GitHub', value: 'kubernetes/kubernetes', note: null }],
+    choices: [], day: null, at: null, zone: 'Asia/Singapore', parts: [], trace_id: null,
+  } as const
+  const reviewed = { ...plan, revision: 2, review_id: 'review-2', question: null, field: null, why: null }
+  const created = { answer: 'discovery_created', use_case_id: 'uc_123', name: 'Release check', parts: [], trace_id: null }
+  const operator = signedIn(ALICE)
+  const initial = { [ALICE]: { ...EMPTY_DESK, text: TASK, thread: { ...EMPTY, chat: CHAT_A } } }
+  const drafts = '/api/v1/planner/drafts'
+  const answer = '/api/v1/planner/answer'
+  const type = (h: ReturnType<typeof harness>, text: string) => h.act(ALICE, { type: 'typed', text })
+
+  it('asks in the same chat and only creates the reviewed revision on an explicit press', async () => {
+    const replies = [plan, reviewed, reviewed, created]
+    const h = harness(initial, () => json(replies.shift()), true)
+    h.chat(operator).sendText()
+    await settle()
+    type(h, 'Open a Jira ticket.')
+    h.chat(operator).sendText()
+    await settle()
+    expect(h.desk(ALICE).panel?.stack).toEqual([{ kind: 'plan', id: plan.plan_id }])
+    type(h, 'yes')
+    h.chat(operator).planner?.create()
+    h.chat(operator).sendText()
+    await settle()
+    expect(h.seen.map(({ path }) => path)).toEqual([answer, answer, answer])
+    expect(h.seen[0]?.body).toEqual({ text: TASK, chat: CHAT_A, discovery: { action: 'message' } })
+    expect(h.seen[1]?.body).toEqual({ text: 'Open a Jira ticket.', chat: CHAT_A, discovery: { action: 'message', plan_id: plan.plan_id, revision: 1 } })
+    expect(h.seen[2]?.body).toMatchObject({ text: 'yes', discovery: { action: 'message', revision: 2 } })
+    const chat = h.chat(operator)
+    chat.planner?.create()
+    chat.planner?.create()
+    await settle()
+    expect(h.seen.slice(3)).toMatchObject([{ path: drafts, method: 'POST', body: { chat: CHAT_A, plan_id: plan.plan_id, revision: 2, review_id: reviewed.review_id } }])
+    expect(h.seen[3]?.key).toBeTruthy()
+    expect(h.chat(operator).planner?.plan).toBeNull()
+    expect(h.desk(ALICE).panel).toBeNull()
+    expect(h.desk(ALICE).thread.messages.at(-1)).toMatchObject({ kind: 'reply', reply: created })
+  })
+
+  it('does not add discovery to an intent, a known draft or an unenrolled chat', async () => {
+    const ordinary = harness(initial, () => json(ANSWER))
+    ordinary.chat(operator).sendText()
+    await settle()
+    expect(ordinary.seen[0]?.body).not.toHaveProperty('discovery')
+    const h = harness(initial, () => json(ANSWER), true)
+    h.chat(operator).send({ intent: 'abilities' }, 'What can you do?', null)
+    await settle()
+    h.chat(operator).send({ drafted_id: DRAFTED_ID, text: 'When does it run?' }, 'When does it run?', null)
+    await settle()
+    expect(h.seen).toHaveLength(2)
+    for (const sent of h.seen) expect(sent.body).not.toHaveProperty('discovery')
+  })
+
+  it('does not mix a fresh request with the release of a previous draft', async () => {
+    const draft = { ...DRAFT_STARTED, draft_focus: { drafted_id: DRAFTED_ID, revision: 1 } }
+    const previous = answeredIn(EMPTY, TASK, draft)
+    const h = harness({ [ALICE]: { ...EMPTY_DESK, thread: previous, text: B_TASK } }, () => json(plan), true)
+    h.chat(operator).openPanel({ kind: 'draft', id: DRAFTED_ID }, null)
+    h.chat(operator).closePanel()
+    h.chat(operator).sendText()
+    await settle()
+    expect(h.seen[0]?.body).toMatchObject({ text: B_TASK, discovery: { action: 'message' } })
+    expect(h.seen[0]?.body).not.toHaveProperty('release_plan')
+  })
+
+  it('can refresh after a first message conflicts without a local plan', async () => {
+    const responses = [json({}, 409), json(reviewed)]
+    const h = harness(initial, () => responses.shift() ?? json({}, 500), true)
+    h.chat(operator).sendText()
+    await settle()
+    expect(h.chat(operator).planner?.review?.kind).toBe('stale')
+    expect(h.chat(operator).planner?.plan).toBeNull()
+    h.chat(operator).planner?.tell('refresh', 'Refresh my plan.')
+    await settle()
+    expect(h.seen[1]?.body).toEqual({ text: 'Refresh my plan.', chat: CHAT_A, discovery: { action: 'refresh' } })
+    expect(h.chat(operator).text).toBe(TASK)
+    expect(h.chat(operator).planner?.canCreate).toBe(false)
+  })
+
+  it('preserves unsent words through a helper, a stale review and a refresh', async () => {
+    const responses = [
+      json(plan), json(reviewed), json({}, 409),
+      json({ ...reviewed, revision: 3, review_id: 'review-3' }),
+      json({ ...reviewed, revision: 4, review_id: 'review-4' }), json(created),
+    ]
+    const h = harness(initial, () => responses.shift() ?? json({}, 500), true)
+    h.chat(operator).sendText()
+    await settle()
+    type(h, 'I also need a change.')
+    h.chat(operator).planner?.tell('project', 'OPS')
+    await settle()
+    h.chat(operator).planner?.create()
+    expect(h.seen).toHaveLength(2)
+    expect(h.seen[1]?.body).toMatchObject({ text: 'OPS', discovery: { action: 'project', revision: 1 } })
+    expect(h.chat(operator).text).toBe('I also need a change.')
+    h.chat(operator).sendText()
+    await settle()
+    expect(h.chat(operator).planner?.review?.kind).toBe('stale')
+    expect(h.chat(operator).text).toBe('I also need a change.')
+    h.chat(operator).planner?.create()
+    h.chat(operator).sendText()
+    expect(h.seen).toHaveLength(3)
+    h.chat(operator).planner?.tell('refresh', 'Refresh my plan.')
+    await settle()
+    expect(h.seen[3]?.body).toMatchObject({ discovery: { action: 'refresh', revision: 2 } })
+    expect(h.chat(operator).text).toBe('I also need a change.')
+    h.chat(operator).sendText()
+    await settle()
+    h.chat(operator).planner?.create()
+    await settle()
+    expect(h.seen.filter(request => request.path === drafts).map(request => request.body)).toEqual([
+      { chat: CHAT_A, plan_id: plan.plan_id, revision: 4, review_id: 'review-4' },
+    ])
+  })
+
+  it('holds the same operation after a lost draft receipt and ignores a second press', async () => {
+    const receipt = later()
+    const responses = [() => json(reviewed), lost, () => receipt.promise]
+    const h = harness(initial, () => responses.shift()?.() ?? json({}, 500), true)
+    h.chat(operator).sendText()
+    await settle()
+    h.chat(operator).planner?.create()
+    await settle()
+    expect(h.chat(operator).planner?.review?.kind).toBe('unknown')
+    h.chat(operator).closePanel()
+    h.chat(operator).openPanel({ kind: 'plan', id: plan.plan_id }, null)
+    const retry = h.chat(operator)
+    retry.planner?.create()
+    retry.planner?.create()
+    await settle()
+    expect(h.seen).toHaveLength(3)
+    expect(h.seen[2]).toEqual(h.seen[1])
+    expect(h.seen[2]?.key).toBeTruthy()
+    expect(h.chat(operator).planner?.review?.kind).toBe('creating')
+    receipt.settle(json(created))
+    await settle()
+    expect(h.chat(operator).planner?.plan).toBeNull()
+    expect(h.desk(ALICE).thread.messages.filter(m => m.kind === 'reply' && m.reply.answer === 'discovery_created')).toHaveLength(1)
+  })
+
+  it('offers to resume after reload, then refreshes by chat only when asked', async () => {
+    const h = harness({}, () => json(reviewed), true)
+    h.act(ALICE, { type: 'recover_plan', reference: { chat: CHAT_A, press: null } })
+    expect(h.chat(operator).planner?.review?.kind).toBe('resume')
+    h.chat(operator).planner?.create()
+    await settle()
+    expect(h.seen).toHaveLength(0)
+    h.chat(operator).planner?.tell('refresh', 'Refresh my plan.')
+    await settle()
+    expect(h.seen[0]?.body).toEqual({ chat: CHAT_A, text: 'Refresh my plan.', discovery: { action: 'refresh' } })
+    expect(h.chat(operator).planner?.plan?.revision).toBe(2)
+    expect(h.chat(operator).planner?.canCreate).toBe(true)
+  })
+
+  it('checks a lost receipt after reload with the original operation, never automatically', async () => {
+    const h = harness({}, () => json(created), true)
+    const press = {
+      scope: ALICE, key: 'original-press',
+      body: { chat: CHAT_A, plan_id: plan.plan_id, revision: 2, review_id: reviewed.review_id },
+    }
+    h.act(ALICE, { type: 'recover_plan', reference: { chat: CHAT_A, press } })
+    expect(h.chat(operator).planner?.review?.kind).toBe('unknown')
+    h.chat(operator).planner?.tell('refresh', 'Refresh my plan.')
+    await settle()
+    expect(h.seen).toHaveLength(0)
+    h.chat(operator).planner?.create()
+    await settle()
+    expect(h.seen).toEqual([{ path: drafts, method: 'POST', key: press.key, body: press.body }])
+    expect(h.chat(operator).planner?.review).toBeNull()
+    expect(h.chat(operator).thread.messages.at(-1)).toMatchObject({ kind: 'reply', reply: created })
+  })
+
+  it('can recover an endorsed draft when enrollment stops without enabling another plan', async () => {
+    const h = harness({}, () => json(created), false, true)
+    const press = {
+      scope: ALICE, key: 'original-press',
+      body: { chat: CHAT_A, plan_id: plan.plan_id, revision: 2, review_id: reviewed.review_id },
+    }
+    h.act(ALICE, { type: 'recover_plan', reference: { chat: CHAT_A, press } })
+    const chat = h.chat(operator)
+    expect(chat.planner?.review?.kind).toBe('unknown')
+    expect(chat.planner?.canCreate).toBe(false)
+    chat.planner?.tell('refresh', 'Refresh my plan.')
+    await settle()
+    expect(h.seen).toHaveLength(0)
+    chat.planner?.create()
+    await settle()
+    expect(h.seen).toEqual([{ path: drafts, method: 'POST', key: press.key, body: press.body }])
+    expect(h.chat(operator).thread.messages.at(-1)).toMatchObject({ kind: 'reply', reply: created })
+    expect(h.chat(operator).planner).toBeNull()
+  })
+
+  it('never resumes ordinary planning or offers a new endorsement in recovery only mode', async () => {
+    const h = harness({}, () => json({}, 409), false, true)
+    h.act(ALICE, { type: 'recover_plan', reference: { chat: CHAT_A, press: null } })
+    expect(h.chat(operator).planner).toBeNull()
+    const press = {
+      scope: ALICE, key: 'original-press',
+      body: { chat: CHAT_A, plan_id: plan.plan_id, revision: 2, review_id: reviewed.review_id },
+    }
+    h.act(ALICE, { type: 'review', chat: CHAT_A, review: { kind: 'unknown', press } })
+    h.chat(operator).planner?.create()
+    await settle()
+    const chat = h.chat(operator)
+    expect(chat.planner?.review?.kind).toBe('unavailable')
+    chat.planner?.tell('refresh', 'Refresh my plan.')
+    chat.planner?.create()
+    await settle()
+    expect(h.seen).toHaveLength(1)
+    chat.newChat()
+    expect(h.chat(operator).planner).toBeNull()
+  })
+
+  it.each(['created', 'stale', 'unknown'])('keeps a late %s draft receipt with the original person after Act as changes', async outcome => {
+    const actAs = createActAs(null)
+    const session = withActAs(signedIn(ALICE), actAs)
+    const receipt = later()
+    const h = harness(initial, request => pathOf(request).path === drafts ? receipt.promise : json(reviewed), true)
+    h.chat(session).sendText()
+    await settle()
+    h.chat(session).planner?.create()
+    await settle()
+    expect(h.chat(session).planner?.review?.kind).toBe('creating')
+    actAs.choose('carol')
+    expect(h.chat(session).planner).toMatchObject({ plan: null, review: null, canCreate: false })
+    receipt.settle(outcome === 'created' ? json(created) : outcome === 'stale' ? json({}, 409) : new TypeError('Connection lost'))
+    await settle()
+    expect(h.desk(session.cacheScope())).toEqual(EMPTY_DESK)
+    expect(h.chat(session).planner).toMatchObject({ plan: null, review: null, canCreate: false })
+    actAs.choose(null)
+    if (outcome === 'created') expect(h.chat(session).thread.messages.at(-1)).toMatchObject({ kind: 'reply', reply: created })
+    else expect(h.chat(session).planner?.review?.kind).toBe(outcome)
+  })
+
+  it('rejects a queued endorsement if the account changed before dispatch', async () => {
+    const actAs = createActAs(null)
+    const session = withActAs(signedIn(ALICE), actAs)
+    const h = harness(initial, () => json(reviewed), true)
+    h.chat(session).sendText()
+    await settle()
+    const original = h.chat(session)
+    actAs.choose('carol')
+    original.planner?.create()
+    await settle()
+    expect(h.seen.map(entry => entry.path)).toEqual([answer])
+    expect(h.chat(session).planner).toMatchObject({ plan: null, review: null, canCreate: false })
+    actAs.choose(null)
+    expect(h.chat(session).planner?.review?.kind).toBe('stale')
+  })
+
+  it('reopens a changed prerequisite without endorsing the previous version again', async () => {
+    const h = harness(initial, request => json(pathOf(request).path === drafts ? { ...plan, revision: 3, field: 'project', blocked: true } : reviewed), true)
+    h.chat(operator).sendText()
+    await settle()
+    h.chat(operator).planner?.create()
+    await settle()
+    expect(h.chat(operator).planner?.plan?.field).toBe('project')
+    h.chat(operator).planner?.create()
+    await settle()
+    expect(h.seen.filter(request => request.path === drafts)).toHaveLength(1)
+  })
+
+  it('allows a correction, notice permission or cancellation only as a turn on the current plan', async () => {
+    const replies = [{ ...plan, field: 'notice' }, { ...reviewed, allow_notice: true }, { ...plan, revision: 3, field: 'notice' }, ANSWER]
+    const h = harness(initial, () => json(replies.shift()), true)
+    h.chat(operator).sendText()
+    await settle()
+    h.chat(operator).planner?.tell('allow_notice', 'Only the Teams approval notice.')
+    await settle()
+    h.chat(operator).planner?.edit('Schedule', 'schedule')
+    h.chat(operator).planner?.create()
+    h.chat(operator).planner?.tell('schedule', 'Every Monday at 09:00')
+    await settle()
+    expect(h.chat(operator).planner?.plan?.allow_notice).toBe(false)
+    h.chat(operator).planner?.tell('cancel', 'Discard this plan.')
+    await settle()
+    expect(h.chat(operator).planner?.plan).toBeNull()
+    expect(h.seen.map(request => request.path)).toEqual([answer, answer, answer, answer])
+    expect(h.seen[1]?.body).toMatchObject({ discovery: { action: 'allow_notice', revision: 1 } })
+    expect(h.seen[2]?.body).toMatchObject({ discovery: { action: 'schedule', revision: 2 } })
+    expect(h.seen[3]?.body).toMatchObject({ discovery: { action: 'cancel', revision: 3 } })
+  })
+
+  it('keeps words typed while waiting and leaves old reviews behind on a change of target', async () => {
+    const reply = later()
+    const h = harness(initial, () => reply.promise, true)
+    h.chat(operator).sendText()
+    type(h, 'Actually, Mondays.')
+    reply.settle(json(reviewed))
+    await settle()
+    expect(h.chat(operator).text).toBe('Actually, Mondays.')
+    expect(h.chat(operator).planner?.canCreate).toBe(false)
+    type(h, '')
+    h.chat(operator).openPanel({ kind: 'workflow', id: 'existing' }, null)
+    h.chat(operator).closePanel()
+    expect(h.chat(operator).planner?.plan).toBeNull()
+    h.chat(operator).planner?.create()
+    await settle()
+    expect(h.seen).toHaveLength(1)
+  })
+
+  it('does not restore a stale review when an outstanding creation resolves in a new chat', async () => {
+    const receipt = later()
+    const h = harness(initial, request => pathOf(request).path === drafts ? receipt.promise : json(reviewed), true)
+    h.chat(operator).sendText()
+    await settle()
+    h.chat(operator).planner?.create()
+    h.chat(operator).newChat()
+    type(h, B_TASK)
+    receipt.settle(json(reviewed))
+    await settle()
+    expect(h.chat(operator).text).toBe(B_TASK)
+    expect(h.chat(operator).thread.messages).toEqual([])
+    expect(h.chat(operator).planner?.plan).toBeNull()
+  })
+})
 
 describe('C04: a question while a draft is open for changes', () => {
   it.each([

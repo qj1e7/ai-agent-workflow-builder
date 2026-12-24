@@ -11,6 +11,7 @@ from urllib.parse import parse_qs, urlparse
 
 REPO = "langchain-ai/langgraph"
 REDIS = "redis/redis"
+KUBERNETES = "kubernetes/kubernetes"
 FASTAPI = "fastapi/fastapi"
 N8N = "n8n-io/n8n"
 TERRAFORM = "hashicorp/terraform"
@@ -131,6 +132,7 @@ RELEASES_BY_REPO: dict[str, list[dict[str, Any]]] = {
     N8N: build_releases(N8N, N8N_TAGS, LATEST_PUBLISHED - timedelta(days=3)),
     TERRAFORM: build_releases(TERRAFORM, TERRAFORM_TAGS, LATEST_PUBLISHED - timedelta(days=4)),
     OPENTOFU: build_releases(OPENTOFU, OPENTOFU_TAGS, LATEST_PUBLISHED - timedelta(days=5)),
+    KUBERNETES: build_releases(KUBERNETES, ["v1.34.1", "v1.34.0"], LATEST_PUBLISHED),
     CPYTHON: [],
     PLANTED: planted_releases(),
     HTTPX: build_releases(HTTPX, HTTPX_TAGS, LATEST_PUBLISHED - timedelta(days=6)),
@@ -147,10 +149,18 @@ SEARCHABLE: dict[str, tuple[str, int]] = {
 }
 """What GitHub's repository search finds: each repository's description and stars."""
 ID_OF = {
-    repo: 700_001 + index
-    for index, repo in enumerate(sorted({*RELEASES_BY_REPO, *SEARCHABLE, *RENAMED.values()}))
+    PLANTED: 700_001,
+    HTTPX: 700_002,
+    FASTAPI: 700_003,
+    TERRAFORM: 700_004,
+    REPO: 700_005,
+    N8N: 700_006,
+    OPENTOFU: 700_007,
+    CPYTHON: 700_008,
+    REDIS: 700_009,
+    KUBERNETES: 700_010,
 }
-"""GitHub's own id for each repository, which stays the same through a rename."""
+"""GitHub keeps an id across renames. Adding another fixture must keep existing ids too."""
 RELEASES_PATH = re.compile(r"^/repos/([^/]+)/([^/]+)/releases/?$")
 REPO_PATH = re.compile(r"^/repos/([^/]+)/([^/]+)/?$")
 BY_ID_PATH = re.compile(r"^/repositories/(\d+)(/releases)?/?$")
@@ -289,7 +299,7 @@ def make_handler(state: State) -> type[BaseHTTPRequestHandler]:
                 return
             auth = self.headers.get("Authorization")
             token = None if auth is None else auth.removeprefix("Bearer ")
-            if token not in (None, GOOD_TOKEN, EXPIRING_TOKEN):
+            if token not in (None, READER_TOKEN, GOOD_TOKEN, EXPIRING_TOKEN):
                 self.send_json(401, {"message": "Bad credentials"})
                 return
             limit = 60 if token is None else 5000

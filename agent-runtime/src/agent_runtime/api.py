@@ -66,6 +66,7 @@ from agent_runtime.contract import (
     WorkflowDraftRequest,
     WorkflowDraftResult,
 )
+from agent_runtime.discovery import discovery_context, discovery_turn, general_reading
 from agent_runtime.draft_stream import DRAFT_STREAM, draft_stream
 from agent_runtime.drafter_knowledge import Knowledge, KnowledgeAt, N8nMcp, knowledge_at
 from agent_runtime.drafting import choose_agents, draft_card
@@ -764,7 +765,10 @@ def create_app(
             noting() as failed,
         ):
             traced, verify = clock.bound(turn.models(chat)), clock.bound(turn.models(verifier))
-            if config.planner_mode == "ai_led":
+            context = discovery_context(body)
+            if context and (reading := discovery_turn(body, context, traced)):
+                result, fell_back = reading, None
+            elif config.planner_mode == "ai_led":
                 done = led(body, traced, verify_with=verify)
                 result, fell_back = done.result, done.fell_back
             else:
@@ -776,6 +780,8 @@ def create_app(
                     read_timeout=config.planner_read_timeout,
                 )
                 fell_back = None
+            if context and context.plan is None:
+                result = general_reading(result, body.task, context.zone)
             turn.answered(result, fell_back)
         if isinstance(result, ModelProblem):
             # Only a failed reading ends a turn in a model problem: every later call has a fallback.

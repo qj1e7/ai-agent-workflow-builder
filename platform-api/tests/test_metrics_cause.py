@@ -62,6 +62,8 @@ PLACES: dict[str, frozenset[Cause]] = {
     "builder/http.py plan_task 503": CALLED,
     "builder/http.py create_agent_use_case 503": CALLED,
     "builder/lifecycle_http.py refused_in_n8n 503": CONNECTED,
+    "builder/planner_http.py answer 503": CALLED,
+    "builder/planner_http.py create_reviewed_draft 503": CALLED,
     "builder/planner_http.py check_part 503": CALLED,
     "builder/planner_http.py capabilities 503": CALLED,
     "builder/refine_http.py _here 503": OURS,
@@ -165,7 +167,7 @@ def test_every_place_that_picks_a_5xx_has_its_cause_decided():
         if (picked := picked_5xx(node, parent)) is not None
     }
     assert found == PLACES.keys() | NOT_COUNTED.keys() | NOT_A_STATUS
-    assert len(PLACES) == 40
+    assert len(PLACES) == 42
     assert not [place for place in PLACES if place.endswith(" 500")], "a 500 is never picked"
 
 

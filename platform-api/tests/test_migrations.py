@@ -1634,7 +1634,7 @@ def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
             assert "fix_rel_c1" in said and "fix_rel_d1" in said
             assert "fix_rel_c2" not in said and "fix_rel_d2" not in said
             assert conn.execute("SELECT version_num FROM builder.alembic_version").fetchone() == (
-                "0077",
+                "0078",
             )
             assert conn.execute(
                 "SELECT count(*) FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'"
@@ -2377,6 +2377,40 @@ def test_builder_migration_0076_preserves_existing_turns_and_only_accepts_plan_o
         finally:
             upgrade("builder", postgres.owner)
             conn.execute("DELETE FROM builder.planner_task_states WHERE chat = %s", (chat,))
+
+
+def test_planner_discovery_is_separate_from_old_chats_and_belongs_to_builder(
+    postgres: PostgresUrls,
+):
+    tables = ("planner_discovery", "planner_turns", "planner_receipts")
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute(
+                "INSERT INTO builder.planner_task_states (person, acting_as, chat, request, kind,"
+                " version, last_message_at) VALUES ('alice', 'alice', 'legacy', 'Ask', 'question',"
+                " 1, %s)",
+                (NOW,),
+            )
+            downgrade("builder", postgres.owner, "0077")
+            for table in tables:
+                assert conn.execute("SELECT to_regclass(%s)", (f"builder.{table}",)).fetchone() == (
+                    None,
+                )
+        finally:
+            upgrade("builder", postgres.owner)
+        assert conn.execute(
+            "SELECT request FROM builder.planner_task_states WHERE chat = 'legacy'"
+        ).fetchone() == ("Ask",)
+        conn.execute("DELETE FROM builder.planner_task_states WHERE chat = 'legacy'")
+
+    for table in tables:
+        with psycopg.connect(postgres.contexts.builder) as builder:
+            assert builder.execute(f"SELECT count(*) FROM builder.{table}").fetchone() == (0,)
+        with (
+            psycopg.connect(postgres.contexts.orchestration) as other,
+            pytest.raises(psycopg.errors.InsufficientPrivilege),
+        ):
+            other.execute(f"SELECT count(*) FROM builder.{table}")
 
 
 def test_builder_migration_0077_never_opens_a_question_from_an_old_turn(postgres: PostgresUrls):

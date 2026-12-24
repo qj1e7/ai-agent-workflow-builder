@@ -242,12 +242,19 @@
   resize: none;
 }
 
+.returnToPlan {
+  display: grid;
+  gap: var(--space-3);
+  margin-block: var(--space-3);
+}
+
 .composer textarea:read-only {
   color: var(--muted);
 }
 
 .composer textarea::placeholder {
   overflow: hidden;
+  color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -309,6 +316,11 @@
   transform: scale(0.95);
 }
 
+.send[data-quiet] {
+  background: var(--action-pale);
+  color: var(--action);
+}
+
 .send[aria-disabled='true'] {
   background: var(--active);
   color: var(--muted);
@@ -316,7 +328,7 @@
 }
 
 @media (hover: hover) and (pointer: fine) {
-  .send:hover:not([aria-disabled='true']) {
+  .send:hover:not([aria-disabled='true'], [data-quiet]) {
     background: var(--primary-hover);
   }
 }
@@ -430,6 +442,18 @@
 }
 
 .words > p {
+  white-space: pre-line;
+  overflow-wrap: anywhere;
+}
+
+.conversation {
+  display: grid;
+  gap: 6px;
+  min-width: 0;
+  max-width: 70ch;
+  padding-top: 2px;
+  font-size: var(--fs-h3);
+  line-height: 1.55;
   white-space: pre-line;
   overflow-wrap: anywhere;
 }
@@ -802,6 +826,31 @@
   min-height: 0;
 }
 
+.planBar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  padding: 16px 22px 8px;
+  background: var(--surface);
+}
+
+.planBar h1 {
+  font-size: var(--fs-pane-title);
+  overflow-wrap: anywhere;
+}
+
+@media (max-width: 640px) {
+  .planBar {
+    padding: 12px 16px 6px;
+  }
+
+  .planBar h1 {
+    font-size: var(--fs-h2);
+  }
+}
+
 .chatScroll {
   position: relative;
   flex: 1 1 0;
@@ -878,6 +927,60 @@
 
   .chatDock .dock {
     padding: 10px 16px 16px;
+  }
+}
+
+@media (max-width: 900px) and (max-height: 650px) {
+  .planBar {
+    gap: var(--space-1);
+    padding-block: 6px;
+  }
+
+  .planBar h1 {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+
+  .planBar ~ .chatDock .dock {
+    gap: var(--space-2);
+    padding-block: 8px;
+  }
+
+  .planBar ~ .chatDock .composer {
+    padding-block: 8px;
+  }
+
+  .planBar ~ .chatDock textarea {
+    min-height: 32px;
+    max-height: clamp(32px, 16dvh, 120px);
+  }
+}
+
+@media (max-width: 360px) {
+  .planBar ~ .chatDock button + .examples svg {
+    display: none;
+  }
+}
+
+@media (min-width: 480px) and (max-width: 900px) and (max-height: 500px) {
+  .planBar,
+  .planBar ~ .chatDock .composer {
+    flex-wrap: nowrap;
+  }
+
+  .planBar h1,
+  .planBar ~ .chatDock textarea {
+    flex: 1 1 0;
+    min-width: 0;
+  }
+
+  .planBar > :last-child {
+    width: auto;
+  }
+
+  .planBar ~ .chatDock textarea {
+    max-height: 42px;
   }
 }
 

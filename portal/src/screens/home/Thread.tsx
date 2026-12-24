@@ -65,9 +65,10 @@ function ReplyBody({ message, now, page, say, about, focus, again, update }: { u
   const sentence = replaced ? null : direct ?? sayOf(reply, asker, open === undefined ? undefined : { plan: null, matches: [], open }, again, update)
   useSaidOnce(readOut(reply, sentence), say)
   const words = direct !== null || wordsOnly(reply, asker)
+  const conversation = reply.answer === 'discovery' || reply.answer === 'discovery_created'
   return (
-    <div className={words ? styles['words'] : styles['cards']}>
-      {words ? (
+    <div className={conversation ? styles['conversation'] : words ? styles['words'] : styles['cards']}>
+      {words && !conversation ? (
         <span className={styles['who']}>
           Planner<span className="visually-hidden">:</span>
         </span>

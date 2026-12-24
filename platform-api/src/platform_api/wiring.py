@@ -35,6 +35,9 @@ from platform_api.builder.deploys import (
     Systems,
 )
 from platform_api.builder.deploys import TELL_NONE as TELL_NOT_SET_UP
+from platform_api.builder.discovery import Discovery
+from platform_api.builder.discovery_lookup import DiscoveryLookup
+from platform_api.builder.discovery_store import DiscoveryStore
 from platform_api.builder.draft_tests import DraftTests
 from platform_api.builder.drafted_workflows import DraftedWorkflows
 from platform_api.builder.fix_parts import FixLayouts, FixParts
@@ -140,7 +143,12 @@ from platform_api.orchestration.dispatch import (
     identity_of,
 )
 from platform_api.orchestration.ended_tests import EndedTestRuns, KeptExecutions
-from platform_api.orchestration.jira import JiraUnavailable, JiraWriteConnector, jira_site
+from platform_api.orchestration.jira import (
+    JiraError,
+    JiraUnavailable,
+    JiraWriteConnector,
+    jira_site,
+)
 from platform_api.orchestration.jira_rest import JiraAuth, JiraRestAdapter
 from platform_api.orchestration.jira_tickets import JiraTickets, JqlSearch
 from platform_api.orchestration.key_tests import WAITS_SECONDS as KEY_TEST_WAITS
@@ -1530,6 +1538,36 @@ async def build(settings: Settings) -> Services:
     fix_layouts = FixLayouts(
         facts, n8n.drafts, settings.public_base_url, settings.team_time_zone.key
     )
+
+    async def ticket_projects() -> Mapping[str, str] | None:
+        # Check the account that would create a ticket, even when the separate read
+        # key has a different scope. Never use the list cached for displaying settings.
+        try:
+            return {project.key: project.name for project in await jira.projects()}
+        except JiraError:
+            return None
+
+    # Even after rollout stops, guard chats with an open plan and recover
+    # existing receipts. Only a new chat may return to the earlier flow.
+    lookup = DiscoveryLookup(
+        builder,
+        watchlist,
+        github,
+        ticket_projects,
+        connections,
+        approval_control,
+        settings.team_time_zone.key,
+        layout_ready=n8n.drafts is not None,
+        routes=settings.planner_discovery_routes,
+    )
+    discovery = Discovery(
+        DiscoveryStore(db),
+        lookup,
+        drafted,
+        planner_tasks or TaskStates(db),
+        settings.planner_discovery_operators,
+        enabled=settings.planner_discovery and planner_tasks is not None,
+    )
     return Services(
         settings=settings,
         db=db,
@@ -1550,6 +1588,7 @@ async def build(settings: Settings) -> Services:
             ready_here=ready_here,
             task_states=planner_tasks,
             approval_control=approval_control,
+            discovery=discovery,
         ),
         cause_finder=RunCauses(db, model_settings, agents, RunsInN8n(db, n8n.landing)),
         simulation_model=simulation_model,

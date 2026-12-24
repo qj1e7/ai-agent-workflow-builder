@@ -1,5 +1,6 @@
 import { UserManager, WebStorageStateStore } from 'oidc-client-ts'
 import type { OidcSignIn } from './config'
+import { forgetPlan } from './plannerSession'
 import { EXPIRED, SIGNED_IN, SIGNED_OUT, SignedOut, type Boot, type OidcSession, type SessionStatus } from './session'
 
 export const CALLBACK_PATH = '/auth/callback'
@@ -66,6 +67,7 @@ export function createOidcSession(client: OidcClient, user: OidcUser | null, ini
 
   function become(next: SessionStatus): void {
     if (next === status) return
+    if (next.kind === 'signed-out' || next.kind === 'expired') forgetPlan()
     status = next
     for (const listener of listeners) listener()
   }
@@ -130,6 +132,7 @@ export function createOidcSession(client: OidcClient, user: OidcUser | null, ini
     signIn: (returnTo) => client.signinRedirect({ state: { returnTo } }),
     signOut: async () => {
       signingOut = true
+      forgetPlan()
       try {
         await renewing
         await client.signoutRedirect()

@@ -1,0 +1,132 @@
+.helper {
+  display: inline-flex;
+  align-self: center;
+  align-items: center;
+  gap: var(--space-2);
+  min-height: 39px;
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: var(--r-sm);
+  background: var(--action-pale);
+  color: var(--action-hover);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-button);
+}
+
+.helper:hover,
+.choices button:hover {
+  border-color: var(--action-edge);
+  background: var(--action-pale);
+}
+
+.dialog {
+  width: min(32rem, calc(100% - 24px));
+  max-height: calc(100dvh - 32px);
+  padding: clamp(16px, 4vw, 24px);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  border: 1px solid var(--line);
+  border-radius: var(--r-lg);
+  box-shadow: var(--shadow-dialog);
+  background: var(--surface);
+  color: var(--ink);
+  overflow-wrap: anywhere;
+}
+
+.dialog::backdrop {
+  background: var(--scrim);
+}
+
+.head,
+.actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.head {
+  justify-content: space-between;
+  margin-bottom: var(--space-4);
+}
+
+.actions {
+  justify-content: flex-end;
+}
+
+.schedule,
+.input,
+.choices {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+}
+
+.schedule {
+  gap: var(--space-4);
+}
+
+.input {
+  gap: 6px;
+  font-weight: var(--fw-form);
+}
+
+.input input,
+.input select {
+  min-width: 0;
+  width: 100%;
+  min-height: 44px;
+  padding: 8px 10px;
+  border: 1px solid var(--edge);
+  border-radius: var(--r-sm);
+  color: var(--ink);
+  background: var(--surface);
+  font-size: var(--fs-input);
+  font-weight: var(--fw-regular);
+}
+
+.input span,
+.input + p {
+  color: var(--muted);
+  font-size: var(--fs-small);
+  font-weight: var(--fw-regular);
+}
+
+.input + p {
+  margin-top: var(--space-1);
+}
+
+.choices {
+  gap: var(--space-2);
+  margin-top: var(--space-3);
+}
+
+.choices button {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  width: 100%;
+  min-height: 48px;
+  padding: 10px 12px;
+  border: 1px solid var(--stroke);
+  border-radius: var(--r-md);
+  background: var(--surface);
+  text-align: start;
+  font-weight: var(--fw-button);
+}
+
+.choices svg {
+  flex: none;
+}
+
+.examples li {
+  padding-block: var(--space-3);
+  border-bottom: 1px solid var(--line);
+}
+
+@media (max-width: 640px) {
+  .helper {
+    min-height: 44px;
+    padding-inline: 6px;
+  }
+}

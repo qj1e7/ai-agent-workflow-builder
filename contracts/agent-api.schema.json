@@ -627,6 +627,17 @@
           "title": "Changed",
           "type": "array"
         },
+        "discovery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiscoveryReading"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "parts": {
           "description": "Every clause of the request, in order, with what happened to it. None is dropped. Thanks and please get no part.",
           "items": {
@@ -1904,6 +1915,281 @@
         }
       },
       "title": "DidntFollowAnswer",
+      "type": "object"
+    },
+    "DiscoveryContext": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiscoveryPlan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "zone": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Zone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zone"
+      ],
+      "title": "DiscoveryContext",
+      "type": "object"
+    },
+    "DiscoveryPlan": {
+      "additionalProperties": false,
+      "description": "What the person asked for. Only the platform can check it and issue a review.",
+      "properties": {
+        "after_ticket": {
+          "default": false,
+          "title": "After Ticket",
+          "type": "boolean"
+        },
+        "ambiguous_time": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[1-9]|1[0-2])(?::[0-5]\\d)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ambiguous Time"
+        },
+        "ask": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ask"
+        },
+        "at": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At"
+        },
+        "day": {
+          "anyOf": [
+            {
+              "enum": [
+                "manual",
+                "every_day",
+                "weekdays",
+                "weekly",
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Day"
+        },
+        "details": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Details"
+        },
+        "issues": {
+          "additionalProperties": {
+            "maxLength": 600,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxProperties": 16,
+          "propertyNames": {
+            "maxLength": 40,
+            "minLength": 1
+          },
+          "title": "Issues",
+          "type": "object"
+        },
+        "kind": {
+          "enum": [
+            "release",
+            "reminder",
+            "general"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "no_jira": {
+          "default": false,
+          "title": "No Jira",
+          "type": "boolean"
+        },
+        "no_teams": {
+          "default": false,
+          "title": "No Teams",
+          "type": "boolean"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "enum": [
+                "ticket",
+                "notify",
+                "both"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outcome"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project"
+        },
+        "request": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Request",
+          "type": "string"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subject"
+        },
+        "team_channel": {
+          "default": false,
+          "title": "Team Channel",
+          "type": "boolean"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        }
+      },
+      "required": [
+        "kind",
+        "request"
+      ],
+      "title": "DiscoveryPlan",
+      "type": "object"
+    },
+    "DiscoveryReading": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        },
+        "plan": {
+          "$ref": "#/$defs/DiscoveryPlan"
+        },
+        "side": {
+          "default": false,
+          "title": "Side",
+          "type": "boolean"
+        },
+        "uncertain": {
+          "default": false,
+          "title": "Uncertain",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "plan"
+      ],
+      "title": "DiscoveryReading",
       "type": "object"
     },
     "DraftApproval": {
@@ -3906,6 +4192,17 @@
           "anyOf": [
             {
               "$ref": "#/$defs/CurrentPlan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "discovery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiscoveryContext"
             },
             {
               "type": "null"

@@ -208,45 +208,49 @@ class TaskStates:
                 )
                 if not await current.fetchone():
                     return None
-            row = await (
-                await uow.conn.execute(
-                    "INSERT INTO builder.planner_task_states AS s (person, acting_as, chat,"
-                    " request, kind, software, offered, answer, current_plan, version,"
-                    " last_message_at, draft_origin_version)"
-                    " VALUES (%(person)s, %(acting_as)s, %(chat)s, %(request)s, %(kind)s,"
-                    " %(software)s, %(offered)s, %(answer)s, %(plan)s, 1, %(at)s,"
-                    " CASE WHEN %(started)s THEN 1 END)"
-                    " ON CONFLICT (person, acting_as, chat) DO UPDATE SET"
-                    " request = EXCLUDED.request, kind = EXCLUDED.kind,"
-                    " software = EXCLUDED.software, offered = EXCLUDED.offered,"
-                    " answer = EXCLUDED.answer, current_plan = EXCLUDED.current_plan,"
-                    " version = s.version + 1,"
-                    " draft_origin_version = CASE WHEN %(started)s THEN s.version + 1 END,"
-                    " last_message_at = EXCLUDED.last_message_at"
-                    " WHERE s.version = %(read)s"
-                    " RETURNING version",
-                    {
-                        "person": owner.person,
-                        "acting_as": owner.acting_as,
-                        "chat": owner.chat,
-                        "request": state.request,
-                        "kind": state.kind,
-                        "software": state.software,
-                        "offered": list(state.offered),
-                        "answer": state.answer,
-                        "plan": Jsonb(state.plan.model_dump(exclude={"approval"}))
-                        if state.plan is not None
-                        else None,
-                        "at": read.at,
-                        "read": read.version,
-                        "started": state.started_here and isinstance(state.plan, DraftFocus),
-                    },
-                )
-            ).fetchone()
-            # The person's own states past their two hours are followed no more.
+            return await self.keep_in(uow, read, state)
+
+    async def keep_in(self, uow: UnitOfWork, read: TaskRead, state: TaskState) -> int | None:
+        """Keep the turn in its caller's transaction so a draft and its focus commit together."""
+        owner = read.owner
+        row = await (
             await uow.conn.execute(
-                "DELETE FROM builder.planner_task_states"
-                " WHERE person = %s AND last_message_at <= %s",
-                (owner.person, uow.now - LASTS),
+                "INSERT INTO builder.planner_task_states AS s (person, acting_as, chat,"
+                " request, kind, software, offered, answer, current_plan, version,"
+                " last_message_at, draft_origin_version)"
+                " VALUES (%(person)s, %(acting_as)s, %(chat)s, %(request)s, %(kind)s,"
+                " %(software)s, %(offered)s, %(answer)s, %(plan)s, 1, %(at)s,"
+                " CASE WHEN %(started)s THEN 1 END)"
+                " ON CONFLICT (person, acting_as, chat) DO UPDATE SET"
+                " request = EXCLUDED.request, kind = EXCLUDED.kind,"
+                " software = EXCLUDED.software, offered = EXCLUDED.offered,"
+                " answer = EXCLUDED.answer, current_plan = EXCLUDED.current_plan,"
+                " version = s.version + 1,"
+                " draft_origin_version = CASE WHEN %(started)s THEN s.version + 1 END,"
+                " last_message_at = EXCLUDED.last_message_at"
+                " WHERE s.version = %(read)s"
+                " RETURNING version",
+                {
+                    "person": owner.person,
+                    "acting_as": owner.acting_as,
+                    "chat": owner.chat,
+                    "request": state.request,
+                    "kind": state.kind,
+                    "software": state.software,
+                    "offered": list(state.offered),
+                    "answer": state.answer,
+                    "plan": Jsonb(state.plan.model_dump(exclude={"approval"}))
+                    if state.plan is not None
+                    else None,
+                    "at": read.at,
+                    "read": read.version,
+                    "started": state.started_here and isinstance(state.plan, DraftFocus),
+                },
             )
+        ).fetchone()
+        # The person's own states past their two hours are followed no more.
+        await uow.conn.execute(
+            "DELETE FROM builder.planner_task_states WHERE person = %s AND last_message_at <= %s",
+            (owner.person, uow.now - LASTS),
+        )
         return None if row is None else int(row["version"])
