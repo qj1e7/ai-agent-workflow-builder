@@ -149,9 +149,12 @@ async function closeMenu(page: Page): Promise<void> {
 const helpButton = (page: Page): Locator => page.getByRole('navigation', { name: 'Browse' }).getByRole('button', { name: 'Help and tour' })
 
 async function pressHelp(page: Page): Promise<void> {
+  const help = helpButton(page)
   const menu = page.getByRole('button', { name: 'Open the menu' })
-  if (!(await helpButton(page).isVisible()) && (await menu.isVisible())) await menu.click()
-  await helpButton(page).click()
+  // Wait for navigation to render before choosing the rail or the drawer.
+  await expect(help.or(menu).first()).toBeVisible()
+  if (!(await help.isVisible())) await menu.click()
+  await help.click()
 }
 
 async function openTour(page: Page): Promise<void> {

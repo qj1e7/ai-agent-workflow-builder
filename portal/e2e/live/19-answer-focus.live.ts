@@ -171,6 +171,8 @@ test.describe('what arrives never takes focus from someone who has moved on', ()
     await context.close()
   })
 
+  const requestNote = 'Please add support for email.'
+
   /** Each press on a chat card that swaps its button for something new once the platform answers. */
   const PRESSES = [
     {
@@ -200,7 +202,7 @@ test.describe('what arrives never takes focus from someone who has moved on', ()
     {
       name: 'Save the request',
       reply: { ...NO_PARTS, answer: 'cant', cant: [{ kind: 'do', text: 'email it to the team', note: 'I can’t send email yet.', needs: 'new_system', system: 'email', instead: null, unsupported: false }], alternative: null, draft_words: null },
-      held: ['POST', '**/api/v1/team-requests', { request_id: 'req_focus', delivery: null }, 201] as const,
+      held: ['POST', '**/api/v1/team-requests', { request_id: 'req_focus', note: requestNote, practice: false, delivery: null }, 201] as const,
       opens: 'Ask the team',
       button: (page: Page) => newestAnswer(page).getByRole('button', { name: /^Save (the request|and notify Teams)$/ }),
       done: (page: Page) => newestAnswer(page).getByText('Saved as a request for the team.'),
@@ -221,7 +223,10 @@ test.describe('what arrives never takes focus from someone who has moved on', ()
         await box(page).fill('Help me with this')
         await box(page).press('Enter')
         await expect(newestAnswer(page)).toHaveAttribute('data-answer', 'true')
-        if ('opens' in more) await newestAnswer(page).getByRole('button', { name: more.opens }).click()
+        if ('opens' in more) {
+          await newestAnswer(page).getByRole('button', { name: more.opens }).click()
+          await newestAnswer(page).getByLabel('What should the team know?').fill(requestNote)
+        }
         if (meanwhile === 'nothing, in Safari') await pressAsSafari(button(page))
         else await button(page).click()
         if (meanwhile === 'box') await box(page).fill('And another thing')
