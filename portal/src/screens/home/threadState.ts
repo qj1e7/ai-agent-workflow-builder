@@ -13,7 +13,7 @@ export type Message =
   | { readonly kind: 'me'; readonly id: number; readonly text: string }
   /** `pressed` is when the person sent what it answers, in milliseconds since the epoch, or null when nobody sent anything. */
   | { readonly kind: 'thinking'; readonly id: number; readonly pressed: number | null }
-  | { readonly kind: 'reply'; readonly id: number; readonly reply: PlannerReply; /** What the person typed, or the chip’s words. */ readonly typed: string; readonly pressed: number | null; readonly retryRead?: ReadRetry }
+  | { readonly kind: 'reply'; readonly id: number; readonly reply: PlannerReply; /** What the person typed, or the chip’s words. */ readonly typed: string; readonly pressed: number | null; readonly retryRead?: ReadRetry; readonly savedCard?: number }
   | { readonly kind: 'card'; readonly id: number; readonly start: CardStart }
   /** The watchlist’s newer versions, drawn from the watchlist itself with no model, so it needs no Planner reply. */
   | { readonly kind: 'behind'; readonly id: number }
@@ -45,7 +45,7 @@ export type ThreadAction =
   /** `keepsBox` is set when the words came from a chip or an example, not the box, so what they typed there stays. */
   | { readonly type: 'sent'; readonly text: string; readonly chat: string; readonly at?: number; readonly keepsBox?: boolean }
   /** `chat` names the chat the request went in. An answer for a chat they left, with New chat, is dropped, never shown under another request. */
-  | { readonly type: 'answered'; readonly reply: PlannerReply; readonly typed: string; readonly chat?: string; readonly retryRead?: ReadRetry }
+  | { readonly type: 'answered'; readonly reply: PlannerReply; readonly typed: string; readonly chat?: string; readonly retryRead?: ReadRetry; readonly savedCard?: number }
   /** `restore` goes back in the box and `problem` under it, only while the request's chat is still the one shown. */
   | { readonly type: 'failed'; readonly chat?: string; readonly restore?: string | null; readonly problem?: string; readonly lost?: LostRequest }
   /**
@@ -76,7 +76,11 @@ export function threadReducer(state: Thread, action: ThreadAction): Thread {
     }
     case 'answered':
       if (!sameChat(state, action.chat)) return state
-      return { ...state, messages: state.messages.map((m) => (m.kind === 'thinking' ? { kind: 'reply', id: m.id, reply: action.reply, typed: action.typed, pressed: m.pressed, ...(action.retryRead ? { retryRead: action.retryRead } : {}) } : m)) }
+      return { ...state, messages: state.messages.map((m) => (m.kind === 'thinking' ? {
+        kind: 'reply', id: m.id, reply: action.reply, typed: action.typed, pressed: m.pressed,
+        ...(action.retryRead ? { retryRead: action.retryRead } : {}),
+        ...(action.savedCard !== undefined ? { savedCard: action.savedCard } : {}),
+      } : m)) }
     case 'asked_behind': {
       const me = state.last + 1
       return { ...state, messages: [...state.messages, { kind: 'me', id: me, text: action.text }, { kind: 'behind', id: me + 1 }], last: me + 1, chat: named(state, action.chat) }

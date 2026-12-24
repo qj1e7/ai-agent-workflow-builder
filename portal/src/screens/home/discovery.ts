@@ -1,8 +1,35 @@
 import type { DraftPress } from '../../api/plannerQueries'
 import type { DiscoveryInput, DiscoveryReply, PlannerAnswerIn } from '../../api/types'
-import type { Thread } from './threadState'
+import type { LostRequest, Thread } from './threadState'
 
 export type PlanAction = NonNullable<DiscoveryInput['action']>
+
+export const DAYS = [
+  ['every_day', 'Every day'], ['weekdays', 'Every weekday'],
+  ['monday', 'Every Monday'], ['tuesday', 'Every Tuesday'], ['wednesday', 'Every Wednesday'],
+  ['thursday', 'Every Thursday'], ['friday', 'Every Friday'], ['saturday', 'Every Saturday'],
+  ['sunday', 'Every Sunday'], ['manual', 'Only run it manually'],
+] as const
+
+/** Use only the checked day and clock. A reply’s prose is never an instruction. */
+export function previewWords(plan: DiscoveryReply): string | null {
+  const option = plan.schedule_preview
+  if (!option || !/^(?:[01]\d|2[0-3]):[0-5][05]$/.test(option.at)) return null
+  const selected = DAYS.find(([id]) => id !== 'manual' && id === option.day)
+  return selected ? `${selected[1]} at ${option.at}` : null
+}
+
+export function selectsPreview(text: string): boolean {
+  return /^(?:please )?(?:use|apply|go with) (?:that|the suggested|the proposed) (?:schedule|time)(?:,? please)?[.!]?$/i.test(text.trim().replace(/\s+/g, ' '))
+}
+
+export function activePreview(plan: DiscoveryReply, lost: LostRequest | null | undefined): string | null {
+  const choice = previewWords(plan)
+  if (!lost) return choice
+  // After a lost answer only the same schedule press can reuse this turn’s key.
+  return 'chat' in lost && lost.discovery?.action === 'schedule' && lost.discovery.plan_id === plan.plan_id &&
+    lost.discovery.revision === plan.revision && lost.text === choice ? choice : null
+}
 
 export type Review =
   | { readonly kind: 'editing'; readonly label: string; readonly field: string }
@@ -23,6 +50,7 @@ export interface Planner {
   readonly plan: DiscoveryReply | null
   readonly review: Review | null
   readonly canCreate: boolean
+  readonly preview: string | null
   readonly tell: (action: PlanAction, text: string) => void
   readonly edit: (label: string | null, field?: string) => void
   readonly pause: (paused: boolean) => void

@@ -83,6 +83,37 @@ test('the schedule buttons submit one checked correction and keep the report for
 
 type SavedWhen = { often: string; day: string; at: string }
 
+test('a reopened schedule answers from the visible card without reattaching an earlier chat', async ({ page }) => {
+  const save = page.waitForRequest(request => request.method() === 'PUT' && request.url().includes('/api/v1/drafts/'))
+  const { sent, api } = await open(page, report('Every Friday at 09:30 Singapore time'), () => Promise.resolve(replied('Ready for a new task.')))
+  await page.getByRole('button', { name: 'New chat', exact: true }).click()
+  const put = await save
+  const draft = {
+    draft_id: put.url().split('/').at(-1),
+    step: 1,
+    content: (put.postDataJSON() as { content: object }).content,
+    created_at: '2026-12-23T10:00:00Z',
+    saved_at: '2026-12-23T10:00:00Z',
+  }
+  await page.route('**/api/v1/drafts', route => route.fulfill({ json: { drafts: [draft] } }))
+  await expect(chat(page)).toHaveCount(0)
+  await page.reload()
+  await page.locator('[data-saved-draft] a').click()
+  await expect(chat(page)).toContainText('Every Friday at 9:30, Singapore time')
+  for (const words of ['When will it run?', 'How often does it run?']) {
+    await ask(page, words)
+    await expect(chat(page)).toContainText(words)
+    await expect(chat(page).getByRole('listitem').last()).toContainText('This draft would run every Friday at 9:30, Singapore time.')
+  }
+  expect(sent).toHaveLength(1)
+  await expect(chat(page).getByRole('button', { name: /when it runs/i })).toBeEnabled()
+  await ask(page, 'Show my workflows.')
+  await expect(chat(page)).toContainText('Ready for a new task.')
+  expect(sent[1]?.chat).not.toBe(sent[0]?.chat)
+  expect(sent[1]).toEqual({ text: 'Show my workflows.', chat: sent[1]?.chat, release_plan: true })
+  expect(api.writes).toEqual([])
+})
+
 function trackSchedules(page: Page) {
   const saves: { url: string; when: SavedWhen }[] = []
   page.on('request', request => {

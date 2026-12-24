@@ -170,7 +170,8 @@ export function summarySearch(rows: readonly Row[]): { readonly row: Row; readon
  * render_search and composed.py, including the optional assignee and date filters. */
 function ticketSearchProject(rows: readonly Row[]): string | null {
   if (rows.length !== 4 || !rows.some(row => row.kind === 'schedule')) return null
-  if (!rows.some(row => row.kind === 'do' && row.state === 'understood' && row.text.startsWith('Create one ticket that '))) return null
+  if (!rows.some(row => row.kind === 'do' && row.state === 'understood'
+    && (row.text === 'Create 1 Jira ticket' || row.text.startsWith('Create one ticket that ')))) return null
   const search = rows.find(row => row.kind === 'look_for' && (row.state === 'understood' || row.state === 'edited'))
   if (search?.text.match(/\btickets in /gi)?.length !== 1) return null
   return /\b[Tt]ickets in ([A-Z][A-Z0-9]{1,9})(?=$| assigned to | with no assignee|, (?:with|created|updated|finished) )/.exec(search.text)?.[1] ?? null
@@ -650,7 +651,26 @@ export function timeWords(when: When): string {
   return `${often}, at what time?`
 }
 
+/** The requested time stays visible until the person chooses a valid time on the same day. */
+function nearbyTimes(at: string): string[] {
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(at)) return []
+  const minutes = Number(at.slice(0, 2)) * 60 + Number(at.slice(3))
+  if (minutes % 5 === 0) return []
+  const before = minutes - minutes % 5
+  return [before, before + 5].filter(n => n < 24 * 60).map(n =>
+    `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`,
+  )
+}
+
 function timeQuestion(form: Form): Question {
+  const nearby = nearbyTimes(form.when.at)
+  if (nearby.length) {
+    return {
+      kind: 'when', field: 'at',
+      words: `${form.when.at} isn’t on a five-minute interval. Which time should I use?`,
+      choices: nearby.map(at => ({ label: clockWords(at), set: { at } })),
+    }
+  }
   const hour = bareHour(form.rows.find((row) => row.kind === 'schedule')?.text || form.text)
   const times = hour === null ? TIMES : hourChoices(hour)
   const choices = times.map((at) => ({ label: clockWords(at), set: { at } }))
@@ -687,6 +707,9 @@ export function hasTicketWrite(plan: PlanView | null): boolean {
 function rowQuestion(form: Form, kind: RowKind, plan: PlanView | null, projects: readonly string[], planning: boolean): Question | null {
   const index = form.rows.findIndex((row) => row.kind === kind && row.state === 'missing')
   if (index < 0) return null
+  if (kind === 'look_for' && form.rows.some(row => row.kind === 'do' && row.state === 'understood' && row.text === 'Create 1 Jira ticket')) {
+    return { kind: 'row', index, words: 'This card needs a Jira search. Which tickets should it use?' }
+  }
   if (kind !== 'where') return { kind: 'row', index, words: ASK_ROW[kind] }
   // Explicit Jira ticket reports need the project before they can be planned. For other tasks the plan tells us what to ask.
   if (planning) return null

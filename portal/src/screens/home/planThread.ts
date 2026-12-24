@@ -1,4 +1,6 @@
-import type { PartReply, PlannerReply, SetupCardReply } from '../../api/types'
+import type { PartReply, PlannerReply, QuestionReply, SetupCardReply } from '../../api/types'
+import { teamTime } from '../workflows/times'
+import { whenSaid } from './card'
 import type { CardKept } from './cardMemory'
 import type { Message, ReadRetry } from './threadState'
 
@@ -23,13 +25,34 @@ function keepsPlan(reply: PlannerReply): boolean {
   }
 }
 
+/** A reopened card belongs to this screen. Read its current selection without sending saved
+ * words to the Planner, restoring an old chat or treating the card as a verified plan. */
+export function savedTimingAnswer(messages: readonly Message[], typed: string, kept: (id: number) => CardKept | undefined) {
+  const last = messages.at(-1)
+  const id = last?.kind === 'card' ? last.id : last?.kind === 'reply' ? last.savedCard : undefined
+  if (id === undefined || !/^(?:when|what time|how often) (?:will|would|does) (?:it|this|that|this draft|the draft) run[?.!]?$/i.test(typed)) return null
+  const card = messages.find(message => message.id === id)
+  const current = kept(id)
+  if (card?.kind !== 'card' || !card.start.resumed || !current || current.draft !== card.start.resumed.draft_id
+    || current.phase.kind !== 'open' || current.keeping !== 'keeps') return null
+  const { when } = current.form
+  const schedule = whenSaid(when)
+  const text = !schedule
+    ? 'This draft needs a schedule. Choose When on the card to finish it.'
+    : when.often === 'manual'
+      ? 'This draft would run only when you start it.'
+      : 'This draft would run ' + schedule.charAt(0).toLowerCase() + schedule.slice(1) + ', ' + teamTime() + '.'
+  const reply: QuestionReply = { answer: 'question', text, looked_at: [], about_software: [], parts: [], trace_id: null }
+  return { type: 'answered', typed, savedCard: id, reply } as const
+}
+
 /** Local card values have not passed through the chat. Decline an old reference without
  * sending those values to the server as facts or instructions. */
 export function releasePlan(messages: readonly Message[], kept: (id: number) => CardKept | undefined): boolean {
   const { live } = planThread(messages)
   if (live === undefined) {
     const last = messages.findLast(message => message.kind !== 'me' && message.kind !== 'thinking' && !(message.kind === 'reply' && message.reply.answer === 'offline'))
-    return last?.kind === 'card' || last?.kind === 'drafted' || (last?.kind === 'reply' && last.typed === '')
+    return last?.kind === 'card' || last?.kind === 'drafted' || (last?.kind === 'reply' && (last.typed === '' || last.savedCard !== undefined))
   }
   const card = kept(live)
   return !!card && (card.edited === true || card.phase.kind !== 'open' || card.keeping === 'handed_over')

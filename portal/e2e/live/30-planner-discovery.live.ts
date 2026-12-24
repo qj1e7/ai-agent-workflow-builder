@@ -22,6 +22,7 @@ interface Plan {
   facts: { field: string; value: string }[]
   day: string | null
   at: string | null
+  schedule_preview?: { day: string; at: string }
 }
 
 async function turn(page: Page, send: () => Promise<unknown>): Promise<Plan> {
@@ -242,6 +243,151 @@ test('only a deliberate notice exception permits review, and a correction clears
   await expect(checkbox).not.toBeChecked()
   await expect(create(page)).toHaveCount(0)
   expect(await backend.workflowIds()).toEqual(before)
+})
+
+test('a timing preview keeps the review, an actual correction retires its notice exception', async ({ page, backend }, info) => {
+  const before = await backend.workflowIds()
+  const tickets = await backend.tickets()
+  const messages = await backend.teamsMessages()
+  const plan = await say(page, 'Check Kubernetes releases every Monday at 9 am. Create a Jira ticket in MOCK after approval. No Teams posts.')
+  expect(plan).toMatchObject({ field: 'notice', day: 'monday', at: '09:00' })
+  const checkbox = page.getByRole('checkbox', { name: /Allow only the approval notice/ })
+  const notice = await say(page, 'Will you post to Teams?')
+  expect(notice).toMatchObject({ revision: plan.revision, review_id: null, field: 'notice' })
+  expect(notice.message).toContain('Teams notice')
+  await expect(checkbox).not.toBeChecked()
+  const reviewed = await turn(page, () => checkbox.check())
+  expect(reviewed.review_id).toBeTruthy()
+  for (const [question, expected] of [
+    ['What if we moved that an hour later?', '10:00'],
+    ['Three minutes earlier.', 'five-minute interval'],
+    ['Friday instead of Tuesday.', 'doesn’t match'],
+    ['Remind me what we decided.', '09:00'],
+  ] as const) {
+    const answer = await say(page, question)
+    expect(answer).toMatchObject({ plan_id: reviewed.plan_id, review_id: reviewed.review_id, revision: reviewed.revision, day: 'monday', at: '09:00' })
+    expect(answer.message).toContain(expected)
+    await expect(page.getByText(answer.message, { exact: true }).last()).toBeVisible()
+    await expect(create(page)).toBeEnabled()
+  }
+  const friday = await say(page, 'Friday, not Monday.')
+  expect(friday).toMatchObject({ review_id: null, revision: reviewed.revision + 1, day: 'friday', at: '09:00', field: 'notice' })
+  await expect(checkbox).not.toBeChecked()
+  const earlier = await say(page, 'Move it 15 minutes earlier.')
+  expect(earlier).toMatchObject({ review_id: null, day: 'friday', at: '08:45', field: 'notice' })
+  const monday = await say(page, 'No, Mondays. Keep everything else.')
+  expect(monday).toMatchObject({ review_id: null, day: 'monday', at: '08:45', field: 'notice' })
+  await expect(checkbox).not.toBeChecked()
+  await expect(create(page)).toHaveCount(0)
+  await shot(page, info, 'reviewed-correction')
+  expect(await backend.workflowIds()).toEqual(before)
+  expect(await backend.tickets()).toEqual(tickets)
+  expect(await backend.teamsMessages()).toEqual(messages)
+})
+
+test('only the latest schedule preview can be picked, and a lost answer retries the same choice', async ({ page, backend }, info) => {
+  const before = await backend.workflowIds()
+  const tickets = await backend.tickets()
+  const messages = await backend.teamsMessages()
+  await say(page, 'Check Kubernetes releases every Monday at 9 am. Create a Jira ticket in MOCK after approval. No Teams posts.')
+  const checkbox = page.getByRole('checkbox', { name: /Allow only the approval notice/ })
+  const review = await turn(page, () => checkbox.check())
+  const first = await say(page, 'What if we moved it an hour later?')
+  expect(first.schedule_preview).toEqual({ day: 'monday', at: '10:00' })
+  const old = page.getByRole('button', { name: 'Use every Monday at 10:00' })
+  await expect(old).toBeVisible()
+  const next = await say(page, 'Could it run fifteen minutes earlier?')
+  expect(next.schedule_preview).toEqual({ day: 'monday', at: '08:45' })
+  expect(next.message.match(/08:45/g)).toHaveLength(1)
+  expect(next.message).toContain('09:00')
+  expect(next).toMatchObject({ revision: review.revision, review_id: review.review_id, at: '09:00' })
+  await expect(old).toHaveCount(0)
+  const choice = page.getByRole('button', { name: 'Use every Monday at 08:45' })
+  await expect(choice).toBeVisible()
+  await shot(page, info, 'review-schedule-choice')
+  await expectAccessible(page, path.join(OUT, 'axe'), 'review-schedule-choice')
+
+  const sent: { key: string | undefined; body: unknown }[] = []
+  await page.route('**' + answer, async route => {
+    const request = route.request()
+    sent.push({ key: request.headers()['idempotency-key'], body: request.postDataJSON() })
+    if (sent.length !== 1) return route.continue()
+    const lost = await route.fetch()
+    expect(lost.status()).toBe(200)
+    return route.abort('failed')
+  })
+  await composer(page).fill('Use that schedule.')
+  await composer(page).press('Enter')
+  await expect(page.getByRole('alert')).toHaveText('I couldn’t confirm that reply. Send it again to check.')
+  await expect(composer(page)).toHaveValue('Use that schedule.')
+  await expect(create(page)).toBeDisabled()
+  const picked = await turn(page, () => composer(page).press('Enter'))
+  expect(sent).toHaveLength(2)
+  expect(sent[0]?.key).toBeTruthy()
+  expect(sent[0]).toEqual(sent[1])
+  expect(sent[0]?.body).toMatchObject({
+    text: 'Every Monday at 08:45',
+    discovery: { action: 'schedule', plan_id: review.plan_id, revision: review.revision },
+  })
+  const typed = page.getByRole('list', { name: 'Conversation with the Planner' })
+    .getByRole('listitem').filter({ hasText: /^You:\s*Use that schedule\.$/ })
+  await expect(typed).toBeVisible()
+  expect(picked).toMatchObject({ day: 'monday', at: '08:45', revision: review.revision + 1, review_id: null, field: 'notice' })
+  expect(picked.message).toContain('Monday at 08:45')
+  expect(picked.message).not.toContain('09:00')
+  expect(picked.schedule_preview).toBeUndefined()
+  await expect(choice).toHaveCount(0)
+  await expect(checkbox).not.toBeChecked()
+
+  const later = await say(page, 'What if we changed Monday to Friday?')
+  expect(later.schedule_preview).toEqual({ day: 'friday', at: '08:45' })
+  const button = page.getByRole('button', { name: 'Use every Friday at 08:45' })
+  const friday = await turn(page, () => button.click())
+  expect(friday).toMatchObject({ day: 'friday', at: '08:45', revision: picked.revision + 1, field: 'notice' })
+  await expect(button).toHaveCount(0)
+  const vague = await say(page, 'Use that time.')
+  expect(vague).toMatchObject({ revision: friday.revision, day: 'friday', at: '08:45', field: 'notice' })
+  expect(vague.message).toContain('day and time')
+  await expect(checkbox).not.toBeChecked()
+  await expect(create(page)).toHaveCount(0)
+  expect(await backend.workflowIds()).toEqual(before)
+  expect(await backend.tickets()).toEqual(tickets)
+  expect(await backend.teamsMessages()).toEqual(messages)
+})
+
+test('resuming shows the saved time and restrictions before asking about a notice', async ({ page, backend }, info) => {
+  const before = await backend.workflowIds()
+  const tickets = await backend.tickets()
+  const messages = await backend.teamsMessages()
+  const first = await say(page, 'Check Kubernetes releases every Monday at 9 am. Create a Jira ticket in MOCK after approval. No Teams posts.')
+  const offer = await say(page, 'Can we run this on Friday instead of Monday?')
+  expect(offer.schedule_preview).toEqual({ day: 'friday', at: '09:00' })
+  const requests: string[] = []
+  page.on('request', req => {
+    if (req.method() === 'POST' && [answer, drafts].includes(new URL(req.url()).pathname)) requests.push(req.url())
+  })
+  await page.reload()
+  const resume = page.getByRole('button', { name: 'Resume planning' })
+  await expect(resume).toBeVisible()
+  expect(requests).toHaveLength(0)
+  const resumed = await turn(page, () => resume.click())
+  expect(resumed).toMatchObject({
+    plan_id: first.plan_id, revision: first.revision, review_id: null,
+    day: 'monday', at: '09:00', field: 'notice', question: first.question,
+  })
+  expect(resumed.schedule_preview).toBeUndefined()
+  expect(resumed.message).toContain('Monday at 09:00')
+  expect(resumed.message).toContain('MOCK')
+  expect(resumed.message).toContain('No Teams posts')
+  expect(resumed.message).not.toContain('Friday')
+  await expect(page.getByText(resumed.message, { exact: true })).toBeVisible()
+  await expect(page.getByRole('checkbox', { name: /Allow only the approval notice/ })).not.toBeChecked()
+  await expect(create(page)).toHaveCount(0)
+  await shot(page, info, 'resume-before-notice')
+  expect(requests).toHaveLength(1)
+  expect(await backend.workflowIds()).toEqual(before)
+  expect(await backend.tickets()).toEqual(tickets)
+  expect(await backend.teamsMessages()).toEqual(messages)
 })
 
 test('a filter stays open through a correction and a side question until explicitly removed', async ({ page, backend }, info) => {
