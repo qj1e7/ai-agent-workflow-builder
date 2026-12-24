@@ -1,0 +1,99 @@
+[
+  {
+    "plan": {
+      "request": "Summarise open bugs in KAN. Every Monday at 9 am Singapore time.",
+      "name": "KAN ticket summary",
+      "rows": [
+        {"kind": "schedule", "text": "Every Monday at 9 am Singapore time", "state": "understood"},
+        {"kind": "look_for", "text": "Open bug tickets in KAN", "state": "understood"},
+        {"kind": "do", "text": "Sum them up", "state": "understood"},
+        {"kind": "where", "text": "", "state": "missing"}
+      ]
+    },
+    "turns": [
+      {
+        "id": "report-question",
+        "task": "Are you creating a ticket?",
+        "outcome": {"kind": "reply", "contains": ["only reads", "ticket"]}
+      },
+      {
+        "id": "replace-day",
+        "task": "Friday, not Monday.",
+        "previous": {"request": "Are you creating a ticket?", "kind": "reply", "answer": "This plan only reads and summarises Jira tickets."},
+        "outcome": {
+          "kind": "schedule",
+          "request": "Summarise open bugs in KAN. Every Friday at 9 am Singapore time.",
+          "schedule": "Every Friday at 9 am Singapore time"
+        }
+      },
+      {
+        "id": "replace-time",
+        "task": "10 am instead of 09:00.",
+        "outcome": {
+          "kind": "schedule",
+          "request": "Summarise open bugs in KAN. Every Monday at 10 am Singapore time.",
+          "schedule": "Every Monday at 10 am Singapore time"
+        }
+      },
+      {
+        "id": "stale-time",
+        "task": "10 am instead of 9 pm.",
+        "outcome": {"kind": "reply", "contains": ["Monday", "9 am", "unchanged"]}
+      }
+    ]
+  },
+  {
+    "plan": {
+      "request": "Draft one Jira ticket for KAN. Mondays at 9 am Singapore time. Ask before creating it. Never post to Teams. Call it Weekly review.",
+      "name": "Weekly review",
+      "rows": [
+        {"kind": "schedule", "text": "Mondays at 9 am Singapore time", "state": "understood"},
+        {"kind": "look_for", "text": "", "state": "missing"},
+        {"kind": "do", "text": "Create one ticket that sums them up", "state": "understood"},
+        {"kind": "where", "text": "Jira project KAN", "state": "understood"}
+      ],
+      "restrictions": ["Ask before creating it", "Never post to Teams"],
+      "conflict": true,
+      "approval": "always_ask"
+    },
+    "turns": [
+      {
+        "id": "guarded-time",
+        "task": "Make it 10 am instead.",
+        "previous": {"request": "Who approves it?", "kind": "reply", "answer": "An Approver reviews the workflow before it goes live."},
+        "outcome": {
+          "kind": "schedule",
+          "request": "Draft one Jira ticket for KAN. Mondays at 10 am Singapore time. Ask before creating it. Never post to Teams. Call it Weekly review.",
+          "schedule": "Mondays at 10 am Singapore time"
+        }
+      }
+    ]
+  },
+  {
+    "plan": {
+      "request": "Draft one Jira ticket for KAN. Manual only. Ask before creating it. Never post to Teams.",
+      "name": "Manual review",
+      "rows": [
+        {"kind": "schedule", "text": "Only run it manually", "state": "understood"},
+        {"kind": "look_for", "text": "", "state": "missing"},
+        {"kind": "do", "text": "Create one ticket that sums them up", "state": "understood"},
+        {"kind": "where", "text": "Jira project KAN", "state": "understood"}
+      ],
+      "restrictions": ["Ask before creating it", "Never post to Teams"],
+      "conflict": true,
+      "approval": "always_ask"
+    },
+    "turns": [
+      {
+        "id": "manual-rules",
+        "task": "Are there any rules I should know about?",
+        "outcome": {"kind": "reply", "contains": ["Approver", "Ask before creating it", "Never post to Teams"]}
+      },
+      {
+        "id": "manual-trigger",
+        "task": "When will it run?",
+        "outcome": {"kind": "reply", "contains": ["only when you start it"]}
+      }
+    ]
+  }
+]

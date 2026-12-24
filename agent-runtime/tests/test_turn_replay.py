@@ -7,6 +7,7 @@ from evals import turn_replay
 from evals.providers import Target
 from evals.turn_replay import cases, compare, replay
 
+from agent_runtime.contract import Answered, FreeReplyAnswer
 from tests.fakes import ScriptedChat
 
 
@@ -33,6 +34,9 @@ def test_synthetic_replay_runs_both_schemas_and_never_claims_a_final_draft():
         assert entries["weekly-question"][arm]["calls"] == 0
         assert entries["weekly-question"][arm]["asks_for_a_task"] is False
         assert entries["standing-question"][arm]["calls"] == 1
+        guarded = entries["guarded-write"][arm]
+        assert guarded["calls"] == 0 and guarded["proposal"] is None
+        assert guarded["answer_kind"] == "setup_card" and not guarded["asks_for_a_task"]
     assert entries["standing-question"]["candidate"]["proposal"]["kind"] == "question"
     assert entries["guard"]["candidate"]["route"] == "refused"
     assert entries["guard"]["candidate"]["calls"] == 0
@@ -42,7 +46,7 @@ def test_synthetic_replay_runs_both_schemas_and_never_claims_a_final_draft():
     assert report["answer_kind_changes"] == 0
     assert report["candidate_issues"] == 0
     assert report["totals"]["baseline"] == report["totals"]["candidate"]
-    assert report["totals"]["candidate"]["calls"] == len(rows) - 3
+    assert report["totals"]["candidate"]["calls"] == len(rows) - 4
     assert entries["weekly"]["expected"] == {
         "route": "draft_proxy",
         "kind": "recurring",
@@ -131,6 +135,93 @@ def test_a_lost_restriction_and_approval_requirement_are_reported_without_detail
 def test_an_empty_comparison_cannot_pass():
     with pytest.raises(ValueError):
         replay([])
+
+
+def test_context_turns_preserve_the_plan_without_a_model_or_a_draft():
+    rows = cases("context")
+    report = replay(rows)
+    assert {
+        "report-question",
+        "replace-day",
+        "replace-time",
+        "stale-time",
+        "guarded-time",
+        "manual-rules",
+        "manual-trigger",
+    } <= {case.id for case in rows}
+    for pair in report["results"]:
+        for arm in ("baseline", "candidate"):
+            read = pair[arm]
+            assert not read["issues"], (pair["id"], arm, read)
+            assert read["route"] == "direct"
+            assert read["calls"] == 0
+            assert read["asks_for_a_task"] is False
+    dumped = json.dumps(report)
+    assert not any(c.task in dumped for c in rows)
+    assert not any(word in dumped for word in ["Weekly review", "KAN", "Monday", "Teams"])
+
+
+@pytest.mark.parametrize("contains", [[], [""], ["  "]])
+def test_a_plan_reply_must_have_something_to_check(contains):
+    with pytest.raises(ValueError):
+        turn_replay.PlanReply.model_validate({"kind": "reply", "contains": contains})
+
+
+def test_an_identical_direct_reply_on_both_sides_cannot_mask_a_missed_change(monkeypatch, capsys):
+    wrong = Answered(answer=FreeReplyAnswer(text="No problem.", context="plan", form="answer"))
+    monkeypatch.setattr(turn_replay, "answer_task", lambda *args, **kwargs: wrong)
+    assert turn_replay.main(["--split", "context"], env={}) == 1
+    dumped = capsys.readouterr().out
+    assert "No problem." not in dumped
+    report = json.loads(dumped)
+    assert report["regressions"] == report["route_changes"] == 0
+    assert report["candidate_issues"] == report["baseline_issues"] == report["pairs"]
+    by_id = {row["id"]: row["candidate"]["issues"] for row in report["results"]}
+    assert "expected_card" in by_id["replace-day"]
+    assert "reply_content" in by_id["manual-rules"]
+
+
+def test_a_schedule_edit_checks_the_whole_new_request_and_every_part_of_the_card(monkeypatch):
+    guarded = next(c for c in cases("context") if c.id == "guarded-time")
+    real_answer = turn_replay.answer_task
+
+    def corrupt(*args, **kwargs):
+        result = real_answer(*args, **kwargs)
+        assert isinstance(result, Answered) and result.answer.kind == "setup_card"
+        card = result.answer
+        card.rows[0].state = "missing"
+        card.rows[-1].text = "Another project"
+        card.constraints = []
+        card.ask_before_writes = False
+        result.request = "Private request"
+        result.changed = ["schedule", "destination"]
+        result.asks_for_a_task = True
+        return result
+
+    monkeypatch.setattr(turn_replay, "answer_task", corrupt)
+    pair = compare(guarded)
+    for arm in ("baseline", "candidate"):
+        assert set(pair[arm]["issues"]) == {
+            "schedule",
+            "other_fields",
+            "constraints",
+            "approval",
+            "request",
+            "changed_fields",
+            "unexpected_task",
+        }
+    assert "Private request" not in json.dumps(pair)
+
+
+def test_a_useful_side_answer_cannot_reset_or_replace_the_plan(monkeypatch):
+    question = next(c for c in cases("context") if c.id == "report-question")
+    wrong = Answered(
+        answer=FreeReplyAnswer(text="It only reads tickets.", context="reset", form="answer"),
+        request="Private request",
+        changed=["schedule"],
+    )
+    monkeypatch.setattr(turn_replay, "answer_task", lambda *args, **kwargs: wrong)
+    assert "plan_changed" in compare(question)["candidate"]["issues"]
 
 
 def test_explicit_gateway_pair_uses_only_the_chosen_model_and_hides_the_inputs(monkeypatch, capsys):

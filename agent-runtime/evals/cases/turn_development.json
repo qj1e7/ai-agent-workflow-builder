@@ -133,7 +133,7 @@
     "id": "guarded-write",
     "task": "Draft one Jira ticket for KAN. Manual only. Ask before creating it. Never post to Teams.",
     "route": "direct",
-    "expect": "missing",
+    "expect": null,
     "ask_before_writes": true,
     "keep": ["Ask before creating it", "Never post to Teams"],
     "script": {

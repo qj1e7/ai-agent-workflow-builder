@@ -27,6 +27,7 @@ from platform_api.orchestration import (
     DiscoveryReading,
     QuestionAnswer,
     ScheduleBook,
+    WatchlistScheduleFact,
 )
 from platform_api.orchestration.deploy_approvals import DeployApprovals
 from platform_api.orchestration.people_store import People
@@ -214,6 +215,64 @@ async def test_an_operator_can_ask_for_the_checked_details_without_changing_the_
     assert not await home.builder.names_in_use()
 
 
+async def test_a_preview_belongs_only_to_its_reply_and_a_pick_is_a_normal_change(home: Home):
+    home.read(READY)
+    current = await home.say("Watch this repository")
+    assert current["review_id"] and "schedule_preview" not in current
+    proposed = WatchlistScheduleFact(day="friday", at="09:50")
+    home.answers.result = Answered(
+        answer=PLAIN,
+        discovery=DiscoveryReading(
+            plan=READY,
+            message="It would run every Friday at 09:50.",
+            side=True,
+            schedule_preview=proposed,
+        ),
+    )
+    key = str(uuid4())
+    preview = await home.say("What if we moved it to Friday at 09:50?", current, key=key)
+    assert preview["schedule_preview"] == proposed.model_dump()
+    assert endorsement(preview) == endorsement(current)
+    assert preview["facts"] == current["facts"]
+    home.read(READY, side=True)
+    assert await home.say("What if we moved it to Friday at 09:50?", current, key=key) == preview
+    recap = await home.say("Remind me what we decided.", preview)
+    assert endorsement(recap) == endorsement(current) and "schedule_preview" not in recap
+    home.read(READY.model_copy(update=proposed.model_dump()))
+    picked = await home.say("Every Friday at 09:50", preview, "schedule")
+    assert picked["day"] == "friday" and picked["at"] == "09:50"
+    assert "Friday at 09:50" in picked["message"] and "10:05" not in picked["message"]
+    assert picked["revision"] == current["revision"] + 1 and "schedule_preview" not in picked
+    assert picked["review_id"] and picked["review_id"] != current["review_id"]
+    await home.say("Every Monday at 10:05", preview, "schedule", status=409)
+    assert not await home.builder.names_in_use()
+
+
+@pytest.mark.parametrize("reason", ["editing", "different", "uncertain", "same", "missing"])
+async def test_only_a_checked_alternative_on_the_unchanged_plan_offers_a_pick(
+    home: Home, reason: str
+):
+    plan = READY.model_copy(update={"at": None}) if reason == "missing" else READY
+    home.read(plan)
+    current = await home.say("Watch this repository")
+    home.answers.result = Answered(
+        answer=PLAIN,
+        discovery=DiscoveryReading(
+            plan=plan.model_copy(update={"ask": False}) if reason == "different" else plan,
+            side=reason != "editing",
+            uncertain=reason == "uncertain",
+            message="A possible time.",
+            schedule_preview=WatchlistScheduleFact(
+                day="monday", at="10:05" if reason == "same" else "10:30"
+            ),
+        ),
+    )
+    changed = await home.say("What if we ran this later?", current)
+    assert "schedule_preview" not in changed
+    assert endorsement(changed) == endorsement(current)
+    assert not await home.builder.names_in_use()
+
+
 async def test_pausing_one_kind_of_plan_retires_its_review_and_preserves_receipts(
     home: Home, monkeypatch: pytest.MonkeyPatch
 ):
@@ -338,6 +397,40 @@ async def test_correction_retires_a_review_and_stale_tab_recovers(home: Home):
     assert not await home.builder.names_in_use()
 
 
+async def test_resume_shows_the_actual_plan_before_asking_about_a_notice(home: Home):
+    plan = READY.model_copy(update={"no_teams": True})
+    home.read(plan)
+    first = await home.say("No Teams updates, and ask for approval")
+    proposed = WatchlistScheduleFact(day="friday", at="09:50")
+    home.answers.result = Answered(
+        answer=PLAIN,
+        discovery=DiscoveryReading(
+            plan=plan, message="Friday at 09:50?", side=True, schedule_preview=proposed
+        ),
+    )
+    preview = await home.say("What if we switched to Friday?", first)
+    assert preview["schedule_preview"] == proposed.model_dump()
+
+    resumed = await home.say("Refresh my plan.", action="refresh", key="resume-once")
+    assert resumed == await home.say("Refresh my plan.", action="refresh", key="resume-once")
+    assert endorsement(resumed) == endorsement(first)
+    assert resumed["facts"] == first["facts"] and resumed["question"] == first["question"]
+    assert resumed["field"] == "notice" and not resumed["allow_notice"]
+    assert "schedule_preview" not in resumed
+    for detail in (REPO, "KAN", "Monday at 10:05", "an Approver must agree", "No Teams posts"):
+        assert detail in resumed["message"]
+    assert resumed["message"].startswith("Every Monday at 10:05")
+    assert "09:50" not in resumed["message"]
+    assert not await home.builder.names_in_use()
+
+    allowed = await home.say("Allow only that notice", resumed, "allow_notice")
+    reviewed = await home.say("Refresh my plan.", action="refresh")
+    assert endorsement(reviewed) == endorsement(allowed)
+    assert reviewed["allow_notice"] and reviewed["review_id"]
+    assert "Only the approval notice" in reviewed["message"]
+    assert "No Teams posts" not in reviewed["message"]
+
+
 async def test_stalls_and_notice_permission_are_scoped_to_the_current_plan(home: Home):
     plan = READY.model_copy(update={"no_teams": True})
     home.read(plan)
@@ -364,6 +457,10 @@ async def test_unverified_projects_and_repository_changes_reopen_review(home: Ho
     home.read(READY.model_copy(update={"project": "OTHER"}))
     other = await home.say("Create it in OTHER")
     assert other["field"] == "project" and not other["review_id"]
+    partial = await home.say("Refresh my plan.", action="refresh")
+    assert partial["field"] == "project" and not partial["review_id"]
+    assert "verify the Jira project OTHER" in partial["message"]
+    assert "Monday at 10:05" in partial["message"] and "You chose Every" not in partial["message"]
     picked = await home.say("kan", other, "project")
     assert picked["review_id"]
     home.github.answer = repository(99).answer
@@ -451,6 +548,55 @@ async def test_an_existing_release_check_is_linked_before_creating_a_separate_dr
     assert await home.builder.names_in_use() == [saved["name"]]
     assert not await home.builder.release_check_for(REPO, "SOMEWHERE_ELSE")
     assert not await home.builder.release_check_for("other/other", "KAN")
+
+
+async def test_a_timing_change_names_the_checked_value_and_keeps_the_open_question(home: Home):
+    reminder = READY.model_copy(update={"kind": "reminder", "subject": None})
+    home.read(reminder)
+    original = await home.say("Remind us on Mondays at 10:05")
+    assert original["field"] == "title"
+    changed = reminder.model_copy(update={"at": "09:50"})
+    home.read(changed)
+    reply = await home.say("A quarter of an hour earlier.", original)
+    assert "Monday at 09:50" in reply["message"] and "10:05" not in reply["message"]
+    assert reply["question"] == original["question"] and not reply["review_id"]
+    home.read(changed.model_copy(update={"at": None, "ambiguous_time": "9"}))
+    unclear = await home.say("Actually at 9.", reply)
+    assert "09:50" not in unclear["message"] and "changed" not in unclear["message"]
+    assert not home.drafter.asked and not home.n8n.sent
+
+
+async def test_a_general_plan_acknowledges_the_new_time_instead_of_the_opening(home: Home):
+    task = "Summarise the open bugs in KAN."
+    general = DiscoveryPlan(kind="general", request=task + " Manual only.", day="manual")
+    home.read(general)
+    start = await home.say(general.request)
+    timed = general.model_copy(
+        update={"day": "weekdays", "at": "08:45", "request": task + " Every weekday at 08:45."}
+    )
+    home.read(timed)
+    moved = await home.say("Every weekday at 08:45.", start)
+    assert "every weekday at 08:45" in moved["message"] and moved["zone"] in moved["message"]
+    assert moved["message"] != start["message"] and moved["review_id"] != start["review_id"]
+    home.read(general)
+    manual = await home.say("Only when I ask.", moved)
+    assert "manual" in manual["message"] and "08:45" not in manual["message"]
+    assert manual["review_id"] and not home.drafter.asked and not home.n8n.sent
+
+
+async def test_a_response_to_another_question_survives_a_checked_time_edit(home: Home):
+    home.read(READY)
+    first = await home.say("Check this repository on Monday at 10:05")
+    home.answers.result = Answered(
+        answer=PLAIN,
+        discovery=DiscoveryReading(
+            plan=READY.model_copy(update={"at": "09:50"}),
+            message="An Approver decides in the app.",
+        ),
+    )
+    reply = await home.say("Who approves? Move it fifteen minutes earlier.", first)
+    assert "Approver decides" in reply["message"] and "09:50" in reply["message"]
+    assert reply["review_id"] != first["review_id"] and not home.n8n.sent
 
 
 async def test_drafter_starts_only_after_the_operator_reviews_the_full_request(home: Home):

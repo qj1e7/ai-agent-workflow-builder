@@ -116,6 +116,7 @@ from platform_api.orchestration import (
     TurnTrace,
     UnderstoodRow,
     WatchlistAnswer,
+    WatchlistScheduleFact,
     WatchPart,
     WhichSoftwareAnswer,
     WhyStoppedAnswer,
@@ -919,6 +920,9 @@ class DiscoveryReply(Reply):
     day: str | None
     at: str | None
     zone: str
+    schedule_preview: WatchlistScheduleFact | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class DiscoveryCreated(Reply):

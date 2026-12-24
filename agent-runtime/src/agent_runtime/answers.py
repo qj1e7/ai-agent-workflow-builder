@@ -999,6 +999,13 @@ def _as_a_release_check(read: TaskRead, request: str) -> TaskRead:
     return read.model_copy(update=update)
 
 
+def _ticket_action(row: UnderstoodRow) -> UnderstoodRow:
+    """Keep the ticket the person requested without assuming a list, count or summary."""
+    if row.kind == "do" and row.text in _PLAIN_TICKETS:
+        return row.model_copy(update={"text": JIRA_TICKET})
+    return row
+
+
 def _release_check(
     read: TaskRead, task: _Task, request: str, software: str
 ) -> SetupCardAnswer | PartAnswer | CantAnswer:
@@ -1009,11 +1016,7 @@ def _release_check(
     name = plain(RELEASE_CHECK.format(software), NAME_LIMIT)
     filled = UnderstoodRow(kind="do", text=JIRA_TICKET, state="changed", note=FILLED_IN)
     rows = [
-        filled
-        if r.kind == "do" and r.state == "missing" and not r.text
-        else r.model_copy(update={"text": JIRA_TICKET})
-        if r.kind == "do" and r.text in _PLAIN_TICKETS
-        else r
+        filled if r.kind == "do" and r.state == "missing" and not r.text else _ticket_action(r)
         for r in task.rows
     ]
     card = _watches(SetupCardAnswer(name=name, rows=rows), software)
@@ -2044,6 +2047,23 @@ def direct_correction(request: AnswerRequest, change: Composed) -> Answered | No
     return None
 
 
+def checked_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | Composed | None:
+    """Both modes check an explicit reading like any other, without a drafting handoff."""
+    turn = conversation_turn(request, chat_for)
+    if not isinstance(turn, TaskRead):
+        return turn
+    answer = answer_of(turn, request.task, request.facts, request.changes_workflows)
+    # A manual ticket has no search results to summarise. Leave the source open.
+    if (
+        isinstance(answer, SetupCardAnswer)
+        and turn.ticket
+        and turn.ticket.creates
+        and not turn.search
+    ):
+        answer = answer.model_copy(update={"rows": [_ticket_action(row) for row in answer.rows]})
+    return Answered(answer=answer, parts=parts_of(turn, request.task, answer, request.facts))
+
+
 def answer_task(
     request: AnswerRequest,
     chat_for: ChatFor,
@@ -2069,7 +2089,7 @@ def answer_task(
     drafted = about_the_open_draft(request, chat_for)
     if drafted is not None:
         return drafted
-    turn = conversation_turn(request, chat_for)
+    turn = checked_turn(request, chat_for)
     if isinstance(turn, Answered):
         return turn
     original = request

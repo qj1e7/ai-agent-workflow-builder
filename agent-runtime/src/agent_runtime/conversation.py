@@ -26,6 +26,7 @@ from agent_runtime.composed import (
     summary_pending,
 )
 from agent_runtime.contract import (
+    REPLY_TEXT_LIMIT,
     Answered,
     AnswerRequest,
     CurrentPlan,
@@ -43,30 +44,49 @@ from agent_runtime.fixed_replies import (
     report_question_before,
     starter_reply,
 )
-from agent_runtime.intent import direct_response
+from agent_runtime.intent import about_single_booking, direct_response
+from agent_runtime.manual_ticket import manual_ticket_read
 from agent_runtime.parts import all_answered, all_asked, within_abilities
 from agent_runtime.plan_answers import (
+    LOOKING_BACK,
+    TEAMS_QUESTION,
     Topic,
     bare_hour,
     explain,
     explain_approval,
+    needs_ticket_search,
     next_step,
     run_time,
     timing,
 )
-from agent_runtime.plan_changes import clarify, proposed_schedule
-from agent_runtime.plan_suggestions import KEEP_TIME, chosen_time, timing_preference
+from agent_runtime.plan_changes import (
+    KEEP_TIME,
+    clarify,
+    manual_switch,
+    proposed_schedule,
+    suggested_time,
+)
+from agent_runtime.plan_suggestions import (
+    USE_SCHEDULE,
+    chosen_time,
+    hypothetical_time,
+    only_timing,
+    preview_choices,
+    schedule_adjustment,
+    timing_preference,
+)
 from agent_runtime.planner import arrange, visible_words
 from agent_runtime.planning_advice import advice, report_from_routine
 from agent_runtime.reading import (
     DaysRead,
     SearchRead,
+    TaskRead,
     TicketRead,
     render_schedule,
     render_search,
     render_ticket,
 )
-from agent_runtime.reminders import recurring_ticket, reminder_choice, ticket_answer
+from agent_runtime.reminders import NO_SEARCH, recurring_ticket, reminder_choice, ticket_answer
 from agent_runtime.report_delivery import delivery_reply
 from agent_runtime.summary import ChatFor
 from agent_runtime.task_state import TEAM_ZONE, task_state_on
@@ -97,16 +117,6 @@ QUESTION_GUIDE: Final = (
 _RESET = re.compile(
     r"(?:(?:please|let['’]s) )?(?:start (?:over|again|from scratch|a new (?:task|plan))|"
     r"forget (?:that|this|it|the (?:plan|task))|scratch that|new (?:task|plan|chat))",
-    re.I,
-)
-_LOOKING_BACK = re.compile(
-    r"(?:what did (?:we|i) (?:just )?(?:call|name|title) (?:it|this|that|the (?:workflow|plan))|"
-    r"what (?:was|is) (?:the|our) (?:plan|workflow) (?:called|named)|"
-    r"what were we (?:doing|working on|talking about)|"
-    r"what (?:(?:have|had) we (?:agreed|decided)|did we (?:agree|decide))(?: on)?(?: so far)?|"
-    r"(?:remind me (?:of )?)?what (?:did (?:i|we) (?:originally )?(?:ask for|ask you to do|want)|"
-    r"(?:i|we) (?:originally )?(?:asked for|asked you to do|wanted))(?: again)?|"
-    r"what was (?:the|our) plan|where (?:were we|did we leave off))",
     re.I,
 )
 _GETTING_STARTED = re.compile(
@@ -271,7 +281,8 @@ _TOPICS: Final[tuple[tuple[Topic, re.Pattern[str]], ...]] = (
             r"|what (?:do we have|have we got|have we decided)(?: so far)?|where (?:are we|were we)"
             r"|what (?:are you|is it) (?:actually )?going to do"
             r"|how (?:will|does|would) (?:it|this|that) work"
-            r"|what (?:will|does|would) (?:it|this|that) do)\b",
+            r"|what (?:will|does|would) (?:it|this|that) do"
+            r"|what (?:will|would) you do(?=[.!? ]*$))\b",
             re.I,
         ),
     ),
@@ -279,6 +290,12 @@ _TOPICS: Final[tuple[tuple[Topic, re.Pattern[str]], ...]] = (
 _PREFIX = re.compile(
     r"^(?:(?:ok(?:ay)?|right|thanks|great|cool|so|sorry|hey|hi|hello|also|wait|and|but|please|"
     r"actually|quick question|one more thing|by the way|just to check)\b[\s,:;-]+)*",
+    re.I,
+)
+_WHO_APPROVES = re.compile(
+    r"who (?:approves?|signs? off(?: on)?|"
+    r"(?:would|will|can|needs to|has to) (?:approve|sign off(?: on)?))"
+    r"(?: (?:it|this|that))?",
     re.I,
 )
 
@@ -424,7 +441,7 @@ def _question(
     question = _PREFIX.sub("", words)
     if _DIRECTIVE.match(question) or _OTHER.search(question) or _NEW_SUMMARY.match(question):
         return None
-    if _LOOKING_BACK.fullmatch(question.rstrip(".! ?")) and "name" not in _topics(question):
+    if LOOKING_BACK.fullmatch(question.rstrip(".! ?")) and "name" not in _topics(question):
         return _say(request, explain(plan, ["preview"]), context="plan")
     if not (_ASK.match(question) or words.endswith("?")):
         return None
@@ -492,31 +509,98 @@ def without_plan(request: AnswerRequest) -> AnswerRequest:
     return request.model_copy(update={"facts": facts, "previous": previous})
 
 
-def _what_if(request: AnswerRequest, plan: CurrentPlan, simple: str) -> Answered | None:
+def _schedule_preview(request: AnswerRequest, plan: CurrentPlan, when: str) -> Answered | None:
     """Preview a hypothetical trigger using the same schedule checks, without returning a change."""
-    what = re.fullmatch(
-        r"(?:what if|what would (?:change|happen) if|suppose) (?:we |i |it )?"
-        r"(?:(?:switch(?:ed)?|mov(?:e|ed)|chang(?:e|ed)|ran|run|used?|made|did) "
-        r"(?:(?:it|that|this|the day|the time) )?(?:to |on |at )?)?(?P<when>.+)",
-        _PREFIX.sub("", simple),
-        re.I,
-    )
-    if not what:
-        return None
-    when = what["when"]
-    if not (TIME.search(when) or DAY.search(when)):
-        return None
-    candidate = composed_request(request.model_copy(update={"task": when}))
+    # A new preview replaces the previous suggestion. If we can't offer this one,
+    # retire the old button so "use that time" cannot select a different preview.
+    context: Literal["plan", "cancel_choice"] = "cancel_choice" if suggested_time(plan) else "plan"
+    if re.fullmatch(r"(?:[1-9]|1[0-2])", when):
+        return _say(
+            request, f"{timing(plan)} Did you mean {when} am or {when} pm?", context=context
+        )
+    if when.casefold() in ("earlier", "later") or (
+        re.fullmatch(r"\w+ (?:hours?|minutes?) (?:earlier|later)", when, re.I)
+        and not only_timing(when)
+    ):
+        current = timing(plan)
+        question = "" if current.endswith("?") else " What time would you like to try?"
+        return _say(request, current + question, context=context)
+    preview = request.model_copy(update={"task": when})
+    candidate = schedule_adjustment(preview, plan)
+    if candidate is None and (TIME.search(when) or DAY.search(when)):
+        candidate = composed_request(preview)
+    if isinstance(candidate, Answered):
+        reason = candidate.answer
+        text = (
+            reason.text
+            if isinstance(reason, FreeReplyAnswer)
+            else "The plan is unchanged. " + timing(plan)
+        )
+        return _say(request, text, context=context)
     if candidate is None or candidate.changed != ("schedule",):
+        if DAY.match(when) or TIME.match(when):
+            return _say(
+                request,
+                f"{timing(plan)} Which day and time would you like to try?",
+                context=context,
+            )
         return None
     schedule = proposed_schedule(request, candidate.request)
     if isinstance(schedule, Answered):
+        if isinstance(schedule.answer, FreeReplyAnswer):
+            return _say(request, schedule.answer.text, context=context)
         return schedule
-    return _say(
-        request,
-        f"{run_time(schedule.text)} I haven’t changed the plan. "
-        + timing(plan).replace("It would run", "It’s still set to run"),
-        context="plan",
+    choices = preview_choices(request, plan, candidate, schedule.text) if only_timing(when) else []
+    if choices == "unchanged":
+        return _say(
+            request, f"That’s already the schedule on this plan. {timing(plan)}", context=context
+        )
+    text = f"{run_time(schedule.text)} I haven’t changed the plan. " + timing(plan).replace(
+        "It would run", "It’s still set to run"
+    )
+    if choices:
+        return clarify(request, f"{text} Which would you prefer?", choices)
+    return _say(request, text, context=context)
+
+
+def approval_time_words(words: str) -> tuple[str, str, str] | None:
+    """Keep both clauses and the proposed time for the card or review to check."""
+    clauses = re.split(r"\?\s*|,? and ", words, maxsplit=1, flags=re.I)
+    if len(clauses) < 2 or not _WHO_APPROVES.fullmatch(_PREFIX.sub("", clauses[0].strip())):
+        return None
+    first, second = clauses
+    tail = second.strip().rstrip(".!? ")
+    if not (
+        TIME.search(tail) or DAY.search(tail) or re.search(r"\b(?:earlier|later)\b", tail, re.I)
+    ):
+        return None
+    direct = re.sub(r"^(?:(?:can|could|would) (?:you|we) )?(?:please )?", "", tail, flags=re.I)
+    when = hypothetical_time(tail) or re.sub(
+        r"^(?:move|change|set|switch) (?:it|this|that) to ", "", direct, flags=re.I
+    )
+    return first, second.strip(), when
+
+
+def _approval_and_time(request: AnswerRequest, plan: CurrentPlan, words: str) -> Answered | None:
+    """Answer from this card. The second clause can suggest a time, never apply it."""
+    if (request.facts and request.facts.open_draft) or not (pair := approval_time_words(words)):
+        return None
+    first, second, when = pair
+    approval = explain(plan, ["approval"])
+    parts = [*all_answered(first), *all_asked(second)]
+    context: Literal["plan", "cancel_choice"] = "cancel_choice" if suggested_time(plan) else "plan"
+    reason = "The plan is unchanged. Could you give me just one timing change?"
+    if not request.changes_workflows:
+        reason = "Only an Operator can change the schedule. The plan is unchanged."
+    elif only_timing(when) and (preview := _schedule_preview(request, plan, when)):
+        reply = preview.answer
+        if isinstance(reply, FreeReplyAnswer):
+            text = f"{approval} {reply.text}"
+            if len(text) <= REPLY_TEXT_LIMIT:
+                return Answered(answer=reply.model_copy(update={"text": text}), parts=parts)
+    return Answered(
+        answer=FreeReplyAnswer(text=f"{approval} {reason}", form="answer", context=context),
+        parts=parts,
     )
 
 
@@ -551,6 +635,17 @@ def _timing_choice(
                 [f"{number} am", f"{number} pm"],
             )
         return clarify(request, "What time did you mean? Try 10 am or 14:30.")
+    if USE_SCHEDULE.match(simple) and not (request.previous and request.previous.offered):
+        if request.changes_workflows and (value := suggested_time(plan)):
+            if not USE_SCHEDULE.fullmatch(simple) or "?" in request.task:
+                return clarify(
+                    request,
+                    "The plan is unchanged. Which schedule should I use?",
+                    plan.schedule_choices,
+                )
+            if selected := chosen_time(request, value):
+                return selected
+        return clarify(request, "Which day and time do you mean? The plan is unchanged.")
     if not plan.schedule_choices or request.previous and request.previous.offered:
         return None
     pick = re.fullmatch(
@@ -569,7 +664,17 @@ def _timing_choice(
         ]
         if len(matches) == 1:
             chosen = matches[0]
-    if chosen == KEEP_TIME or simple.casefold() == KEEP_TIME.casefold():
+    keep = (
+        chosen == KEEP_TIME
+        or re.fullmatch(r"(?:no,? )?keep the current (?:schedule|time)", simple, re.I) is not None
+    )
+    if "?" in request.task and (
+        keep or chosen or any(simple.casefold() == c.casefold() for c in plan.schedule_choices)
+    ):
+        return clarify(
+            request, "The plan is unchanged. Which schedule should I use?", plan.schedule_choices
+        )
+    if keep:
         return _say(request, timing(plan), context="cancel_choice")
     return chosen_time(request, chosen) if chosen else None
 
@@ -596,6 +701,8 @@ def _jira_unavailable(request: AnswerRequest) -> Answered | None:
             request,
             "Creating Jira tickets isn’t available here. An Admin can check Settings.",
         )
+    if not request.changes_workflows:
+        return _say(request, "An Operator can set up a manual workflow to create a Jira ticket.")
     return None
 
 
@@ -606,11 +713,6 @@ def _jira_capability(request: AnswerRequest, words: str) -> Answered | None:
         return None
     if unavailable := _jira_unavailable(request):
         return unavailable
-    if not request.changes_workflows:
-        return _say(
-            request,
-            "Yes. An Operator can set up a manual workflow to create a Jira ticket.",
-        )
     return _say(
         request,
         "Yes. You can set up a manual workflow that creates a Jira ticket only when you start it. "
@@ -737,7 +839,22 @@ def conversation_explanation(
     return None
 
 
-def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | Composed | None:
+def _unbound_schedule(short: str) -> bool:
+    """Only a bare timing question. Leave named workflows and mixed requests to their readers."""
+    if USE_SCHEDULE.fullmatch(short) or re.fullmatch(
+        r"(?:when|what time|how often) (?:will|would|does) (?:it|this|that) run"
+        r"|(?:when|what time) is (?:it|this|that) (?:scheduled|set) (?:for|to run)",
+        short,
+        re.I,
+    ):
+        return True
+    when = hypothetical_time(short)
+    return when is not None and (when.casefold() in ("earlier", "later") or only_timing(when))
+
+
+def conversation_turn(
+    request: AnswerRequest, chat_for: ChatFor
+) -> Answered | Composed | TaskRead | None:
     """Both modes answer questions without acting. Corrections always go through code checks."""
     words = visible_words(request.task)
     simple = words.rstrip(".! ?")
@@ -759,6 +876,13 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
         return direct
     if not task_state_on():
         return None
+    if (
+        plan is None
+        and request.previous is None
+        and not (request.facts and request.facts.open_draft)
+        and (manual := manual_ticket_read(words))
+    ):
+        return _jira_unavailable(request) or manual
     if _RESET.fullmatch(simple):
         return _say(
             request,
@@ -776,7 +900,40 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
     if _THANKS.fullmatch(simple):
         return _say(request, "You’re welcome.", context="plan" if plan else None)
     short = _PREFIX.sub("", simple)
+    if (
+        TEAMS_QUESTION.fullmatch(short)
+        and not (request.facts and request.facts.open_draft)
+        and not (request.previous and request.previous.offered)
+    ):
+        if plan:
+            return _say(request, explain(plan, ["delivery"]), context="plan")
+        return _say(
+            request, "There’s no plan to check in this chat. Asking here sends nothing to Teams."
+        )
     if plan is None:
+        if _WHO_APPROVES.fullmatch(short) and not (request.facts and request.facts.open_draft):
+            before = request.previous
+            if before and about_single_booking(request):
+                return Answered(
+                    answer=FreeReplyAnswer(
+                        form="answer",
+                        text="Check your booking system to see who handles approval. "
+                        "I can’t see its rules or book anything here.",
+                    ),
+                    request=before.request,
+                    parts=all_answered(request.task),
+                )
+            if not before or (
+                not before.offered
+                and _WHO_APPROVES.fullmatch(
+                    _PREFIX.sub("", visible_words(before.request).rstrip(".! ?"))
+                )
+            ):
+                return _say(
+                    request,
+                    "If a workflow needs approval to go live, an Approver reviews it in the app. "
+                    "You can’t approve your own work. Open the draft to check the approval steps.",
+                )
         if discussion := advice(request, simple):
             return Answered(answer=discussion, parts=all_answered(request.task))
         if report := _weekly_summary(request, simple) or _report_subject(request, words):
@@ -793,7 +950,17 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
                 "I don’t have a plan to check in this chat. Asking here doesn’t start a run. "
                 "You can check Activity for past runs.",
             )
-        if _LOOKING_BACK.fullmatch(short) and not (
+        if (
+            not (request.facts and request.facts.open_draft)
+            and not (request.previous and request.previous.offered)
+            and _unbound_schedule(short)
+        ):
+            return _say(
+                request,
+                "I don’t have a plan to check in this chat. Which workflow’s schedule do you mean?",
+                clarify=True,
+            )
+        if LOOKING_BACK.fullmatch(short) and not (
             request.previous and request.previous.kind in ("setup_card", "part", "reply_clarify")
         ):
             return _say(
@@ -844,7 +1011,11 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
         )
     if (choice := _timing_choice(request, plan, simple)) is not None:
         return choice
-    if hypothetical := _what_if(request, plan, simple):
+    if combined := _approval_and_time(request, plan, words):
+        return combined
+    if (when := hypothetical_time(short)) and (
+        hypothetical := _schedule_preview(request, plan, when)
+    ):
         return hypothetical
     if re.search(r"^(?:what if|what would|would it).*\b\d{1,2}\b", words, re.I):
         return _say(
@@ -868,6 +1039,22 @@ def conversation_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | C
         return _question(request, plan, words, chat_for)
     if plan.ticket and (reminder := reminder_choice(request, plan, short)):
         return clarify(request, reminder) if isinstance(reminder, str) else reminder
+    if needs_ticket_search(plan) and (
+        NO_SEARCH.fullmatch(short)
+        or re.fullmatch(
+            r"(?:why )?do (?:i|we) need (?:a search|to search for tickets)", short, re.I
+        )
+    ):
+        return _say(
+            request,
+            "This card uses existing Jira issues to create a new ticket. "
+            "It can’t create a standalone ticket. I haven’t run a search or created a ticket.",
+            context="plan",
+        )
+    if replacement := schedule_adjustment(request, plan):
+        return replacement
+    if manual := manual_switch(request, plan, words):
+        return manual
     change = composed_request(request)
     if (change is None or change.changed == ("constraint",)) and (
         delivery := delivery_reply(request, plan, short)

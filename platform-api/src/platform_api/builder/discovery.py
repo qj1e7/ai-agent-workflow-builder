@@ -16,6 +16,7 @@ from platform_api.builder.discovery_checks import (
     facts,
     next_gap,
     recap,
+    schedule_update,
     summary,
 )
 from platform_api.builder.discovery_effects import ReviewedEffects
@@ -57,6 +58,7 @@ from platform_api.orchestration import (
     DiscoveryContext,
     DiscoveryPlan,
     DiscoveryReading,
+    WatchlistScheduleFact,
     check_value,
 )
 from platform_api.shared import Principal, Role
@@ -144,6 +146,25 @@ def _question(gap: Gap, stalled: bool) -> str:
     return options.get(gap.field, "We can pause here. What would you like to clarify first?")
 
 
+def _preview(plan: DiscoveryPlan, reading: DiscoveryReading) -> WatchlistScheduleFact | None:
+    """A side question may offer one schedule, never replace the plan under review."""
+    option = reading.schedule_preview
+    if (
+        not option
+        or not reading.side
+        or reading.uncertain
+        or not reading.message
+        or reading.plan != plan
+        or plan.day in (None, "manual", "weekly")
+        or not plan.at
+        or plan.ambiguous_time
+        or "schedule" in plan.issues
+        or (option.day, option.at) == (plan.day, plan.at)
+    ):
+        return None
+    return option
+
+
 def _reply(
     current: Conversation,
     snapshot: Snapshot,
@@ -161,6 +182,13 @@ def _reply(
         choices = checked.projects
     if gap and gap.field == "source":
         choices = checked.repositories
+    # Keep the full summary the first time a review is ready. Later edits and
+    # edits made while another question is open need their own confirmation.
+    if prior and (gap or not prior.field or plan.kind == "general"):
+        if update := schedule_update(prior.plan, plan, bound.zone):
+            message = f"{message} {update}" if message else update
+        elif plan.kind == "general" and not gap and not message and prior.plan != plan:
+            message = recap(plan, checked, current.allow_notice)
     if not message:
         if not gap:
             message = summary(plan, bound)
@@ -313,14 +341,10 @@ class Discovery:
             and (action == "allow_notice" or prior.allow_notice)
         )
         message = reading.message
-        # A side question with no proposed prose asks for the checked details.
-        if (
-            reading.side
-            and not message
-            and not reading.uncertain
-            and (plan.kind == "general" or next_gap(plan, checked, allow))
-        ):
-            message = recap(plan, checked.bound, allow)
+        # After reload there is no transcript beside the next question. Show the
+        # checked plan, including any notice restriction, before asking again.
+        if not message and not reading.uncertain and (action == "refresh" or reading.side):
+            message = recap(plan, checked, allow)
         return await self._save(
             owner,
             before,
@@ -331,7 +355,7 @@ class Discovery:
             checked,
             allow,
             message,
-            reading.uncertain,
+            reading,
             trace,
         )
 
@@ -346,7 +370,7 @@ class Discovery:
         checked: Checked,
         allow: bool,
         message: str | None = None,
-        uncertain: bool = False,
+        reading: DiscoveryReading | None = None,
         trace: str | None = None,
     ) -> DiscoveryReply:
         gap = next_gap(plan, checked, allow)
@@ -363,7 +387,9 @@ class Discovery:
             bound=checked.bound,
             field=field,
             allow_notice=allow,
-            stalls=min(2, prior.stalls + 1) if same and prior and uncertain else 0,
+            stalls=min(2, prior.stalls + 1)
+            if same and prior and reading and reading.uncertain
+            else 0,
         )
         old_review = before.review_id if before and same else None
         after = Snapshot(
@@ -373,6 +399,9 @@ class Discovery:
             content=current.model_dump(mode="json"),
         )
         reply = _reply(current, after, checked, gap, message, trace, prior)
+        # Keep the offer on this reply for retries. It is never part of a plan or approval.
+        if same and reading:
+            reply.schedule_preview = _preview(plan, reading)
         saved = await self._store.save(
             owner, before, after, key, fingerprint, reply.model_dump(mode="json")
         )

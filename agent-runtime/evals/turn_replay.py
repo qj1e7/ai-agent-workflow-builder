@@ -6,18 +6,27 @@ import os
 import time
 from collections import Counter
 from dataclasses import asdict
-from typing import Any, Literal
+from typing import Annotated, Any, Literal, get_args
 
 import httpx2
 import openai
 from langsmith import tracing_context
-from pydantic import BaseModel, ConfigDict, Field, TypeAdapter
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, TypeAdapter
 from tests.fakes import ScriptedChat
 
 from agent_runtime.answers import ANSWER_TIMEOUT_SECONDS, answer_task
 from agent_runtime.api import SettingsError, planner_read_timeout
 from agent_runtime.call_failures import noting
-from agent_runtime.contract import Answered, AnswerRequest, AnswerResult, ModelProblem, PreviousTurn
+from agent_runtime.contract import (
+    Answered,
+    AnswerRequest,
+    AnswerResult,
+    CurrentPlan,
+    ModelProblem,
+    PlannerFacts,
+    PreviousTurn,
+    UnderstoodRow,
+)
 from agent_runtime.model_calls import MODEL_NAME
 from agent_runtime.reading import TaskRead
 from agent_runtime.summary import ChatFor
@@ -29,8 +38,9 @@ from evals.jobs import CASES
 from evals.providers import Env, plan
 from evals.turn_proposal import Kind, Target, Trial, TrialRead
 
-type Split = Literal["development", "holdout", "faults"]
+type Split = Literal["development", "holdout", "faults", "context"]
 type Result = dict[str, Any]
+type Fragment = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1)]
 
 
 class Case(BaseModel):
@@ -50,8 +60,36 @@ class Case(BaseModel):
     fault: Literal["timeout", "unavailable", "recover"] | None = None
 
 
+class ScheduleChange(BaseModel, frozen=True, extra="forbid"):
+    kind: Literal["schedule"]
+    request: str = Field(min_length=1)
+    schedule: str = Field(min_length=1)
+
+
+class PlanReply(BaseModel, frozen=True, extra="forbid"):
+    kind: Literal["reply"]
+    contains: tuple[Fragment, ...] = Field(min_length=1)
+
+
+class PlanCase(Case):
+    plan: CurrentPlan
+    outcome: ScheduleChange | PlanReply = Field(discriminator="kind")
+
+
+class _Scenario(BaseModel, frozen=True, extra="forbid"):
+    plan: CurrentPlan
+    turns: list[dict[str, object]] = Field(min_length=1)
+
+
 def cases(split: Split) -> list[Case]:
     path = CASES / f"turn_{split}.json"
+    if split == "context":
+        scenarios = TypeAdapter(list[_Scenario]).validate_json(path.read_bytes())
+        return [
+            PlanCase.model_validate(dict(**turn, plan=group.plan, route="direct", expect=None))
+            for group in scenarios
+            for turn in group.turns
+        ]
     return TypeAdapter(list[Case]).validate_json(path.read_bytes())
 
 
@@ -77,10 +115,55 @@ def _route(result: AnswerResult) -> str:
     return "draft_proxy" if draft_pending(result, operator=True) else "direct"
 
 
+def _plan_issues(case: PlanCase, result: Answered) -> list[str]:
+    plan, outcome, answer = case.plan, case.outcome, result.answer
+    issues = ["unexpected_task"] if result.asks_for_a_task else []
+    if isinstance(outcome, PlanReply):
+        if answer.kind != "reply":
+            return [*issues, "expected_reply"]
+        if (
+            result.request is not None
+            or result.changed
+            or answer.context != "plan"
+            or answer.form != "answer"
+            or answer.offered
+            or answer.offer is not None
+            or answer.choices
+        ):
+            issues.append("plan_changed")
+        if not all(word.casefold() in answer.text.casefold() for word in outcome.contains):
+            issues.append("reply_content")
+        return issues
+
+    if answer.kind != "setup_card":
+        return [*issues, "expected_card"]
+    if result.request != outcome.request:
+        issues.append("request")
+    if result.changed != ["schedule"]:
+        issues.append("changed_fields")
+    if answer.rows[0] != UnderstoodRow(kind="schedule", text=outcome.schedule, state="understood"):
+        issues.append("schedule")
+    if (
+        answer.name != plan.name
+        or answer.rows[1:] != plan.rows[1:]
+        or answer.ticket != plan.ticket
+        or answer.also is not None
+    ):
+        issues.append("other_fields")
+    conflict = any(item.note for item in answer.constraints)
+    if [item.text for item in answer.constraints] != plan.restrictions or conflict != plan.conflict:
+        issues.append("constraints")
+    if answer.ask_before_writes != plan.ask_before_writes:
+        issues.append("approval")
+    return issues
+
+
 def _issues(case: Case, result: AnswerResult) -> list[str]:
     issues = [] if _route(result) == case.route else ["wrong_route"]
     if not isinstance(result, Answered):
         return issues
+    if isinstance(case, PlanCase):
+        issues.extend(_plan_issues(case, result))
     answer = result.answer
     cards = cards_of(answer)
     if case.ask_before_writes is not None and (
@@ -97,7 +180,12 @@ def _issues(case: Case, result: AnswerResult) -> list[str]:
 
 def _read(case: Case, candidate: bool, chat_for: ChatFor | None, read_timeout: float) -> Result:
     trial = Trial(case.fields, case.pending, shape=TrialRead if candidate else TaskRead)
-    request = AnswerRequest(task=case.task, model=ACCESS, previous=case.previous)
+    facts = (
+        PlannerFacts(current_plan=case.plan.model_copy(deep=True))
+        if isinstance(case, PlanCase)
+        else None
+    )
+    request = AnswerRequest(task=case.task, model=ACCESS, previous=case.previous, facts=facts)
     factory = chat_for or _script(case, candidate)
     retries = 0
 
@@ -209,9 +297,7 @@ def replay(
 
 def main(argv: list[str] | None = None, *, env: Env = os.environ) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument(
-        "--split", choices=("development", "holdout", "faults"), default="development"
-    )
+    parser.add_argument("--split", choices=get_args(Split.__value__), default="development")
     parser.add_argument(
         "--gateway-model", help="Use this model at the approved evaluation gateway."
     )

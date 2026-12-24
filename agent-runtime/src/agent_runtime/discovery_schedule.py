@@ -3,8 +3,15 @@
 import re
 from typing import TypeIs
 
-from agent_runtime.composed import DAY_NAMES
-from agent_runtime.contract import DiscoveryPlan, WatchDay
+from agent_runtime.composed import DAY_NAMES, KEEPS_THE_REST
+from agent_runtime.contract import DiscoveryPlan, DiscoveryReading, WatchDay, WatchlistScheduleFact
+from agent_runtime.plan_answers import off_step
+from agent_runtime.plan_suggestions import (
+    checked_adjustment,
+    hypothetical_time,
+    only_timing,
+    time_adjustment,
+)
 from agent_runtime.reading import schedule_phrases, when_said
 from agent_runtime.schedule_names import DAY_NAMES as DAYS
 from agent_runtime.task_state import TEAM_ZONE
@@ -59,7 +66,9 @@ def with_schedule(plan: DiscoveryPlan, zone: str) -> None:
         timing = f"{DAYS[plan.day]} at {plan.at} {zone}."
     else:
         return
-    task = _MANUAL.sub("", plan.request)
+    # Remove the punctuation belonging to a standalone manual clause as well.
+    task = re.sub(r"(?:^|(?<=[.!?;]))\s*manual only\s*[.;](?=\s|$)", " ", plan.request, flags=re.I)
+    task = _MANUAL.sub("", task)
     task = task.replace(zone, "")
     for start, end in reversed(schedule_phrases(task)):
         if _TIMING.search(task[start:end]):
@@ -145,6 +154,75 @@ def schedule(plan: DiscoveryPlan, words: str, zone: str) -> str:
                 plan.issues["schedule"] = _ONE_SCHEDULE
         elif said.at and int(said.at[-2:]) % 5 == 0:
             plan.at = said.at
+        elif said.at:
+            plan.issues["schedule"] = off_step(said.at) or _FIVE_MINUTES
         else:
-            plan.issues["schedule"] = _FIVE_MINUTES if said.at else _ONE_SCHEDULE
+            plan.issues["schedule"] = _ONE_SCHEDULE
     return rest
+
+
+def review_schedule(
+    plan: DiscoveryPlan, words: str, zone: str, *, preview_only: bool = False
+) -> DiscoveryReading | None:
+    """Use the current review for comparisons, offsets and previews, never the last preview."""
+    short = words.rstrip(".!? ")
+    preview = short if preview_only else hypothetical_time(short)
+    change = time_adjustment(preview or words)
+    value = preview
+    if not preview and not change:
+        # “No, Fridays. Keep everything else.” corrects a day without answering
+        # the pending approval question.
+        head, _, tail = short.partition(". ")
+        if tail and not KEEPS_THE_REST.fullmatch(tail):
+            return None
+        value = re.sub(r"^(?:no|actually),\s+", "", head, flags=re.I)
+        if value == short or not only_timing(value):
+            return None
+
+    def keep(message: str) -> DiscoveryReading:
+        return DiscoveryReading(plan=plan, message=message, side=True)
+
+    day = DAYS.get(plan.day or "")
+    if not day or not plan.at or plan.ambiguous_time or "schedule" in plan.issues:
+        if not change and not (preview and only_timing(preview)):
+            return None
+        return keep("The plan is unchanged. What day and exact time should I use?")
+
+    current = f"The plan is set to run {day[0].lower() + day[1:]} at {plan.at} ({zone})."
+    unclear = f"The plan is unchanged. {current} Give me just one day or time to change."
+    if change:
+        checked = checked_adjustment(change, (plan.day, plan.at), current)
+        if isinstance(checked, str):
+            return keep(checked)
+        if checked is None:
+            return keep(unclear)
+        value = checked.words
+    elif value and (bare := re.fullmatch(r"(?:at )?([1-9]|1[0-2])", value, re.I)):
+        return keep(f"{current} Did you mean {bare[1]} am or {bare[1]} pm?")
+    elif not value or not only_timing(value):
+        return None
+
+    proposed = plan.model_copy(deep=True)
+    remaining = schedule(proposed, value, zone)
+    if error := proposed.issues.get("schedule"):
+        return keep(f"{error} The plan is unchanged. {current}")
+    if remaining.strip(" ,.;!?") or not proposed.at or not proposed.day or not _day(proposed.day):
+        return keep(unclear)
+    if (proposed.day, proposed.at) == (plan.day, plan.at):
+        return keep(f"That’s already the schedule. {current}")
+    if proposed.kind == "general":
+        with_schedule(proposed, zone)
+        if error := proposed.issues.get("schedule"):
+            return keep(f"{error} The plan is unchanged. {current}")
+    if preview:
+        when = f"{DAYS[proposed.day]} at {proposed.at}"
+        return DiscoveryReading(
+            plan=plan,
+            side=True,
+            message=(
+                f"It would run {when[0].lower() + when[1:]}. "
+                f"Your plan still says {day[0].lower() + day[1:]} at {plan.at} ({zone})."
+            ),
+            schedule_preview=WatchlistScheduleFact(day=proposed.day, at=proposed.at),
+        )
+    return DiscoveryReading(plan=proposed)

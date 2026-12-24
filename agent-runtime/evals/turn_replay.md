@@ -5,6 +5,7 @@ account, and print a JSON report to standard output.
 
 ```sh
 uv run --locked python -m evals.turn_replay
+uv run --locked python -m evals.turn_replay --split context
 uv run --locked python -m evals.turn_replay --split faults
 uv run --locked python -m evals.turn_replay --split holdout
 ```
@@ -14,6 +15,22 @@ the candidate before running the [holdout](cases/turn_holdout.json). Keep those
 cases out of prompt changes. The [failure cases](cases/turn_faults.json)
 simulate a timeout, an outage, recovery, and unusable or absent advice. Expect
 warnings on standard error. Offline runs skip the retry delay.
+
+## Check what changed on a plan
+
+The [context cases](cases/turn_context.json) start from a synthetic card in
+the active chat. Each turn in a group gets its own copy. A previous exchange
+can be a side question. Turns in the file are independent.
+
+For a correction, both readers must return the expected request and schedule
+row. The name, other rows, restrictions, conflict notice and approval
+preference must stay intact. A side question or stale correction must get an
+answer about the current plan with the required details and no edit. Neither
+outcome should start a new task.
+
+Look at each reader's issues even when the routes match. Two readers that
+both miss a change have zero regressions and still fail this check. The report
+includes issue names only. Check saved state across turns in the application.
 
 ## Compare a model in the approved environment
 

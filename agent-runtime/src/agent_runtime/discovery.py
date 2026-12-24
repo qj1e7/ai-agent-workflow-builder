@@ -23,9 +23,12 @@ from agent_runtime.contract import (
     SetupCardAnswer,
     WireModel,
 )
+from agent_runtime.conversation import approval_time_words
 from agent_runtime.discovery_choices import RELEASE, WATCH, choices, plan_preference, restrictions
-from agent_runtime.discovery_schedule import schedule, with_schedule
+from agent_runtime.discovery_schedule import review_schedule, schedule, with_schedule
 from agent_runtime.drafting import ask_model
+from agent_runtime.plan_answers import LOOKING_BACK, TEAMS_QUESTION
+from agent_runtime.plan_suggestions import USE_SCHEDULE, only_timing
 from agent_runtime.planner import plain, visible_words
 from agent_runtime.reminders import reminder_details, reminder_title
 from agent_runtime.summary import ChatFor
@@ -127,6 +130,10 @@ _ADVICE = {
     "the plan can make that exception. Your restriction stays in place.",
 }
 _UNCHANGED = "I’ve kept the plan as it is. No draft has been created."
+_APPROVAL = (
+    "With Ask an Approver, an Approver gets a Teams notice and decides in "
+    "the app. If they decline or don’t respond in time, the run stops."
+)
 
 
 def discovery_context(request: AnswerRequest) -> DiscoveryContext | None:
@@ -136,12 +143,36 @@ def discovery_context(request: AnswerRequest) -> DiscoveryContext | None:
     return facts.discovery
 
 
+def _teams_answer(plan: DiscoveryPlan) -> str:
+    if plan.no_teams:
+        if plan.kind == "general":
+            return (
+                "You asked for no Teams posts. An approval step would need a Teams notice. "
+                "Check that conflict before using the draft."
+            )
+        return _ADVICE["notice"] if plan.ask else "You asked for no Teams posts."
+    if plan.outcome in ("notify", "both"):
+        return "The plan includes a Teams update. An approval notice is separate."
+    if plan.ask:
+        return "The approval step would send a Teams notice, without a channel update."
+    return "A Teams update and an approval notice are separate. Check the plan for both."
+
+
 def _side(plan: DiscoveryPlan, text: str, context: DiscoveryContext) -> DiscoveryReading | None:
     simple = text.rstrip(".!? ")
+    if LOOKING_BACK.fullmatch(simple):
+        return DiscoveryReading(plan=plan, side=True)
+    if USE_SCHEDULE.fullmatch(simple):
+        # This kind of review stores only its current schedule, never preview choices.
+        return DiscoveryReading(
+            plan=plan, side=True, message="Which day and time do you mean? The plan is unchanged."
+        )
     field = context.field or ""
     tip = _ADVICE.get(
         field, "You can review the details and change any part before creating a draft."
     )
+    if TEAMS_QUESTION.fullmatch(simple):
+        return DiscoveryReading(plan=plan, message=_teams_answer(plan), side=True)
     if _UNSURE.fullmatch(simple):
         return DiscoveryReading(plan=plan, message=tip, side=True, uncertain=True)
     if field == "notice" and re.fullmatch(
@@ -177,10 +208,7 @@ def _side(plan: DiscoveryPlan, text: str, context: DiscoveryContext) -> Discover
                 "Going live is a separate step."
             )
         elif re.search(r"\b(?:approve\w*|approval|signs? off|notice)\b", simple, re.I):
-            message = (
-                "With Ask an Approver, an Approver gets a Teams notice and decides in "
-                "the app. If they decline or don’t respond in time, the run stops."
-            )
+            message = _APPROVAL
         elif re.search(r"\b(?:no new|nothing|duplicate|same release|no updates?)\b", simple, re.I):
             message = (
                 "A reminder creates a ticket each time it runs."
@@ -448,6 +476,30 @@ def _reading(
     return DiscoveryReading(plan=plan)
 
 
+def _approval_question_with_timing(
+    plan: DiscoveryPlan, words: str, zone: str
+) -> DiscoveryReading | None:
+    """Answer both parts. Only a separate direct correction can change the review."""
+    if not (pair := approval_time_words(words)):
+        return None
+    first, second, when = pair
+    if only_timing(when):
+        command = words[len(first) :].startswith("?") and not (
+            second.endswith("?") or _QUESTION.match(second)
+        )
+        reading = review_schedule(plan, second, zone) if command else None
+        if reading is None:
+            reading = review_schedule(plan, when, zone, preview_only=True)
+        if reading:
+            reading.message = f"{_APPROVAL} {reading.message}" if reading.message else _APPROVAL
+            return reading
+    return DiscoveryReading(
+        plan=plan,
+        side=True,
+        message=f"{_APPROVAL} The plan is unchanged. Could you give me just one timing change?",
+    )
+
+
 def discovery_turn(
     request: AnswerRequest,
     context: DiscoveryContext,
@@ -470,19 +522,25 @@ def discovery_turn(
         if plan is None:
             return None
         reading = _reading(request, plan, context, text, chat_for)
+    elif combined := _approval_question_with_timing(plan, text, context.zone):
+        reading = combined
+    elif timing := review_schedule(plan, text, context.zone):
+        reading = timing
     else:
         first, _, next_words = text.partition("?")
         aside = _side(plan, first, context)
         if aside and next_words.strip():
             task = next_words.strip()
-            reading = _reading(
+            reading = review_schedule(plan, task, context.zone) or _reading(
                 request.model_copy(update={"task": task}),
                 plan.model_copy(deep=True),
                 context,
                 task,
                 chat_for,
             )
-            reading.message = aside.message
+            # A rejected correction needs its own explanation even after a question.
+            if reading.message is None:
+                reading.message = aside.message
         else:
             reading = aside or _reading(
                 request, plan.model_copy(deep=True), context, text, chat_for
