@@ -116,6 +116,43 @@ function building(world: World = {}): string {
   return render(<Building useCaseId={CREATED.use_case_id} title="LangGraph release check" parts={[{ key: 'When', mark: 'ok', label: 'When', body: 'Every Monday at 8:00' }]} newAgents={[]} draftKept={false} />, { planner: READY, ...world })
 }
 
+describe('release checks before a project is chosen', () => {
+  const release: SetupCardReply = {
+    ...SETUP, name: 'LangGraph release check', parts: [],
+    rows: [
+      { kind: 'schedule', text: 'Every weekday at 9', state: 'understood', note: null },
+      { kind: 'look_for', text: 'New releases of langchain-ai/langgraph', state: 'understood', note: null },
+      { kind: 'do', text: 'Create 1 Jira ticket', state: 'changed', note: 'I filled this in.' },
+      { kind: 'where', text: '', state: 'missing', note: null },
+    ],
+  }
+  const watched = statuses as WatchlistView
+
+  it('checks for an existing watch by repository and asks about Jira before asking for a project or time', () => {
+    const html = render(card(release), { watched, projects: ['MOCK'] })
+    expect(text(html)).toContain('Your watchlist already checks LangGraph every Monday at 9:00')
+    expect(html).toContain('/software/sw_01JBW00000000000000000002')
+    expect(buttons(html)).toContain('Continue with Jira')
+    expect(buttons(html)).toContain('No ticket')
+    expect(text(html)).not.toMatch(/which project|9:00 or 21:00|Set it up|Pick the/)
+    expect(sayOf(release)).toContain('Jira')
+  })
+
+  it('distinguishes a paused watch from an active schedule and ignores a repository with the same display name', () => {
+    const paused = text(render(card(release), { watched: { ...watched, state: 'paused' } }))
+    expect(paused).toContain('paused')
+    expect(paused).not.toContain('already checks')
+    const other = { ...watched, software: watched.software.map(row => ({ ...row, source: { ...row.source, ref: 'other/langgraph' } })) }
+    expect(text(render(card(release), { watched: other }))).not.toContain('View existing check')
+  })
+
+  it('keeps a ticket the person actually requested on the normal setup path', () => {
+    const explicit = { ...release, rows: release.rows.map(r => r.kind === 'do' ? { ...r, state: 'understood' as const } : r) }
+    expect(text(render(card(explicit), { watched }))).toContain('9:00 or 21:00')
+    expect(text(render(card(explicit), { watched }))).not.toContain('Continue with Jira')
+  })
+})
+
 describe('the set-up card before Set up', () => {
   it('draws its pill through the one Pill, so it has the sketch’s tint and icon and not plain text', () => {
     expect(render(card(SETUP))).toMatch(/<span class="[^"]*pill[^"]*"[^>]*data-draft-pill[^>]*data-tone="quiet"/)

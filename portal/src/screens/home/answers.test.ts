@@ -260,6 +260,12 @@ describe('Check my workflows counts what its rows show', () => {
     expect(workflowsSay([row('c', null), row('d', 'succeeded')])).toBe('You have 2 workflows. None needs you.')
   })
 
+  it('directs a singular running question to the right row without guessing which workflow', () => {
+    const rows = [row('a', 'working'), row('b', null)]
+    expect(workflowsSay(rows, 'operator', 'Is my workflow running?')).toBe('You have 2 workflows. 1 is running. Select a workflow below to check its run status.')
+    expect(workflowsSay(rows, 'operator', 'Check my workflows')).not.toContain('Select')
+  })
+
   it('tells a workflow the platform turned off from one a person paused', () => {
     const off: Row = { useCase: { ...caseOf('t', 'on', null), state: 'changed_outside' }, action: null }
     expect(workflowsSay([row('p', null, 'paused'), off])).toBe('You have 2 workflows. 1 is paused, 1 was turned off.')
@@ -295,7 +301,7 @@ describe('Check my workflows about the one workflow they have', () => {
 
   it('distinguishes live from running and leaves the name in the workflow row', () => {
     const said = oneWorkflowSay(one({}), NOW, nameOf)
-    expect(said).toBe('This workflow is live. Its first run hasn’t started. Runs only when you press Run now.')
+    expect(said).toBe('It’s switched on, but it hasn’t run yet. It only runs when you press Run now.')
     expect(said).not.toContain(PLANTED)
   })
 
@@ -304,44 +310,80 @@ describe('Check my workflows about the one workflow they have', () => {
       const said = oneWorkflowSay(one({ last_run }), NOW, nameOf, 'approver')
       expect(said).toContain('It runs only when an Operator presses Run now.')
       expect(said).not.toMatch(/your workflow|you press/i)
-      expect(said.includes('first run')).toBe(last_run === null)
+      expect(said.includes('hasn’t run yet')).toBe(last_run === null)
     }
   })
 
   it('does not offer a manual start when the start was refused', () => {
     const said = oneWorkflowSay(one({ start_refused: 'No start block.' }), NOW, nameOf, 'approver')
-    expect(said).toContain('Open the workflow below to check how it starts.')
+    expect(said).toBe('It’s switched on, but it hasn’t run yet. I can’t confirm when it will start. Open the workflow below to check.')
     expect(said).not.toMatch(/Run now|check its schedule|your workflow/i)
   })
 
   it('gives a draft with no schedule no next run, and no Run now it can’t have', () => {
-    expect(oneWorkflowSay(one({ state: 'draft' }), NOW, nameOf)).toBe(`This workflow is a draft. It hasn’t run yet. Next run: Not scheduled.`)
+    expect(oneWorkflowSay(one({ state: 'draft' }), NOW, nameOf)).toBe(`This workflow is a draft. It hasn’t run yet.`)
   })
 
   it('says when it runs next, in the panel’s own Next run words', () => {
     const schedule = { day: 'saturday', at: '09:00', time_zone: null, held: false } as unknown as UseCaseView['schedule']
     const said = oneWorkflowSay(one({ schedule, next_run_at: '2026-11-21T01:00:00Z' }), NOW, nameOf)
-    expect(said).toMatch(/^This workflow is live\. Its first run hasn’t started\. Next run: .+\.$/)
+    expect(said).toMatch(/^It’s switched on, but it hasn’t run yet\. Next run: .+\.$/)
     expect(said).not.toContain('check its schedule')
     expect(said).not.toContain('Not scheduled')
+  })
+
+  const monday: NonNullable<UseCaseView['schedule']> = { day: 'monday', at: '08:00', time_zone: 'Asia/Singapore', owner_name: null, starts_as: null, held: null, held_words: null }
+  const last = (state: NonNullable<UseCaseView['last_run']>['state']) => ({
+    ...(stoppedUseCase as UseCaseView).last_run!, state, at: '2026-11-20T00:30:00Z', test: false, reason: null, stop: null,
+  })
+
+  it.each([null, '2026-11-16T00:00:00Z', NOW.toISOString()])('reports the configured schedule without promising a missing or elapsed next run (%s)', next_run_at => {
+    for (const last_run of [null, last('succeeded')]) {
+      const said = oneWorkflowSay(one({ schedule: monday, next_run_at, last_run }), NOW, nameOf)
+      expect(said).toContain('It’s set for every Monday at 8:00. I can’t confirm the next run.')
+      expect(said).not.toMatch(/Not scheduled|Next run:|16 Nov/)
+    }
+  })
+
+  it('preserves the schedule’s time zone when the precise next run is unavailable', () => {
+    const said = oneWorkflowSay(one({ schedule: { ...monday, time_zone: 'Europe/London' } }), NOW, nameOf)
+    expect(said).toContain('every Monday at 8:00 London time')
+  })
+
+  it.each(['pending', 'working', 'proposed', 'acting'] as const)('answers a running %s run directly, without suggesting a second start', state => {
+    const said = oneWorkflowSay(one({ last_run: last(state) }), NOW, nameOf)
+    expect(said).toBe('It’s running now.')
+    expect(said).not.toContain(PLANTED)
+  })
+
+  it('keeps a test run, an approval wait and a completed run distinct from active execution', () => {
+    expect(oneWorkflowSay(one({ last_run: { ...last('working'), test: true } }), NOW, nameOf)).toBe('A test run is in progress.')
+    expect(oneWorkflowSay(one({ last_run: last('awaiting_approval') }), NOW, nameOf)).toBe('It’s waiting for approval.')
+    expect(oneWorkflowSay(one({ last_run: last('succeeded') }), NOW, nameOf)).toContain('It’s switched on, but it isn’t running right now. Last run today,')
+  })
+
+  it('distinguishes a running workflow from a paused or blocked schedule', () => {
+    const last_run = last('working')
+    expect(oneWorkflowSay(one({ last_run, state: 'paused' }), NOW, nameOf)).toBe('This workflow is paused. A run that started earlier is still in progress.')
+    expect(oneWorkflowSay(one({ last_run, schedule: { ...monday, held: 'owner_removed' } }), NOW, nameOf)).toContain('It’s running now. The next run is blocked.')
   })
 
   it('says it is not running when its schedule is held or a move was refused, as the panel and the row do', () => {
     const schedule = { day: 'saturday', at: '09:00', time_zone: null, held: false } as unknown as UseCaseView['schedule']
     for (const fields of [{ move_refused: true }, { schedule: { ...schedule!, held: true } }] as unknown as Partial<UseCaseView>[]) {
       const said = oneWorkflowSay(one({ schedule, next_run_at: '2026-11-21T01:00:00Z', ...fields }), NOW, nameOf)
-      expect(said).toMatch(/Next run: Not running\.$/)
+      expect(said).toContain('The next run is blocked.')
       expect(said).not.toContain('Sat')
       expect(said).not.toContain('live')
     }
     const unmoved = oneWorkflowSay(one({ move_refused: 'Not running. n8n did not take it yet.' }), NOW, nameOf)
-    expect(unmoved, 'a workflow with no schedule that could not move says Not running as a next run too').toMatch(/ Next run: Not running\.$/)
+    expect(unmoved).toContain('The next run is blocked.')
   })
 
   it('does not present a workflow awaiting deployment as live', () => {
     const text = oneWorkflowSay(one({ not_deployed: 'A deployment is needed.' }), NOW, nameOf)
-    expect(text).toContain('blocking the next run')
-    expect(text).toContain('Next run: Not running.')
+    expect(text).toContain('The next run is blocked.')
+    expect(text).toContain('Open the workflow below')
     expect(text).not.toContain('live')
     expect(text).not.toContain('Run now')
   })

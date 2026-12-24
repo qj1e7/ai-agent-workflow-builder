@@ -6,7 +6,7 @@ import { useMe, useRun, useUseCases, useWatchlist } from '../../api/queries'
 import { usePeopleList } from '../../api/settingsQueries'
 import type { DecidedReply, DraftedItemView, HomeOut, WaitingItem } from '../../api/types'
 import { operatorsSay } from '../../shell/OperatorsNote'
-import { ButtonLink } from '../../ui/Button'
+import { Button, ButtonLink } from '../../ui/Button'
 import { draftedPill, draftedRowPath } from '../drafted/drafted'
 import { Card } from '../../ui/Card'
 import { OpenButton } from '../../ui/OpenItem'
@@ -91,12 +91,15 @@ export function CheckWorkflowsAnswer({ useCaseId, typed = '', now, say }: { useC
   const match = rows && saved ? draftInQuestion(typed, saved, rows.map(row => row.useCase.name)) : null
   // Existing workflows can render immediately. Wait for both lists before announcing a result.
   const checkingDrafts = checkDrafts && drafts.isPending
-  const loading = !rows || (rows.length === 0 && checkingDrafts)
+  // A failed poll can leave the last successful result in the cache. An old “Running” cannot answer a new question.
+  const failed = me.isError || useCases.isError
+  const checkingStatus = useCases.isFetching && !useCases.isFetchedAfterMount && useCases.dataUpdatedAt < now.getTime() - REFRESH_MS
+  const loading = failed || checkingStatus || !rows || (rows.length === 0 && checkingDrafts)
   let sentence: string | null = null
   if (!loading) {
     if (match) sentence = match.text
     else if (only) sentence = oneWorkflowSay(only.useCase, now, nameOf, asker, movedStep(again.data))
-    else if (rows.length) sentence = workflowsSay(rows, asker)
+    else if (rows.length) sentence = workflowsSay(rows, asker, typed)
     else if (useCaseId) sentence = 'I couldn’t find that workflow. Check the current list in Workflows.'
     else if (checkDrafts && drafts.isError) sentence = 'I couldn’t check your saved drafts just now.'
     else if (saved?.length) sentence = 'I found ' + (saved.length === 1 ? 'one saved draft' : String(saved.length) + ' saved drafts') + ' in Workflows.'
@@ -106,7 +109,15 @@ export function CheckWorkflowsAnswer({ useCaseId, typed = '', now, say }: { useC
   if (loading) {
     return (
       <p className="muted" role="status">
-        {me.isError || useCases.isError ? 'I couldn’t read your workflows just now.' : 'Checking your workflows'}
+        {failed ? (
+          <>
+            I couldn’t read your workflows just now.{' '}
+            <Button small loading={me.isFetching || useCases.isFetching} onClick={() => {
+              if (me.isError) void me.refetch()
+              if (useCases.isError) void useCases.refetch()
+            }}>Try again</Button>
+          </>
+        ) : 'Checking your workflows'}
       </p>
     )
   }

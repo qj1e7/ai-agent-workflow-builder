@@ -39,7 +39,7 @@ type RunRead = 'fresh' | 'cached'
 
 function draw(
   thread: ThreadState,
-  { me = ALICE, home, useCases = [STOPPED], watchlist = WATCHLIST, run = waitingRun, runRead = 'fresh', again }: { me?: Me; home?: HomeOut; useCases?: UseCaseView[]; watchlist?: WatchlistView; run?: object; runRead?: RunRead; again?: DeployAgainView } = {},
+  { me = ALICE, home, useCases = [STOPPED], watchlist = WATCHLIST, run = waitingRun, runRead = 'fresh', workflowRead = 'fresh', again }: { me?: Me; home?: HomeOut; useCases?: UseCaseView[]; watchlist?: WatchlistView; run?: object; runRead?: RunRead; workflowRead?: 'fresh' | 'failed' | 'refreshing'; again?: DeployAgainView } = {},
 ): string {
   const session = createDevSession({ getItem: () => me.id, setItem: () => undefined })
   const scope = session.cacheScope()
@@ -50,7 +50,11 @@ function draw(
   for (const request of shownHome.approvals) client.setQueryData(['approval', scope, request.approval_id], { ...(bobApproval as ApprovalView), approval_id: request.approval_id, run_id: request.run_id })
   client.setQueryData(['run', scope, 'run_01JB8'], run, { updatedAt: Date.now() + (runRead === 'fresh' ? 60_000 : -60_000) })
   if (me.id === 'alice') client.setQueryData(['approval', scope, 'apr_01JB8'], aliceApproval)
-  client.setQueryData(['use-cases', scope], useCases)
+  const key = ['use-cases', scope]
+  client.setQueryData(key, useCases, { updatedAt: workflowRead === 'fresh' ? Date.now() : NOW.getTime() - 60_000 })
+  const workflows = client.getQueryCache().find({ queryKey: key })
+  if (workflowRead === 'failed') workflows?.setState({ status: 'error', error: new Error('Could not refresh') })
+  if (workflowRead === 'refreshing') workflows?.setState({ fetchStatus: 'fetching' })
   client.setQueryData(['watchlist', scope], watchlist)
   if (again) client.setQueryData(deployAgainKey(scope, again.use_case_id), again)
   return renderToStaticMarkup(
@@ -95,6 +99,18 @@ describe('the Needs card (What needs me?)', () => {
 
 describe('the Workflows card (show my workflows)', () => {
   const reply = checkWorkflows as PlannerReply
+
+  it('does not announce a cached run as current when the refresh has failed or is still outstanding', () => {
+    const useCases = [{ ...STOPPED, last_run: { ...STOPPED.last_run!, state: 'working' as const, test: false, stop: null } }]
+    const failed = text(draw(answered(reply), { useCases, workflowRead: 'failed' }))
+    expect(failed).toContain('I couldn’t read your workflows just now.')
+    expect(failed).toContain('Try again')
+    expect(failed).not.toContain('running now')
+    const refreshing = text(draw(answered(reply), { useCases, workflowRead: 'refreshing' }))
+    expect(refreshing).toContain('Checking your workflows')
+    expect(refreshing).not.toContain('running now')
+    expect(text(draw(answered(reply), { useCases }))).toContain('It’s running now.')
+  })
 
   it('shows a few rows, each with when it runs and its state, and no more than the cap', () => {
     const html = draw(answered(reply), { useCases: many(WORKFLOWS_SHOWN + 3) })

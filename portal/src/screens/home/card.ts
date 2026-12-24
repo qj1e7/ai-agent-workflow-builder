@@ -376,6 +376,12 @@ export type RepoFind =
   | { readonly state: 'found'; readonly matches: readonly RepoChoice[] }
 
 const RELEASES_OF = /^(?:new\s+)?(?:releases?|versions?)\s+(?:of|for)\s+(.+?)\s*$/i
+/** Only a release check's inferred write needs this choice. An explicit ticket keeps its project and schedule. */
+export function suggestsReleaseTicket(rows: readonly Pick<Row, 'kind' | 'state' | 'text'>[]): boolean {
+  return rows.some(row => row.kind === 'do' && row.state === 'changed' && row.text === 'Create 1 Jira ticket')
+    && rows.some(row => row.kind === 'look_for' && RELEASES_OF.test(row.text))
+}
+
 const ON_GITHUB = /\s+(?:on|from|in|at)\s+github$/i
 const NOT_A_NAME = /\b(?:tickets?|issues?|bugs?|jira|every|each|closed|open|new)\b/i
 

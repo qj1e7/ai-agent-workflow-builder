@@ -46,6 +46,7 @@ from agent_runtime.abilities import (
 )
 from agent_runtime.composed import Composed, composed_request
 from agent_runtime.contract import (
+    REPO_PATTERN,
     SOFTWARE_LIMIT,
     AbilitiesAnswer,
     Answered,
@@ -868,6 +869,17 @@ def release_check_of(read: TaskRead, request: str) -> str | None:
     if _NAMES_THE_WATCHLIST.search(request) or _ASKS.search(request):
         return None
     software = _software_of(read, request)
+    # A model may name just the package, losing the owner and leaving the rest of the
+    # repository as an unsupported task. Only take the direct object of the check here.
+    if order := _ORDERS_A_CHECK.match(request):
+        target = request[order.end() :].strip().split(maxsplit=1)
+        repo = target[0].rstrip(".,!?") if target else ""
+        if (
+            len(repo) <= SOFTWARE_LIMIT
+            and re.fullmatch(REPO_PATTERN, repo)
+            and (software is None or software.casefold() == repo.split("/")[1].casefold())
+        ):
+            software = repo
     # npm or Maven Central alone is where software is published, not a software (ADR 0025).
     if software is None or a_read_source(software):
         return None
@@ -978,8 +990,8 @@ def _as_a_release_check(read: TaskRead, request: str) -> TaskRead:
     """The reading of a release check: no ticket search, as it finds releases, and the schedule,
     ticket and Jira project its own words ask for, whether or not the model read them. The
     ticket stands on all its words, "if there's a new one" too, so its row quotes them. The
-    project is read from its words only where its ticket names one by its key and the word
-    project, as "create a Jira ticket in the MOCK project" (`TICKET_IN_A_PROJECT`)."""
+    project needs a key and the word project. A destination alone, as "in the MOCK
+    project", supplies only a place. It leaves the ticket for the person to confirm."""
     own = WATCHLISTS_OWN_TICKET.search(request)
     ticket = read.ticket
     if own is not None:
@@ -993,6 +1005,8 @@ def _as_a_release_check(read: TaskRead, request: str) -> TaskRead:
     schedule = read.schedule if stretch is None else request[stretch[0] : stretch[1]]
     place = read.place
     named = TICKET_IN_A_PROJECT.search(request)
+    if named is None and own is None and ticket is None:
+        named = _RELEASE_DESTINATION.search(request)
     if named is not None and (place is None or render_place(place, request).row.state == "missing"):
         place = PlaceRead(project=named.group("key"), said=named.group("place"))
     update = {"search": None, "ticket": ticket, "schedule": schedule, "place": place}
@@ -1386,15 +1400,18 @@ WATCHLISTS_OWN_TICKET: Final = re.compile(rf"{_A_TICKET}(?:\s+{_WHEN_A_NEW_ONE})
 """Beside a release watch, the upgrade ticket the Software watchlist raises itself, after a yes:
 "raise a Jira ticket if there's a new one". A ticket with more, as one for major releases only
 or in another project, keeps those words, which come back as parts it can't do."""
+_NAMED_PROJECT: Final = (
+    r"(?P<place>(?i:in(?:to)?\s+(?:the\s+)?(?:jira\s+)?)(?!JIRA\b)"
+    r"(?P<key>[A-Z][A-Z0-9]{1,9})(?i:\s+(?:jira\s+)?project))"
+)
+_RELEASE_DESTINATION: Final = re.compile(rf"\b{_NAMED_PROJECT}[.! ]*$")
 TICKET_IN_A_PROJECT: Final = re.compile(
-    rf"(?i:{_A_TICKET})\s+(?P<place>(?i:in(?:to)?\s+(?:the\s+)?(?:jira\s+)?)(?!JIRA\b)"
-    rf"(?P<key>[A-Z][A-Z0-9]{{1,9}})(?i:\s+(?:jira\s+)?project))(?:\s+(?P<new>(?i:"
+    rf"(?i:{_A_TICKET})\s+{_NAMED_PROJECT}(?:\s+(?P<new>(?i:"
     rf"{_WHEN_A_NEW_ONE})))?\b"
 )
 """The same ticket in a Jira project its words name by its key in capitals and the word project,
 as "create a Jira ticket in the MOCK project when there is a new one", never "in CSV format".
-Only so is a release check's project read from its words. "When there is a new one" is still the
-ticket's own, never a part it can't do."""
+"When there is a new one" is still the ticket's own, never a part it can't do."""
 
 
 def _stretches(pattern: re.Pattern[str], text: str) -> list[tuple[int, int]]:

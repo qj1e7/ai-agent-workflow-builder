@@ -20,7 +20,7 @@ from agent_runtime.contract import (
 )
 from agent_runtime.planner import visible_words
 from agent_runtime.reading import clauses_of, polite
-from agent_runtime.task_state import task_state_on
+from agent_runtime.task_state import NO_TICKET, task_state_on
 
 CLARIFIED: Final = "reply_clarify"
 """The kind the Portal sends for the turn before when it was a clarifying question."""
@@ -82,7 +82,8 @@ APPROVER_CHOICES: Final = list(QUICK_READS)
 _GET_STARTED = re.compile(
     rf"{_LEAD}(?:how\s+(?:do|can|should)\s+(?:i|we)\s+"
     r"(?:use\s+(?:this|it|(?:this|the)\s+(?:app|planner))|get\s+started|start)"
-    r"|where\s+(?:do|should)\s+i\s+start|i(?:['’]m| am)\s+new\s+here|help)\W*",
+    r"|where\s+(?:do|should)\s+i\s+start|i(?:['’]m| am)\s+new\s+here"
+    r"(?:\W+(?:what\s+(?:do|should)\s+i\s+do(?:\s+first)?|where\s+do\s+i\s+start))?|help)\W*",
     re.I,
 )
 
@@ -143,29 +144,97 @@ def _without_a_plan(request: AnswerRequest) -> FreeReplyAnswer | None:
     return FreeReplyAnswer(form="answer", text=text)
 
 
+# A standalone release check always includes Jira. A negative clause must never supply
+# the affirmative "create a ticket" inside it. Keep conditions like "unless ..." intact.
+_NO_RELEASE_TICKET = re.compile(
+    rf"\b(?:{NO_TICKET.pattern}|(?:no|without(?:\s+(?:opening|creating|raising|filing|making))?"
+    r"|(?:don['’]t|do not|never)\s+(?:create|open|make|raise|file|write))\s+"
+    r"(?:an? |any )?(?:new )?(?:jira )?(?:tickets?|issues?))\b(?:,?\s+please)?",
+    re.I,
+)
+_CHECK_RELEASES = re.compile(r"\b(?:check|watch|track|monitor|look for|keep an eye on)\b", re.I)
+
+
+def _declines_release_ticket(request: AnswerRequest, words: str) -> bool:
+    if not request.changes_workflows:
+        return False
+    decline = _NO_RELEASE_TICKET.search(words)
+    if decline:
+        before = words[: decline.start()].strip(" ,.!").casefold()
+        after = words[decline.end() :]
+        if after.strip(" ,.!"):
+            if before or not re.match(r"^\s*[,!.](?!\s*(?:if|unless|until|except)\b)", after, re.I):
+                return False
+            subject = after.strip(" ,.!").casefold()
+        else:
+            subject = before
+        if subject not in ("", "please", "actually", "no", "just"):
+            return bool(
+                _CHECK_RELEASES.search(subject)
+                and re.search(r"\b(?:releases?|versions?)\b", subject)
+            )
+    elif not re.fullmatch(r"no,?\s+(?:thanks|thank you)[.! ]*", words, re.I):
+        return False
+    plan = request.facts.current_plan if request.facts else None
+    return bool(
+        plan
+        and any(
+            row.kind == "look_for" and row.text.startswith("New releases of ") for row in plan.rows
+        )
+        and any(
+            row.kind == "do"
+            and row.text == "Create 1 Jira ticket"
+            and (decline is not None or row.state == "changed")
+            for row in plan.rows
+        )
+    )
+
+
 def starter_reply(request: AnswerRequest) -> FreeReplyAnswer | None:
     """Give the first useful prompt for an empty report or for a new Approver. A specific
     task or an active selection keeps its usual route. Choices never lead to choices."""
-    if request.facts and (request.facts.open_draft or request.facts.current_plan):
+    if request.facts and request.facts.open_draft:
         return None
     words = visible_words(request.task)
+    if _declines_release_ticket(request, words):
+        return FreeReplyAnswer(
+            form="answer",
+            context="reset",
+            text="A separate release check requires a Jira ticket. I can’t set up that request "
+            "without one. You can check versions on the Software watchlist.",
+            looked_at=["watchlist"]
+            if request.facts and request.facts.watchlist is not None
+            else [],
+        )
+    if request.facts and request.facts.current_plan:
+        return None
     if GO_AHEAD.fullmatch(words.rstrip(".! ")):
         return _without_a_plan(request)
     if not request.changes_workflows:
         if not _GET_STARTED.fullmatch(words):
             return None
         needs = request.facts.needs_you if request.facts else None
-        intro = (
-            "Open Approvals to review what would change. "
-            "You can approve or decline the request there."
-        )
-        if needs and (needs.approvals or needs.setups):
-            intro = f"A request is waiting for your decision. {intro}"
-        again = clarified_before(request)
+        count = needs.approvals + needs.setups if needs else None
+        if count is None:
+            step = "Open Approvals to see what needs your review, then approve or decline."
+        elif count == 0:
+            step = (
+                "No requests are waiting. When one arrives, open Approvals to review it "
+                "and approve or decline."
+            )
+        elif count == 1:
+            step = (
+                "One request is waiting. Open it to see what would change, then approve or decline."
+            )
+        else:
+            step = (
+                f"{count} requests are waiting. Open Approvals to review each one, "
+                "then approve or decline."
+            )
         return FreeReplyAnswer(
-            form="answer" if again else "clarify",
-            text=intro if again else f"{intro} What would you like to see first?",
-            choices=[] if again else APPROVER_CHOICES,
+            form="answer",
+            approver_help=True,
+            text=f"As an Approver, you review proposed changes. {step}",
             looked_at=["needs_you"] if needs else [],
         )
     report = _REPORT.fullmatch(words)

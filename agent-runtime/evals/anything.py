@@ -530,7 +530,11 @@ START_LEAD: Final = (
 
 
 def words_of(
-    result: AnswerResult | None, facts: PlannerFacts = HOME_FACTS, operator: bool = False
+    result: AnswerResult | None,
+    facts: PlannerFacts = HOME_FACTS,
+    operator: bool = False,
+    *,
+    finder_match: tuple[str, str] | None = None,
 ) -> str:
     """About what the Portal shows for the answer: its card or sentence, with a state answer
     filled from the facts as the Portal fills it from the platform, then each part it crossed,
@@ -549,7 +553,7 @@ def words_of(
     followed_nothing = bool(parts) and all(p.reason == "not_followed" for p in parts)
     if isinstance(shown, AbilitiesAnswer) and followed_nothing:
         return FOLLOWED_NOTHING
-    lines = _said(shown, facts, operator)
+    lines = _said(shown, facts, operator, finder_match=finder_match)
     # A free reply answers the whole message and the fallback card replaces the crosses, so the
     # Portal draws neither's (leftoverParts in parts.ts).
     whole = isinstance(shown, FreeReplyAnswer | DidntFollowAnswer)
@@ -627,7 +631,9 @@ def delivery_of(
 def _draft_offer(shown: PlannerAnswer) -> list[str]:
     """The quiet link the platform adds for an Operator to a card from our blocks
     (`_offer_draft` in platform-api)."""
-    return [f"[{ANY_BLOCK}]"] if isinstance(shown, SetupCardAnswer) else []
+    if isinstance(shown, SetupCardAnswer) and not _release_choice(shown):
+        return [f"[{ANY_BLOCK}]"]
+    return []
 
 
 def _asks_ticket_project(card: SetupCardAnswer | PartAnswer) -> bool:
@@ -640,9 +646,48 @@ def _asks_ticket_project(card: SetupCardAnswer | PartAnswer) -> bool:
     )
 
 
+def _release_choice(shown: SetupCardAnswer | PartAnswer) -> str | None:
+    """ReleaseIntent in SetupCard.tsx precedes both project defaults and time choices."""
+    if not any(
+        row.kind == "do" and row.state == "changed" and row.text == "Create 1 Jira ticket"
+        for row in shown.rows
+    ):
+        return None
+    for row in shown.rows:
+        if row.kind == "look_for" and (
+            match := re.fullmatch(
+                r"(?:new\s+)?(?:releases?|versions?)\s+(?:of|for)\s+(.+?)\s*", row.text, re.I
+            )
+        ):
+            return match[1]
+    return None
+
+
+def _release_lines(
+    name: str, software: str, facts: PlannerFacts, match: tuple[str, str] | None
+) -> list[str]:
+    lines = ["A separate release check includes a Jira ticket.", name]
+    repo = match[1] if match and match[0].casefold() == software.casefold() else software
+    item = next((w for w in facts.watchlist or [] if w.repo.casefold() == repo.casefold()), None)
+    if item:
+        if (schedule := facts.watchlist_schedule) and _pill(item) != "Can’t check":
+            when = f"{DAY_WORDS[schedule.day]} at {schedule.at.removeprefix('0')}"
+            lines.append(f"Your watchlist already checks {item.name} {when}.")
+        else:
+            lines.append(f"{item.name} is on the watchlist. Open it to check its status.")
+    lines.append(
+        "Do you want a separate check that creates a Jira ticket when it finds a new release?"
+    )
+    if item:
+        lines.append("[View existing check]")
+    return lines
+
+
 def _buttons(shown: PlannerAnswer) -> list[str]:
     """The card's own buttons, as the Portal draws them (SetupCard.tsx). A software card draws
     its own (`_software_card`)."""
+    if isinstance(shown, SetupCardAnswer | PartAnswer) and _release_choice(shown):
+        return ["[No ticket] [Continue with Jira]"]
     match shown:
         case SetupCardAnswer():
             if any(
@@ -768,9 +813,17 @@ def _how_to_start() -> list[str]:
     return ["How to start:", START_LEAD, *numbered, " ".join(f"[{text}]" for text in examples)]
 
 
-def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> list[str]:
+def _said(
+    shown: PlannerAnswer,
+    facts: PlannerFacts,
+    operator: bool = False,
+    *,
+    finder_match: tuple[str, str] | None = None,
+) -> list[str]:
     match shown:
         case SetupCardAnswer() | PartAnswer():
+            if release := _release_choice(shown):
+                return _release_lines(shown.name, release, facts, finder_match)
             lines = [f"Here’s what I understood. A workflow named “{shown.name}”:"]
             needs_project = _asks_ticket_project(shown)
             lines += [
@@ -844,6 +897,15 @@ def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> 
         case ExplainAnswer():
             return _explanation(shown, facts, operator)[0]
         case FreeReplyAnswer():
+            if shown.approver_help and not operator:
+                needs = facts.needs_you
+                pending = needs.approvals + needs.setups if needs else None
+                action = "Open Approvals"
+                if pending == 0:
+                    action = "Take the tour"
+                elif pending == 1:
+                    action = "Review request"
+                return [shown.text, f"[{action}]"]
             taps = [f"[{choice}]" for choice in shown.choices]
             if shown.form == "cant":
                 taps.append(
@@ -915,17 +977,28 @@ def _workflows(facts: PlannerFacts, workflow_words: str | None, operator: bool) 
 def _one_workflow(row: WorkflowFact) -> str:
     """The Portal's sentence about one workflow (oneWorkflowSay in answers.ts). The facts carry no
     next run, so it is left out here."""
-    if row.state == "on" and row.last_run is None:
-        return (
-            "This workflow is live. Its first run hasn’t started. "
-            "Open the workflow below to check how it starts."
-        )
-    life = {"draft": "a draft", "on": "live", "turned_off": "turned off"}.get(row.state, row.state)
     at = row.last_run_at
     day = "" if at is None else f" {at:%a} {at.day} {at:%b}"
     last = row.last_run
     ran = "It hasn’t run yet." if last is None else f"Last run{day}, {last.lower()}."
-    return f"This workflow is {life}. {ran}"
+    if row.state != "on":
+        life = {"draft": "a draft", "turned_off": "turned off"}.get(row.state, row.state)
+        if last == "Running":
+            ran = "A run that started earlier is still in progress."
+        if last == "Waiting for approval":
+            ran = "An earlier run is waiting for approval."
+        return f"This workflow is {life}. {ran}"
+    if last == "Running":
+        return "It’s running now."
+    if last == "Waiting for approval":
+        return "It’s waiting for approval."
+    if last is None:
+        lead = "It’s switched on, but it hasn’t run yet."
+    elif last == "Skipped":
+        lead = f"It’s switched on. {ran}"
+    else:
+        lead = f"It’s switched on, but it isn’t running right now. {ran}"
+    return f"{lead} I can’t confirm when it will start. Open the workflow below to check."
 
 
 NEEDS_WORDS: Final = {

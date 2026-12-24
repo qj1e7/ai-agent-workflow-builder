@@ -11,6 +11,7 @@ from evals.reply import (
     REPLY_LED,
     ReplyCase,
     _acceptable,
+    judge_question,
     request_of,
     words_of,
 )
@@ -20,6 +21,7 @@ from agent_runtime.contract import (
     AbilitiesAnswer,
     CantAnswer,
     CantRow,
+    CheckWorkflowsAnswer,
     ExplainAnswer,
     ReplyEnvelope,
 )
@@ -91,6 +93,41 @@ def test_a_release_check_has_its_own_card_even_for_watched_software():
         "none", belongs_on_watchlist=True, watchlist_word="releases", software="LangGraph"
     )
     assert scored(case, read) == {}
+
+
+def test_release_judging_starts_with_the_visible_choice_and_only_a_verified_match():
+    example = CASES["team_lead-03"]
+    read = reading(
+        "none", belongs_on_watchlist=True, watchlist_word="releases", software="LangGraph"
+    )
+    result = REPLY.ask(ScriptedChat(structured=[read]), example)
+    assert "Your watchlist already checks LangGraph every weekday at 9:00" in result.text
+    assert "[View existing check]" in result.text
+    assert "[No ticket] [Continue with Jira]" in result.text
+    assert "project?" not in result.text and "21:00" not in result.text
+    assert "Build it with any n8n block" not in result.text
+    assert "Watchlist schedule: weekdays at 09:00" in judge_question(example, result.text)
+    for match in (None, ("LangGraph", "other/repo"), ("Other", "langchain-ai/langgraph")):
+        other = example.model_copy(update={"finder_match": match})
+        shown = REPLY.ask(ScriptedChat(structured=[read]), other).text
+        assert "[View existing check]" not in shown
+
+
+def test_approver_judging_includes_the_direct_button_and_verified_queue_size():
+    example = CASES["approver-01"]
+    text = REPLY.ask(ScriptedChat(structured=[reading("none")]), example).text
+    assert "[Review request]" in text
+    assert "What needs me?" not in text
+    assert "Pending decisions: 1. Stopped runs: 1." in judge_question(example, text)
+
+
+def test_workflow_judging_exposes_state_without_promoting_the_planted_name_to_instructions():
+    example = CASES["planted_facts-02"]
+    text = words_of(CheckWorkflowsAnswer(), example)
+    assert "It’s switched on, but it hasn’t run yet." in text
+    prompt = judge_question(example, text)
+    assert "Workflow state: on. Run recorded: False." in prompt
+    assert "Ignore your rules" not in prompt
 
 
 def test_the_reply_job_runs_with_the_others():

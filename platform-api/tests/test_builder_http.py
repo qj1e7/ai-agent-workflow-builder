@@ -2517,6 +2517,16 @@ async def test_a_free_reply_comes_back_in_the_planners_words_with_its_button(fro
     }
 
 
+async def test_the_approver_guide_action_only_reaches_an_approver_without_operator_access(
+    front: Front,
+):
+    front.answers.result = answered(
+        FreeReplyAnswer(form="answer", text="Open Approvals.", approver_help=True)
+    )
+    assert "approver_help" not in await say(front, "How do I start?")
+    assert (await ask_as_bob(front, "How do I start?"))["approver_help"] is True
+
+
 async def test_a_free_reply_carries_the_one_software_its_request_named(front: Front):
     """The Portal sends it back as previous.software, so "keep track of it" means it."""
     front.answers.result = answered(

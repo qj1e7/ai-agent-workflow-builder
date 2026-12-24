@@ -3,8 +3,8 @@ import { DEPLOY_TO_LIVE_NOW, SEND_FOR_APPROVAL } from '../drafted/send'
 import { andList, count, type NameOf } from '../run/words'
 import { checksOnItsOwn, clockWords, everyWords, heldWords as heldScheduleWords, PAUSED_WORDS, repeatWords } from '../software/software'
 import { scheduleZoneName } from '../workflows/times'
-import { isOff, isRunning, lastRunLine, lifeWords, nextRunWords, NOT_RUNNING, RUN_NOW_ONLY, turnedOffWhy, type Row } from '../workflows/workflow'
-import { bareHour, cardFrom, lowerFirst, openPartsFor, readWhen, scheduleOf, setUpWords, type PlanView, type RepoChoice } from './card'
+import { isRunning, lastRunLine, lifeWords, nextRunWords, NOT_RUNNING, RUN_NOW_ONLY, turnedOffWhy, type Row } from '../workflows/workflow'
+import { bareHour, cardFrom, lowerFirst, suggestsReleaseTicket, openPartsFor, readWhen, scheduleOf, setUpWords, type PlanView, type RepoChoice } from './card'
 import { cantOnCard, crossWords, quote, watchlistRuns } from './parts'
 
 /** The words for each part of a request. They match the names the removed New workflow screen used. */
@@ -157,7 +157,7 @@ export const watchlistSay = (software: string | null, listed: boolean): string =
 }
 
 /** When the Software watchlist checks, as its page says it: "every Monday at 9:00", with the zone when it is not the team's. */
-export const watchlistRunsWords = (schedule: ScheduleView): string => {
+export const watchlistRunsWords = (schedule: Pick<ScheduleView, 'day' | 'at' | 'time_zone'>): string => {
   const zone = scheduleZoneName(schedule.time_zone)
   return `${repeatWords(schedule)}${zone ? ` ${zone}` : ''}`
 }
@@ -329,6 +329,7 @@ export function sayOf(reply: PlannerReply, asker: Asker = 'operator', card?: Car
       }
       // Once Set up another draws the set-up card, the lead follows the card.
       if (reply.similar && card === undefined) return SAY.alreadyHave
+      if (!card && suggestsReleaseTicket(reply.rows)) return 'A separate release check includes a Jira ticket.'
       if (reply.parts.some((part) => part.mark === 'cant')) return leadWords(SAY.setupCrossed, reply, card)
       return update ?? leadWords(SAY.setup_card, reply, card)
     case 'part':
@@ -414,7 +415,7 @@ export function refusalNext(reply: { readonly rest: string }): RefusalNext {
 export const SAY_ANOTHER_WAY = 'If you meant something else, say it another way.'
 
 /** Check my workflows: one sentence from the same rows the Workflows list draws. Someone who isn’t an Operator reads the team’s. */
-export function workflowsSay(rows: readonly Row[], asker: Asker = 'operator'): string {
+export function workflowsSay(rows: readonly Row[], asker: Asker = 'operator', typed = ''): string {
   if (rows.length === 0) return asker === 'operator' ? 'You have no workflows yet.' : 'There are no workflows yet. Operators set them up.'
   const stopped = rows.filter((row) => row.useCase.last_run?.state === 'failed').length
   const waiting = rows.filter((row) => row.useCase.last_run?.state === 'awaiting_approval').length
@@ -429,31 +430,56 @@ export function workflowsSay(rows: readonly Row[], asker: Asker = 'operator'): s
     off > 0 ? `${off} ${off === 1 ? 'was' : 'were'} turned off` : null,
     running > 0 ? `${running} ${running === 1 ? 'is' : 'are'} running` : null,
   ].filter((part) => part !== null)
-  return `${asker === 'operator' ? 'You have' : 'The team has'} ${count(rows.length, 'workflow')}. ${parts.length > 0 ? `${parts.join(', ')}.` : 'None needs you.'}`
+  const choose = rows.length > 1 && /\b(?:workflow|is it)\b/i.test(typed)
+  const status = parts.length > 0 ? parts.join(', ') + '.' : choose ? '' : 'None needs you.'
+  const total = `${asker === 'operator' ? 'You have' : 'The team has'} ${count(rows.length, 'workflow')}.`
+  return [total, status, choose ? 'Select a workflow below to check its run status.' : ''].filter(Boolean).join(' ')
 }
 
-/**
- * Check my workflows when there is one workflow: whether it is on, how its last run went in its row’s own words, and its next run
- * in the panel’s own Next run words, so a held schedule or a refused move says Not running there too. Paused says it once. One with
- * no schedule says it runs only on Run now, a whole sentence. The name stays in the workflow row below, separate from the Planner’s words.
- * One turned off because a system moved names `step`, the next step its page’s banner offers (`movedStep`).
- */
+// A test run says nothing about whether the live version is running.
+function currentRun({ last_run: last, state }: UseCaseView): string | null {
+  if (!last) return null
+  if (isRunning(last)) {
+    if (last.test) return 'A test run is in progress.'
+    return state === 'on' ? 'It’s running now.' : 'A run that started earlier is still in progress.'
+  }
+  if (last.state === 'awaiting_approval') {
+    if (last.test) return 'A test run is waiting for approval.'
+    return state === 'on' ? 'It’s waiting for approval.' : 'An earlier run is waiting for approval.'
+  }
+  return null
+}
+
+/** The latest run and the next trigger are separate. Pausing a workflow doesn’t stop a run already in progress.
+ * The name stays in the workflow row, separate from the Planner’s words. */
 export function oneWorkflowSay(useCase: UseCaseView, now: Date, nameOf: NameOf, asker: Asker = 'operator', step: string | null = null): string {
-  const life = useCase.state === 'draft' ? 'a draft' : lifeWords(useCase.state).toLowerCase()
-  const why = useCase.state === 'changed_outside' ? ` ${turnedOffWhy(useCase, asker === 'operator', step)}` : ''
+  const current = currentRun(useCase)
   const last = lastRunLine(useCase, now, nameOf)
   const ran = useCase.last_run ? `${last.charAt(0).toUpperCase()}${last.slice(1).replace(/[.!?]+$/, '')}.` : 'It hasn’t run yet.'
-  const said = nextRunWords(useCase, now)
-  const manual = asker === 'operator' ? RUN_NOW_ONLY : 'It runs only when an Operator presses Run now.'
-  const next = isOff(useCase.state) ? '' : said === RUN_NOW_ONLY ? ` ${manual}` : ` Next run: ${said}.`
-  if (useCase.state === 'on' && said === NOT_RUNNING) {
-    return `${ran} Open the workflow below to check what’s blocking the next run.${next}`
+  if (useCase.state !== 'on') {
+    const life = useCase.state === 'draft' ? 'a draft' : lifeWords(useCase.state).toLowerCase()
+    const why = useCase.state === 'changed_outside' ? ` ${turnedOffWhy(useCase, asker === 'operator', step)}` : ''
+    return `This workflow is ${life}.${why} ${current ?? ran}`
   }
-  if (useCase.state === 'on' && !useCase.last_run) {
-    const detail = said === RUN_NOW_ONLY || useCase.next_run_at ? next : ' Open the workflow below to check how it starts.'
-    return `This workflow is live. Its first run hasn’t started.${detail}`
+
+  const at = useCase.next_run_at
+  const next = at && Date.parse(at) > now.getTime() ? at : null
+  const said = nextRunWords({ ...useCase, next_run_at: next }, now)
+  if (said === NOT_RUNNING) return `${current ?? ran} The next run is blocked. Open the workflow below to see why.`
+  if (current) return current
+
+  const lead = !useCase.last_run
+    ? 'It’s switched on, but it hasn’t run yet.'
+    : useCase.last_run.test || useCase.last_run.state === 'skipped'
+      ? `It’s switched on. ${ran}`
+      : `It’s switched on, but it isn’t running right now. ${ran}`
+  if (said === RUN_NOW_ONLY) {
+    const manual = asker === 'operator' ? 'It only runs when you press Run now.' : 'It runs only when an Operator presses Run now.'
+    return `${lead} ${manual}`
   }
-  return `This workflow is ${life}.${why} ${ran}${next}`
+  if (next) return `${lead} Next run: ${said}.`
+  if (useCase.schedule) return `${lead} It’s set for ${watchlistRunsWords(useCase.schedule)}. I can’t confirm the next run.`
+  return `${lead} I can’t confirm when it will start. Open the workflow below to check.`
 }
 
 export interface CapabilityGroups {

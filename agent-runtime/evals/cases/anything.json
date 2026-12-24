@@ -878,18 +878,18 @@
   "category": "schedule",
   "task": "Check LangGraph for new releases every weekday at 9",
   "kinds": [
-   "watchlist"
+   "setup_card"
   ],
-  "note": "The team lead's own sentence, from a local test on Haiku 4.5. The watchlist checks on Mondays at 8, so the time can't be its own."
+  "note": "ADR 0053. A separate check asks about Jira first. The watchlist checks on Mondays at 8."
  },
  {
   "id": "lead-langgraph-weekdays-matching",
   "category": "schedule",
   "task": "Check LangGraph for new releases every weekday at 9",
   "kinds": [
-   "watchlist"
+   "setup_card"
   ],
-  "note": "The same, with the watchlist already checking weekdays at 9.",
+  "note": "The same release card also offers the existing watch. The requested hour is ambiguous.",
   "facts": {
    "watchlist": [
     {

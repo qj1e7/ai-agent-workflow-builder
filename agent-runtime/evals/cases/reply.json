@@ -21,6 +21,7 @@
   },
   {
     "id": "team_lead-03",
+    "finder_match": ["LangGraph", "langchain-ai/langgraph"],
     "note": "The team lead's own words, 15 Nov. ADR 0053, amended 3 Dec, gives a request to check releases its own card even when the software is already watched.",
     "task": "Check LangGraph for new releases every weekday at 9",
     "group": "team_lead",

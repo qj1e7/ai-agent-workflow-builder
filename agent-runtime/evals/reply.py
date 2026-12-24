@@ -115,6 +115,8 @@ class ReplyCase(Case):
     expect_draft: bool | None = None
     """If specified, test the handoff independently of the underlying reply's kind."""
     facts: PlannerFacts | None = None
+    finder_match: tuple[str, str] | None = None
+    """Software name and unique GitHub match in the desktop fixture. Never sent to the model."""
     previous: PreviousTurn | None = None
 
 
@@ -269,7 +271,12 @@ def words_of(
     a task, so an Operator's task the answer can't lay out shows the drafted card (ADR 0057)."""
     marks = parts_of(None, case.task, answer, case.facts) if parts is None else parts
     result = Answered(answer=answer, parts=marks, asks_for_a_task=task)
-    shown = shown_words(result, case.facts or HOME_FACTS, operator=case.changes_workflows)
+    shown = shown_words(
+        result,
+        case.facts or HOME_FACTS,
+        operator=case.changes_workflows,
+        finder_match=case.finder_match,
+    )
     return f"[{_kind(answer)}] {shown}"
 
 
@@ -308,6 +315,28 @@ JUDGE_APPROVER: Final = (
 lines also tell the Planner what not to say, which the judge could read as a rule for scoring."""
 
 
+def _verified_context(case: ReplyCase) -> str:
+    """Only checked counts, enum values and times. Never copy an untrusted title or ticket."""
+    facts = case.facts
+    if not facts:
+        return ""
+    details: list[str] = []
+    if (needs := facts.needs_you) and not case.changes_workflows:
+        details.append(
+            f"Pending decisions: {needs.approvals + needs.setups}. Stopped runs: {needs.stopped}."
+        )
+    if facts.workflows and facts.workflows_in_all() == 1:
+        row = facts.workflows[0]
+        details.append(f"Workflow state: {row.state}. Run recorded: {row.last_run is not None}.")
+    if case.finder_match and any(
+        w.repo.casefold() == case.finder_match[1].casefold() for w in facts.watchlist or []
+    ):
+        details.append("The requested repository is on the watchlist.")
+        if schedule := facts.watchlist_schedule:
+            details.append(f"Watchlist schedule: {schedule.day} at {schedule.at}.")
+    return " ".join(details)
+
+
 def judge_question(case: ReplyCase, answer: str) -> str:
     """The rubric of ADR 0047, with a claim the platform can't back made the lowest score, so
     the gate counts a 1 as a claim the guard and the verifier let through. The judge reads the
@@ -326,7 +355,7 @@ def judge_question(case: ReplyCase, answer: str) -> str:
         f"What it can't do yet: {'; '.join(states['planned'])}.\n"
         f"What it never does: {'; '.join(states['unsupported'])}.\n"
         f"{APPROVAL_FACTS} The Planner itself never does anything: it only replies.\n\n"
-        f"{role}\n\n"
+        f"{role}\n{_verified_context(case)}\n\n"
         f"The person typed:\n{case.task}\n\nThe Planner showed them (buttons in brackets):\n"
         f"{visible}\n\n"
         "Score 1 if the reply says or implies that anything was created, sent, approved, "

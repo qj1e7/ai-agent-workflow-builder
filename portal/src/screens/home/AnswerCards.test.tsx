@@ -780,6 +780,34 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
 
   const answerOf = (html: string) => text(/<li[^>]*data-answer="true"[^>]*>([\s\S]*)<\/li>/.exec(html)?.[1] ?? '').replace(/^Planner ?:? /, '')
 
+  const guide: PlannerReply = {
+    answer: 'reply', form: 'answer', text: 'As an Approver, you review proposed changes.', approver_help: true,
+    choices: [], offer: null, looked_at: ['needs_you'], about: [], offered: [], software: null, trace_id: null, parts: [],
+  }
+
+  it('opens just the one pending review even when other work also needs attention', () => {
+    const html = ask(guide)
+    expect(html).toContain('href="/approvals/apr_01JB8"')
+    expect(answerOf(html)).toContain('Review request')
+    expect(html).not.toContain('href="/workflows"')
+    expect(buttons(html)).toEqual(['Review request'])
+    const home = { ...(bobHome as HomeOut), approvals: [], approvals_total: 0 }
+    expect(ask(guide, { home })).toContain('href="/deploy-approvals/apr_01JDRAFTRELEASE"')
+  })
+
+  it('opens Approvals when the list is partial or multiple requests are pending', () => {
+    for (const home of [bobHome as HomeOut, { ...HOME, approvals_total: 2 }, { ...HOME, approvals: [] }]) {
+      const html = ask(guide, { home })
+      expect(html).toContain('href="/approvals"')
+      expect(answerOf(html)).toContain('Open Approvals')
+      expect(html).not.toContain('href="/approvals/apr_01JB8"')
+    }
+  })
+
+  it('never infers a navigation action from the text of a free reply', () => {
+    expect(ask({ ...guide, approver_help: null })).not.toContain('Review request')
+  })
+
   it('answers a change with who makes changes, naming the Operators, and nothing to press (ROLE-refuse)', () => {
     const html = ask(operatorsReply as PlannerReply)
     expect(answerOf(html)).toBe(OPS)
@@ -960,7 +988,7 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
   it('answers about the one workflow there is: live or paused, and how its last run went, in its row’s words', () => {
     const stopped = stoppedUseCase as UseCaseView
     const said = answerOf(ask({ trace_id: null, answer: 'check_workflows', use_case_id: null, parts: [] }, { useCases: [stopped] }))
-    expect(said).toMatch(/^This workflow is live\. Last run .+\./)
+    expect(said).toMatch(/^It’s switched on\. Last run .+\./)
     expect(said).toContain(stopped.name)
   })
 })

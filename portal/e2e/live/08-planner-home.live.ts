@@ -661,6 +661,69 @@ test.describe('with the AI model on', () => {
     await context.close()
   })
 
+  test('a release check clarifies Jira once and keeps that choice through a time correction', async ({ browser, backend }, info) => {
+    await backend.freshWatchlist('alice')
+    const context = await devContext(browser, 'alice')
+    const page = await context.newPage()
+    const watch = watchPage(page)
+    try {
+      await page.goto('/')
+      const requests: string[] = []
+      page.on('request', request => {
+        if (request.method() !== 'GET') requests.push(new URL(request.url()).pathname)
+      })
+      await ask(page, 'Check LangGraph for new releases every weekday at 9')
+      const reply = thread(page).locator(':scope > li').last()
+      await expect(reply.getByRole('button', { name: 'View existing check' })).toBeVisible({ timeout: 30_000 })
+      await expect(reply).not.toContainText(/which project|9:00 or 21:00|Set it up/)
+      expect(requests.filter(path => /\/(?:drafts|drafted-workflows|builder\/plan|agent-use-cases)(?:\/|$)/.test(path))).toEqual([])
+      await info.attach('release-choice', { body: await reply.ariaSnapshot(), contentType: 'text/plain' })
+      await reply.getByRole('button', { name: 'Continue with Jira' }).press('Enter')
+      await expect(reply).toContainText('At 9:00 or 21:00?')
+      await reply.getByRole('button', { name: '9:00', exact: true }).press('Enter')
+      await expect(reply).toContainText('Every weekday at 9:00', { timeout: 30_000 })
+      await expect(reply).toContainText('Create 1 Jira ticket')
+      await expect(reply).not.toContainText('Continue with Jira')
+      await info.attach('release-time', { body: await reply.ariaSnapshot(), contentType: 'text/plain' })
+      assertClean(watch)
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('declining a release ticket in chat ends the proposal without starting a draft', async ({ browser, backend }) => {
+    await backend.freshWatchlist('alice')
+    const context = await devContext(browser, 'alice')
+    const page = await context.newPage()
+    const watch = watchPage(page)
+    try {
+      await page.goto('/')
+      const requests: string[] = []
+      page.on('request', request => {
+        if (request.method() !== 'GET') requests.push(new URL(request.url()).pathname)
+      })
+      const reply = thread(page).locator(':scope > li').last()
+      for (const task of [
+        'Check LangGraph for new releases every weekday at 9',
+        'Check langchain-ai/langgraph releases every weekday at 9',
+        'Check Redis releases every Monday at 9 in the DEV project',
+      ]) {
+        await ask(page, task)
+        await expect(reply.getByRole('button', { name: 'No ticket' })).toBeVisible({ timeout: 30_000 })
+        if (task.includes('/')) await expect(reply.getByRole('button', { name: 'View existing check' })).toBeVisible()
+        await ask(page, 'No ticket')
+        await expect(reply).toContainText('requires a Jira ticket', { timeout: 30_000 })
+        await expect(reply).not.toContainText(/Create 1 Jira ticket|Set it up|Continue with Jira/)
+      }
+      await ask(page, 'Monitor LangGraph releases without opening a Jira ticket')
+      await expect(reply).toContainText('requires a Jira ticket', { timeout: 30_000 })
+      expect(requests.filter(path => /\/(?:drafts|drafted-workflows|builder\/plan|agent-use-cases)(?:\/|$)/.test(path))).toEqual([])
+      assertClean(watch)
+    } finally {
+      await context.close()
+    }
+  })
+
   test('a new answer comes into view, from its top when it is taller than the conversation', async ({ browser }, info) => {
     const context = await devContext(browser, 'alice')
     const page = await context.newPage()
