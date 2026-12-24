@@ -638,9 +638,16 @@ class FreeReply(Reply):
     """The Planner's own words for a message no other answer fits, checked before they are sent
     (ADR 0047). It changes nothing: a choice and an offer are sent as the next message."""
 
-    model_config = ConfigDict(json_schema_extra=_may_be_absent("request", "context"))
+    model_config = ConfigDict(
+        json_schema_extra=_may_be_absent("request", "context", "approver_help")
+    )
 
     answer: Literal["reply"] = "reply"
+    approver_help: Literal[True] | None = Field(
+        default=None,
+        description="Show a review link from the viewer’s current requests. Never a decision.",
+        exclude_if=lambda value: value is None,
+    )
     context: Literal["plan", "reset", "cancel_choice"] | None = Field(
         default=None,
         description="Keep the plan, dismiss just its pending choices, or start over.",
@@ -2125,6 +2132,9 @@ class PlannerFront:
                 operator = Role.OPERATOR in viewer.roles
                 return FreeReply(
                     context=answer.context,
+                    approver_help=answer.approver_help
+                    if form == "answer" and not operator and Role.APPROVER in viewer.roles
+                    else None,
                     form=form,
                     text=text,
                     choices=list(choices),

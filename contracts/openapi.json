@@ -12932,6 +12932,19 @@
             "title": "Answer",
             "type": "string"
           },
+          "approver_help": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Show a review link from the viewer\u2019s current requests. Never a decision.",
+            "title": "Approver Help"
+          },
           "choices": {
             "description": "For clarify only, 2 to 4 replies to tap, each sent as the next message.",
             "items": {

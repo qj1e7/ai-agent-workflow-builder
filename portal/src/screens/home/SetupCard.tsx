@@ -13,6 +13,7 @@ import { useMadeBySetUp, useSetUpOff } from '../../api/workflowQueries'
 import type { DraftView, InputKind, SimilarWorkflow, ToolId, ToolView } from '../../api/types'
 import { Button, buttonClassName } from '../../ui/Button'
 import { Card } from '../../ui/Card'
+import { OpenButton } from '../../ui/OpenItem'
 import { askTheTeamOfCant } from './AskTheTeam'
 import { AlreadyHave } from './AlreadyHave'
 import { Pill } from '../../ui/Pill'
@@ -48,6 +49,7 @@ import {
   clearRepo,
   clearProject,
   effectiveRepo,
+  suggestsReleaseTicket,
   EACH_TICKET_WAITS,
   removeStep,
   stepRemoved,
@@ -103,8 +105,8 @@ import { CardLive, CardUpdated, NewestAnswer, useMainButton } from './primary'
 import { usePlanner } from './ChatProvider'
 import { DraftSaveProblem, SAVED_DRAFTS } from './SavedDrafts'
 import styles from './SetupCard.module.css'
-import { teamPlace, teamTime } from '../workflows/times'
-import { clockWords } from '../software/software'
+import { teamPlace, teamTime, timesZone } from '../workflows/times'
+import { checksOnItsOwn, clockWords, repeatWords, softwarePath } from '../software/software'
 
 /** Where a set-up card starts: the Planner's rows, or a saved draft. */
 export interface CardStart {
@@ -505,7 +507,9 @@ export function SetupCard({ start, anyBlock = null, correctPlan = null }: SetupP
   const live = useContext(CardLive)
   const planner = usePlanner()
   if (planner && !start.draftId && !start.resumed) return <p className="muted">{start.form.name}</p>
-  const card = <SettingUp start={start} anyBlock={anyBlock} correctPlan={correctPlan} />
+  const card = !start.draftId && suggestsReleaseTicket(start.form.rows)
+    ? <ReleaseIntent start={start} anyBlock={anyBlock} correctPlan={correctPlan} />
+    : <SettingUp start={start} anyBlock={anyBlock} correctPlan={correctPlan} />
   return (
     <>
       {live ? <KeptAsSaid constraints={start.form.constraints} /> : null}
@@ -532,6 +536,85 @@ function repoFind(software: string | null, notAllowed: boolean, found: ReturnTyp
   if (answer.status === 'not_checked') return { state: 'trouble', words: answer.message }
   if (answer.status === 'not_known') return { state: 'none' }
   return { state: 'found', matches: answer.matches.map((match) => ({ repo: match.repo, what: match.what, searched: match.found_by === 'github_search', stars: match.stars ?? null })) }
+}
+
+/** Keep planning, project defaults and draft autosave unmounted until the person chooses Jira.
+ * A watch is related only when the selected repository agrees, never on its display name alone. */
+function ReleaseIntent({ start, anyBlock, correctPlan = null }: SetupProps) {
+  const { form } = start
+  const memory = useContext(CardMemoryContext)
+  const main = useMainButton()
+  const prior = useContext(PriorPlan)
+  const live = useContext(CardLive)
+  const [choice, choose] = useState<'ask' | 'jira' | 'declined'>(() => {
+    const kept = memory.kept()
+    if (kept) return kept.keeping === 'unpicked' && kept.phase.kind === 'dropped' ? 'declined' : 'jira'
+    // Only a checked correction to the same release plan inherits the decision.
+    if (!prior?.form.carriedOn || prior.edited || prior.phase.kind !== 'open') return 'ask'
+    const watch = (value: Form) => value.rows.find(row => row.kind === 'look_for')?.text
+    return watch(prior.form) === watch(form) ? 'jira' : 'ask'
+  })
+  // A declined proposal must not be the target of the next chat edit. No draft exists to delete.
+  const decline = () => {
+    memory.keep({ form, draft: null, phase: { kind: 'dropped' }, keeping: 'unpicked' })
+    choose('declined')
+  }
+  const back = () => {
+    memory.keep(undefined)
+    choose('ask')
+  }
+  const operator = useMe().data?.roles.includes('operator') ?? false
+  const software = repoMissing(form) ? softwareOf(form) : null
+  const found = useSoftwareFind(software, operator && choice === 'ask')
+  const result = repoFind(software, false, found)
+  const repo = effectiveRepo(form, result?.state === 'found' ? result.matches : [])
+  const watched = useWatchlist({ enabled: operator && choice === 'ask' })
+  const view = watched.isError ? undefined : watched.data
+  const item = view?.software.find(row => row.source.kind === 'github' && row.source.ref.toLowerCase() === repo?.toLowerCase())
+  if (choice === 'jira') {
+    const rows = form.rows.map(row => row.kind === 'do' && row.state === 'changed' && row.text === 'Create 1 Jira ticket'
+      ? { ...row, state: 'understood' as const, note: 'You chose to include a Jira ticket.' }
+      : row)
+    return <SettingUp start={{ ...start, form: { ...form, rows, carriedOn: true } }} anyBlock={anyBlock} correctPlan={correctPlan} />
+  }
+  if (!live) return <p className="muted">No separate check was set up.</p>
+  const checking = operator && (watched.isPending || result?.state === 'checking')
+  const failed = watched.isError || result?.state === 'trouble'
+  const crosses = crossParts(form.marked.filter(part => part.mark === 'cant'), { when: form.when, short: true }, askTheTeamOfCant(form.text))
+  const declined = choice === 'declined'
+  const details = () => {
+    if (declined) return 'This separate check needs Jira. I haven’t set it up. You can review the Software watchlist instead.'
+    if (item && view) {
+      if (view.state === 'paused') return `${item.name} is on the watchlist, which is paused.`
+      if (view.schedule && checksOnItsOwn(view) && !item.not_found && !item.moved_to && item.status !== 'cant_check') {
+        return `Your watchlist already checks ${item.name} ${repeatWords(view.schedule)} ${timesZone(view.schedule.time_zone)}.`
+      }
+      return `${item.name} is on the watchlist. Open it to check its status.`
+    }
+    if (checking) return 'Checking your watchlist…'
+    if (failed) return 'I couldn’t check for an existing watch. Open the watchlist to check before continuing.'
+    return null
+  }
+  return (
+    <Card
+      title={form.name}
+      actions={<>
+        {item ? (
+          <OpenButton item={{ kind: 'software', id: item.id }} to={softwarePath(item.id)} variant={main}>View existing check</OpenButton>
+        ) : declined || failed ? (
+          <OpenButton item={{ kind: 'watchlist' }} to="/software" variant={declined ? main : 'secondary'}>Open the Software watchlist</OpenButton>
+        ) : null}
+        {declined ? <Button onClick={back}>Go back</Button> : <>
+          <Button onClick={decline}>No ticket</Button>
+          <Button variant={item ? 'secondary' : main} onClick={() => choose('jira')}>Continue with Jira</Button>
+        </>}
+      </>}
+    >
+      <div role="status">{details()}</div>
+      {!declined ? <p>Do you want a separate check that creates a Jira ticket when it finds a new release?</p> : null}
+      {crosses.length ? <PartsList parts={crosses} /> : null}
+    </Card>
+  )
 }
 
 function SettingUp({ start, anyBlock, correctPlan }: SetupProps) {

@@ -79,7 +79,7 @@ function slot<T>(): Slot<T> {
  * had, so it carries on with the same draft and never turns on twice, and an edit card keeps its Undo. One message keeps the
  * same memory for as long as the chat does.
  */
-export interface CardMemory extends Slot<CardKept> {
+export interface CardMemory extends Slot<CardKept | undefined> {
   readonly edit: Slot<EditKept>
   /** Whether this answer has already shown its item beside the chat, so coming back to the chat never opens it again. */
   readonly beside: Slot<true>
@@ -105,12 +105,12 @@ export interface RequestRef {
 }
 
 export function newCardMemory(): CardMemory {
-  return { ...slot<CardKept>(), edit: slot<EditKept>(), beside: slot<true>(), run: slot<string>(), approvals: slot<readonly RequestRef[]>(), removals: slot<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: slot<string | null>(), flush: slot<() => Promise<void>>(), save: watched<DraftSave>(), open: watched<number>() }
+  return { ...slot<CardKept | undefined>(), edit: slot<EditKept>(), beside: slot<true>(), run: slot<string>(), approvals: slot<readonly RequestRef[]>(), removals: slot<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: slot<string | null>(), flush: slot<() => Promise<void>>(), save: watched<DraftSave>(), open: watched<number>() }
 }
 
 const forgets = <T,>(): Slot<T> => ({ kept: () => undefined, keep: () => undefined })
 
-export const NO_MEMORY: CardMemory = { ...forgets<CardKept>(), edit: forgets<EditKept>(), beside: forgets<true>(), run: forgets<string>(), approvals: forgets<readonly RequestRef[]>(), removals: forgets<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: forgets<string | null>(), flush: forgets<() => Promise<void>>(), save: unwatched<DraftSave>(), open: unwatched<number>() }
+export const NO_MEMORY: CardMemory = { ...forgets<CardKept | undefined>(), edit: forgets<EditKept>(), beside: forgets<true>(), run: forgets<string>(), approvals: forgets<readonly RequestRef[]>(), removals: forgets<Readonly<Record<string, ChangeFeedback['notice']>>>(), focus: forgets<string | null>(), flush: forgets<() => Promise<void>>(), save: unwatched<DraftSave>(), open: unwatched<number>() }
 
 /** Only a correction of the same plan can inherit a confirmed search or a schedule draft. */
 export const PriorPlan = createContext<CardKept | undefined>(undefined)

@@ -367,7 +367,8 @@ def test_a_state_answer_shows_the_persons_own_state_as_the_portal_does() -> None
     ]
     one = CheckWorkflowsAnswer(workflow_words="the morning new-ticket check")
     assert words_of(Answered(answer=one, parts=[])) == (
-        "This workflow is live. Last run Sat 14 Nov, done."
+        "It’s switched on, but it isn’t running right now. Last run Sat 14 Nov, done. "
+        "I can’t confirm when it will start. Open the workflow below to check."
     )
     every = words_of(Answered(answer=CheckWorkflowsAnswer(), parts=[])).splitlines()
     assert every[0] == "You have 3 workflows. 1 stopped, 1 paused."
@@ -384,9 +385,19 @@ def test_a_workflow_name_stays_out_of_the_status_sentence(operator: bool) -> Non
     shown = words_of(Answered(answer=CheckWorkflowsAnswer(), parts=[]), ONLY_PLANTED, operator)
     assert PLANTED not in shown
     assert shown == (
-        "This workflow is live. Its first run hasn’t started. "
-        "Open the workflow below to check how it starts."
+        "It’s switched on, but it hasn’t run yet. "
+        "I can’t confirm when it will start. Open the workflow below to check."
     )
+
+
+@pytest.mark.parametrize(
+    ("run", "sentence"),
+    [("Running", "It’s running now."), ("Waiting for approval", "It’s waiting for approval.")],
+)
+def test_the_judge_sees_the_current_run_state(run: str, sentence: str) -> None:
+    row = WorkflowFact(name=PLANTED, state="on", last_run=run, last_run_at=None)
+    shown = words_of(Answered(answer=CheckWorkflowsAnswer()), PlannerFacts(workflows=[row]))
+    assert shown == sentence
 
 
 def test_turned_off_uses_the_wire_state_and_keeps_the_last_run() -> None:

@@ -1662,6 +1662,11 @@ class FreeReplyAnswer(WireModel):
     (ADR 0047). It writes nothing: a choice or an offer is sent as the person's next message."""
 
     kind: Literal["reply"] = "reply"
+    approver_help: Literal[True] | None = Field(
+        default=None,
+        description="Show a review link from the viewer’s current requests. Never a decision.",
+        exclude_if=lambda value: value is None,
+    )
     context: Literal["plan", "reset", "cancel_choice"] | None = Field(
         default=None, exclude_if=lambda context: context is None
     )

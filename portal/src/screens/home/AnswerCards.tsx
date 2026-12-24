@@ -10,7 +10,10 @@ import { Pill } from '../../ui/Pill'
 import { Card, CardFold } from '../../ui/Card'
 import { OpenButton } from '../../ui/OpenItem'
 import { useMe, useWatchlist } from '../../api/queries'
-import { canChangeSettings } from '../../api/me'
+import { canChangeSettings, isApprover, isOperator } from '../../api/me'
+import { useHome } from '../../api/homeQueries'
+import { useStartTour } from '../../tour/TourProvider'
+import { approvalNeedsOf, openPathOf } from './home'
 import { sentenceFor, softwarePath, stateOf, upgradeTicketWords } from '../software/software'
 import { AskTheTeam } from './AskTheTeam'
 import { useAsker } from './asker'
@@ -662,6 +665,25 @@ export function ReplyCant({ reply, typed, ask, variant }: { reply: FreeReply; ty
   return <AskTheTeam capability={task} label={featureLabel(reply.text)} starter={starter} secondary={variant === 'secondary'} />
 }
 
+/** Only Home supplies a destination. A missing or partial list cannot pick a request. */
+function ApproverHelp() {
+  const me = useMe().data
+  const main = useMainButton()
+  const home = useHome()
+  const tour = useStartTour()
+  if (!isApprover(me) || isOperator(me)) return null
+  if (home.isSuccess) {
+    const total = home.data.approvals_total + home.data.deploy_approvals.length
+    if (total === 0 && tour) return <Button variant={main} onClick={tour}>Take the tour</Button>
+    if (total === 1) {
+      const requests = approvalNeedsOf(home.data).shown.filter(need => need.kind === 'approval' || need.kind === 'deploy')
+      const [one] = requests
+      if (one && requests.length === 1) return <ButtonLink variant={main} to={openPathOf(one)}>Review request</ButtonLink>
+    }
+  }
+  return <ButtonLink variant={main} to="/approvals">Open Approvals</ButtonLink>
+}
+
 /** What sits under a free reply’s words, one case for each form. The words themselves are drawn as the answer’s sentence, as plain text. */
 function FreeReplyAnswer({ reply, typed, page }: { reply: FreeReply; typed: string; page: Page }) {
   const main = useMainButton()
@@ -669,7 +691,7 @@ function FreeReplyAnswer({ reply, typed, page }: { reply: FreeReply; typed: stri
   const looked = <LookedAt sections={reply.looked_at} />
   switch (reply.form) {
     case 'answer':
-      return looked
+      return reply.approver_help ? <div className={styles['buttons']}><ApproverHelp /></div> : looked
     case 'clarify':
       return (
         <>

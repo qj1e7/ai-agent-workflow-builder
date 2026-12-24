@@ -914,6 +914,11 @@ class FreeReplyAnswer(WireModel):
     before it is sent (ADR 0047)."""
 
     kind: Literal["reply"] = "reply"
+    approver_help: Literal[True] | None = Field(
+        default=None,
+        description="Show a review link from the viewer’s current requests. Never a decision.",
+        exclude_if=lambda value: value is None,
+    )
     context: Literal["plan", "reset", "cancel_choice"] | None = Field(
         default=None, exclude_if=lambda context: context is None
     )

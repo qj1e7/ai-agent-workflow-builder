@@ -782,13 +782,26 @@ def test_approvers_get_a_first_step_they_can_actually_take(words: str, on: bool)
         result = conversation_turn(request, lambda *_: pytest.fail("unexpected model call"))
         assert isinstance(result, Answered)
         assert isinstance(result.answer, FreeReplyAnswer)
-        assert result.answer.form == "clarify" and "Open Approvals" in result.answer.text
+        assert result.answer.form == "answer" and "Open Approvals" in result.answer.text
         assert "draft" not in result.answer.text.lower()
-        assert result.answer.choices == ["What needs me?", "What can you do?"]
+        assert result.answer.approver_help is True and not result.answer.choices
         assert not result.request and not result.asks_for_a_task
-        previous = PreviousTurn(request=words, kind="reply_clarify", answer=result.answer.text)
-        for choice, expected in zip(
-            result.answer.choices, (NeedsMeAnswer, AbilitiesAnswer), strict=True
+
+
+@pytest.mark.parametrize("on", [False, True])
+def test_approvers_can_still_follow_the_choices_from_an_older_reply(on: bool):
+    previous = PreviousTurn(
+        request="How do I use this?",
+        kind="reply_clarify",
+        answer="What would you like to see first?",
+    )
+    request = turn(previous.request).model_copy(
+        update={"facts": PlannerFacts(), "changes_workflows": False}
+    )
+    with task_state(on):
+        for choice, expected in (
+            ("What needs me?", NeedsMeAnswer),
+            ("What can you do?", AbilitiesAnswer),
         ):
             follow = request.model_copy(update={"task": choice, "previous": previous})
             selected = conversation_turn(follow, lambda *_: pytest.fail("unexpected model call"))

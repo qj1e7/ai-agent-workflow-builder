@@ -3159,6 +3159,20 @@
           "title": "About",
           "type": "array"
         },
+        "approver_help": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Show a review link from the viewer\u2019s current requests. Never a decision.",
+          "title": "Approver Help"
+        },
         "choices": {
           "description": "For clarify only, 2 to 4 replies to tap. Each is sent as the next message.",
           "items": {

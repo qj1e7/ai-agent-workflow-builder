@@ -7,12 +7,14 @@ import pytest
 from agent_runtime.abilities import CHOICE_EXAMPLES, EXAMPLES, ready_list
 from agent_runtime.answers import decide
 from agent_runtime.contract import (
+    CurrentPlan,
     DidntFollowAnswer,
     FreeReplyAnswer,
     NeedsYouFact,
     PreviousTurn,
     RefusedAnswer,
     ReplyEnvelope,
+    UnderstoodRow,
     WorkflowFact,
 )
 from agent_runtime.contract import PlannerFacts as Facts
@@ -21,6 +23,7 @@ from agent_runtime.fixed_replies import (
     DIDNT_FOLLOW,
     TOLD,
     asks_what_the_planner_is,
+    starter_reply,
     tells_the_planner,
     what_the_planner_is,
 )
@@ -251,10 +254,13 @@ def test_every_fixed_reply_passes_the_free_replys_own_checks(sets_up: bool):
     assert [failed_check(shown_of(reply), given) for reply in replies] == [None] * len(replies)
 
 
-def test_approvers_get_actionable_first_steps_even_after_a_general_help_read():
-    task = "How do I use this?"
+@pytest.mark.parametrize(
+    "task", ["How do I use this?", "I’m new here. What do I do?", "Where should I start?"]
+)
+def test_approvers_get_actionable_first_steps_even_after_a_general_help_read(task: str):
     answer = decide(reading("abilities"), request(task, changes_workflows=False))
-    assert isinstance(answer, FreeReplyAnswer) and answer.choices == APPROVER_CHOICES
+    assert isinstance(answer, FreeReplyAnswer) and answer.approver_help is True
+    assert answer.form == "answer" and not answer.choices
     assert "Approvals" in answer.text and "review" in answer.text
     assert "approve or decline" in answer.text and "waiting" not in answer.text
     assert not answer.looked_at
@@ -288,9 +294,12 @@ def test_approver_help_only_mentions_a_waiting_request_for_a_verified_decision(
         "How do I use this?", reading(), changes_workflows=False, facts=Facts(needs_you=needs)
     )
     answer = result.answer
-    assert isinstance(answer, FreeReplyAnswer) and answer.choices == APPROVER_CHOICES
-    assert "Open Approvals" in answer.text and "approve or decline" in answer.text
-    assert ("waiting" in answer.text) == bool(approvals or setups)
+    assert isinstance(answer, FreeReplyAnswer) and answer.approver_help is True
+    assert answer.form == "answer" and not answer.choices
+    assert "As an Approver" in answer.text and "approve or decline" in answer.text
+    count = approvals + setups
+    expected = {0: "No requests are waiting", 1: "One request is waiting"}
+    assert expected.get(count, f"{count} requests are waiting") in answer.text
     assert answer.looked_at == ["needs_you"]
     assert not chat.calls and not result.asks_for_a_task
 
@@ -306,7 +315,8 @@ def test_starters_fit_the_reply_checks_and_never_offer_choices_twice(
     answer = decide(reading(), request(task, changes_workflows=operator, previous=before))
     assert isinstance(answer, FreeReplyAnswer)
     assert ("summary" if operator else "Approvals") in answer.text
-    assert answer.form == ("answer" if again else "clarify")
+    assert bool(answer.approver_help) is not operator
+    assert answer.form == ("answer" if again or not operator else "clarify")
     given = Given(message=task, facts="", sets_up=operator, clarified_before=again)
     assert (
         failed_check(
@@ -315,3 +325,57 @@ def test_starters_fit_the_reply_checks_and_never_offer_choices_twice(
         )
         is None
     )
+
+
+@pytest.mark.parametrize(
+    "task",
+    [
+        "Check LangGraph for new releases every weekday at 9, no Jira ticket.",
+        "Check LangGraph for new releases every weekday at 9 but don't create a ticket.",
+        "Just monitor LangGraph releases without opening a Jira ticket",
+        "Please look for new FastAPI versions daily. No tickets please.",
+        "No tickets, just check Redis for new releases every Friday.",
+        "Don't create a Jira issue. Monitor Redis releases instead.",
+        "Track Redis releases but do not open any issues.",
+    ],
+)
+def test_a_release_request_that_rules_out_tickets_never_becomes_a_ticket_or_draft(task: str):
+    result, chat = answered(task)
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert result.answer.context == "reset"
+    assert "requires a Jira ticket" in result.answer.text
+    assert not chat.calls and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize("message", ["No ticket", "No ticket, please.", "No thanks"])
+def test_declining_a_release_ticket_in_chat_drops_the_plan_without_assuming_a_new_destination(
+    message: str,
+):
+    plan = CurrentPlan(
+        request="Check LangGraph for new releases",
+        name="LangGraph release check",
+        rows=[
+            UnderstoodRow(kind="schedule", text="Every weekday", state="understood"),
+            UnderstoodRow(kind="look_for", text="New releases of LangGraph", state="understood"),
+            UnderstoodRow(kind="do", text="Create 1 Jira ticket", state="changed"),
+            UnderstoodRow(kind="where", text="", state="missing"),
+        ],
+    )
+    result, chat = answered(message, facts=Facts(current_plan=plan, watchlist=[]))
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert result.answer.context == "reset" and result.answer.looked_at == ["watchlist"]
+    assert not chat.calls and not result.asks_for_a_task
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "No thanks",
+        "No ticket",
+        "Check Redis releases but don't create a ticket unless a major release comes out",
+        "Do not create a ticket, unless the release check fails",
+        "List all issues without opening a Jira ticket",
+    ],
+)
+def test_a_conditional_or_unrelated_request_is_not_a_release_decline(message: str):
+    assert starter_reply(request(message)) is None
