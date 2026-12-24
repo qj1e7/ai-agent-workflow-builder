@@ -1,6 +1,7 @@
 import { randomUUID } from 'node:crypto'
 import path from 'node:path'
 import type { Locator, Page } from '@playwright/test'
+import type { HomeOut } from '../../src/api/types'
 import { expectAccessible } from '../support/axe'
 import { assertClean, watchPage } from '../support/test'
 import { connectMockModel } from './support/settings'
@@ -650,6 +651,12 @@ for (const width of [1440, 390]) {
     const page = await context.newPage()
     if (!phone) await page.setViewportSize({ width, height: 900 })
     const watch = watchPage(page)
+    await page.route('**/api/v1/home', async (route) => {
+      const response = await route.fetch()
+      const home = (await response.json()) as HomeOut
+      const pendingForThisRun = home.approvals.filter((item) => item.approval_id === approvalId)
+      await route.fulfill({ response, json: { ...home, approvals: pendingForThisRun, approvals_total: pendingForThisRun.length } })
+    })
     await page.goto('/')
     // Bob is an Approver and an Admin (ADR 0069). When only requests wait for him, his answer is the requests as their cards. When a
     // connection that needs fixing waits for him too, as GitHub can on a stack with no GitHub key, it is his Home's Needs card.
