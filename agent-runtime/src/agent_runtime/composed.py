@@ -319,7 +319,7 @@ def composed_request(request: AnswerRequest) -> Composed | None:
         change.project is not None
         and plan is not None
         and any(row.kind == "where" and row.state == "missing" for row in plan.rows)
-        and any(row.kind == "do" and row.text.startswith("Create one ticket") for row in plan.rows)
+        and any(_creates_ticket(row) for row in plan.rows)
     ):
         # A short project reply that couldn't fill the destination must never replace the search.
         return None
@@ -539,6 +539,8 @@ def _applied(task: str, change: _Change) -> str | None:
             return None
     if change.by_hand is not None:
         whole = _with_by_hand(whole, change.by_hand)
+        if whole is None:
+            return None
     if change.project is not None:
         whole = _with_project(whole, change.project)
         if whole is None:
@@ -660,13 +662,16 @@ def _when_words(when: _When) -> str | None:
     return " ".join(w for w in (when.day, when.time, when.zone) if w)
 
 
-def _with_by_hand(task: str, said: str) -> str:
+def _with_by_hand(task: str, said: str) -> str | None:
     stretch = _schedule_stretch(task)
+    if stretch is False:
+        return None
     if isinstance(stretch, tuple):
         start, end = stretch
         rest = re.sub(r"^[\s,;:]+", "", task[end:])
         if _starts_a_sentence(task, start):
-            rest = _capitalised(rest)
+            # A schedule in its own sentence takes its closing mark with it.
+            rest = _capitalised(rest.lstrip(".!? "))
         task = f"{task[:start]}{rest}"
     if _by_hand_in(task) is not None:
         return task
@@ -791,12 +796,18 @@ _SEARCH_PROJECT = re.compile(
 )
 
 
+def _creates_ticket(row: UnderstoodRow) -> bool:
+    return row.kind == "do" and (
+        row.text == JIRA_TICKET or row.text.startswith("Create one ticket")
+    )
+
+
 def _ticket_search_project(plan: CurrentPlan) -> str | None:
     """A single confirmed search on a card that explicitly creates a ticket."""
     rows = {r.kind: r for r in plan.rows if r.state == "understood"}
     if plan.partial or len(plan.rows) != 4 or not {"look_for", "do"} <= rows.keys():
         return None
-    if not rows["do"].text.startswith("Create one ticket"):
+    if not _creates_ticket(rows["do"]):
         return None
     search = rows["look_for"].text
     if len(re.findall(r"\btickets in ", search, re.I)) != 1:
@@ -977,7 +988,7 @@ def source_project(plan: CurrentPlan) -> str | None:
     if len(named) != 1 or len(sources) != 1:
         return None
     key = next(iter(named))
-    if any(r.kind == "do" and r.text.startswith("Create one ticket") for r in plan.rows):
+    if any(_creates_ticket(row) for row in plan.rows):
         return key if _ticket_search_project(plan) == key else None
     if "jira" not in plan.request.casefold() and not summary_pending(plan):
         return None

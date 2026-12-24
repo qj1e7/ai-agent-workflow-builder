@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import type { DiscoveryReply } from '../../api/types'
 import { Button } from '../../ui/Button'
 import { IconChevronRight, IconClock, IconSearch } from '../../ui/icons'
-import { readyForReview, type Planner } from './discovery'
+import { DAYS, readyForReview, type Planner } from './discovery'
 import { ProtoIcon } from './ProtoIcon'
 import chat from './Planner.module.css'
 import styles from './PlanTools.module.css'
@@ -16,13 +16,6 @@ const TITLES: Record<Tool, string> = {
   schedule: 'Set schedule',
   examples: 'Ways to reply',
 }
-
-const DAYS = [
-  ['every_day', 'Every day'], ['weekdays', 'Every weekday'],
-  ['monday', 'Every Monday'], ['tuesday', 'Every Tuesday'], ['wednesday', 'Every Wednesday'],
-  ['thursday', 'Every Thursday'], ['friday', 'Every Friday'], ['saturday', 'Every Saturday'],
-  ['sunday', 'Every Sunday'], ['manual', 'Only run it manually'],
-] as const
 
 export function replyHint(plan: DiscoveryReply): string {
   if (readyForReview(plan)) return 'Ask a question or describe a change…'

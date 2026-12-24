@@ -1823,7 +1823,9 @@ def schedule_unheld(schedule: str | None, text: str) -> tuple[int, int] | None:
     less a clause of it that holds only what a schedule holds, as "Daily at 9am" before "except
     weekends and holidays"; else a day the words leave out anywhere, as "skip Fridays"."""
     run = _schedule_run(text, _schedule_span(text, " ".join(_kept(schedule)).strip(" ,")))
-    if run is None or not _unheld(text[run[0] : run[1]], text):
+    # A manual trigger like "on demand" keeps only "on" as a schedule word.
+    # Its prefix in "one ticket" cannot give that ticket a frequency.
+    if run is None or not _unheld(text[run[0] : run[1]], text) or _by_hand(schedule, text):
         return next(iter(own_left_out(text)), None)
     parts = [
         trim(text, max(a, run[0]), min(b, run[1]))

@@ -46,8 +46,14 @@ export function PlanQuestion({ plan, active }: { plan: DiscoveryReply; active: b
   const beside = useShownInPanel({ kind: 'plan', id: plan.plan_id })
   const [explain, setExplain] = useState(false)
   const current = active && planner?.plan === plan && !planner.review
+  const preview = current ? planner.preview : null
   return (
     <>
+      {current && preview ? (
+        <div><Button small icon={IconClock} onClick={() => planner.tell('schedule', preview)}>
+          Use {preview.replace(/^Every /, 'every ')}
+        </Button></div>
+      ) : null}
       {plan.question ? <p><strong>{plan.question}</strong></p> : null}
       {current && plan.why ? (
         <div>

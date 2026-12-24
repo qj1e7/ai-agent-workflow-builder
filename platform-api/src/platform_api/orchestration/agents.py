@@ -710,6 +710,9 @@ class DiscoveryReading(WireModel):
     message: str | None = Field(default=None, min_length=1, max_length=600)
     side: bool = False
     uncertain: bool = False
+    schedule_preview: WatchlistScheduleFact | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
 
 
 class PlannerFacts(WireModel):

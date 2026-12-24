@@ -444,13 +444,14 @@ export function oneWorkflowSay(useCase: UseCaseView, now: Date, nameOf: NameOf, 
   const last = lastRunLine(useCase, now, nameOf)
   const ran = useCase.last_run ? `${last.charAt(0).toUpperCase()}${last.slice(1).replace(/[.!?]+$/, '')}.` : 'It hasn’t run yet.'
   const said = nextRunWords(useCase, now)
-  const next = isOff(useCase.state) ? '' : said === RUN_NOW_ONLY ? ` ${said}` : ` Next run: ${said}.`
+  const manual = asker === 'operator' ? RUN_NOW_ONLY : 'It runs only when an Operator presses Run now.'
+  const next = isOff(useCase.state) ? '' : said === RUN_NOW_ONLY ? ` ${manual}` : ` Next run: ${said}.`
   if (useCase.state === 'on' && said === NOT_RUNNING) {
     return `${ran} Open the workflow below to check what’s blocking the next run.${next}`
   }
   if (useCase.state === 'on' && !useCase.last_run) {
-    const detail = said === RUN_NOW_ONLY ? '' : ' Open the workflow below to check its schedule.'
-    return `Your workflow isn’t running right now. It’s live and hasn’t had its first run.${next}${detail}`
+    const detail = said === RUN_NOW_ONLY || useCase.next_run_at ? next : ' Open the workflow below to check how it starts.'
+    return `This workflow is live. Its first run hasn’t started.${detail}`
   }
   return `This workflow is ${life}.${why} ${ran}${next}`
 }

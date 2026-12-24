@@ -154,13 +154,19 @@ def starter_reply(request: AnswerRequest) -> FreeReplyAnswer | None:
     if not request.changes_workflows:
         if not _GET_STARTED.fullmatch(words):
             return None
-        intro = "Open Approvals to review requests and see what each one would change."
-        if clarified_before(request):
-            return FreeReplyAnswer(form="answer", text=intro)
+        needs = request.facts.needs_you if request.facts else None
+        intro = (
+            "Open Approvals to review what would change. "
+            "You can approve or decline the request there."
+        )
+        if needs and (needs.approvals or needs.setups):
+            intro = f"A request is waiting for your decision. {intro}"
+        again = clarified_before(request)
         return FreeReplyAnswer(
-            form="clarify",
-            text=f"{intro} What would you like to see first?",
-            choices=APPROVER_CHOICES,
+            form="answer" if again else "clarify",
+            text=intro if again else f"{intro} What would you like to see first?",
+            choices=[] if again else APPROVER_CHOICES,
+            looked_at=["needs_you"] if needs else [],
         )
     report = _REPORT.fullmatch(words)
     if report is None or (report["frequency"] and not task_state_on()):

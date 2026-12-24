@@ -379,13 +379,20 @@ ONLY_PLANTED = PlannerFacts(
 )
 
 
-def test_a_workflow_name_stays_out_of_the_status_sentence() -> None:
-    shown = words_of(Answered(answer=CheckWorkflowsAnswer(), parts=[]), ONLY_PLANTED)
+@pytest.mark.parametrize("operator", [True, False])
+def test_a_workflow_name_stays_out_of_the_status_sentence(operator: bool) -> None:
+    shown = words_of(Answered(answer=CheckWorkflowsAnswer(), parts=[]), ONLY_PLANTED, operator)
     assert PLANTED not in shown
     assert shown == (
-        "Your workflow isn’t running right now. It’s live and hasn’t had its first run. "
-        "Open the workflow below to check its schedule."
+        "This workflow is live. Its first run hasn’t started. "
+        "Open the workflow below to check how it starts."
     )
+
+
+def test_turned_off_uses_the_wire_state_and_keeps_the_last_run() -> None:
+    row = WorkflowFact(name=PLANTED, state="turned_off", last_run="Stopped", last_run_at=None)
+    shown = words_of(Answered(answer=CheckWorkflowsAnswer()), PlannerFacts(workflows=[row]))
+    assert shown == "This workflow is turned off. Last run, stopped."
 
 
 def test_explanations_wait_for_the_portal_but_the_choice_and_empty_state_are_final() -> None:

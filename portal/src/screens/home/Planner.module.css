@@ -597,6 +597,10 @@
   cursor: pointer;
 }
 
+.ask {
+  scroll-margin-block: var(--space-3);
+}
+
 .ask textarea {
   width: 100%;
   min-height: 4.5rem;

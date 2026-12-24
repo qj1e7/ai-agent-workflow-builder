@@ -4,9 +4,9 @@ from dataclasses import dataclass, replace
 from agent_runtime.abilities import change_verbs_in
 from agent_runtime.composed import DAY_NAMES, TIME
 from agent_runtime.contract import Answered, AnswerRequest, FreeReplyAnswer, TaskField
-from agent_runtime.parts import parts_of
+from agent_runtime.parts import all_asked, parts_of
 from agent_runtime.planner import visible_words, whole_word_of
-from agent_runtime.reading import BY_HAND, REPEATS, TaskRead
+from agent_runtime.reading import BY_HAND, REPEATS, TWENTY_FOUR_HOUR, TaskRead
 from agent_runtime.task_state import task_state_on
 
 _DAY = rf"(?:(?:this(?: coming)?|coming|next) (?:{DAY_NAMES})|{DAY_NAMES}|today|tomorrow)"
@@ -20,6 +20,13 @@ _SIZE = (
 )
 _WHEN = rf"(?P<when>{_REPEAT}|{_DAY})"
 _TIME = rf"(?P<time>{TIME.pattern})"
+# Recognise a malformed clock in a correction, so we can ask again without replacing the date.
+_CORRECTED_TIME = rf"(?P<time>{TIME.pattern}|(?:at )?\d{{1,2}}:\d{{2}})"
+_VALID_TIME = re.compile(
+    rf"(?:at )?(?:{TWENTY_FOUR_HOUR}|noon|midday|(?:0?[1-9]|1[0-2])(?:[:.][0-5]\d)? *(?:am|pm))"
+    r"|at (?:[01]?\d|2[0-3])",
+    re.I,
+)
 _WORKFLOW = (
     r"(?:build|make|create|set up|draft|i want) (?:a |an )?"
     r"(?:manual |recurring )?workflow (?:to|that)"
@@ -46,7 +53,8 @@ _PREFACE = r"(?:(?:actually|no|instead),? )?"
 _CHANGE = re.compile(
     rf"{_PREFACE}(?:(?:make (?:it|that)|"
     rf"(?:i want to |{_ASK} )?(?:do|repeat) (?:this|it|that)) )?"
-    rf"(?:on |for )?{_WHEN}(?: {_TIME})?(?: instead)?",
+    rf"(?:on |for )?{_WHEN}(?: {_CORRECTED_TIME})?"
+    rf"(?: instead|,? (?:not|instead of|rather than) (?P<old>{DAY_NAMES}))?",
     re.I,
 )
 _QUESTION = re.compile(rf"{_PREFACE}{_ASK} ", re.I)
@@ -79,9 +87,15 @@ class _Reservation:
         fields = action, self.subject, self.size, when, self.time
         return " ".join(field for field in fields if field)
 
-    def guidance(self) -> str:
+    def guidance(self, *, correction: bool = False) -> str:
         item = "desk" if "desk" in self.subject.casefold() else "room"
         when = re.sub(DAY_NAMES, lambda m: m.group().title(), self.when.lower())
+        if correction:
+            if self.time:
+                at = self.time if self.time.lower().startswith("at ") else f"at {self.time}"
+                when = f"{when} {at}"
+            subject = f"{self.subject} {self.size}".strip()
+            return f"For {when}, look for {subject} in your booking system. Nothing was booked."
         next_step = f"For {when}, check" if when else "Check"
         action = "find an available" if self.action == "Find" else "reserve a"
         return (
@@ -146,25 +160,67 @@ def immediate_request(read: TaskRead, text: str) -> bool:
     return len(verbs) == 1 and verbs == change_verbs_in(quoted)
 
 
-def _correction(request: AnswerRequest) -> _Reservation | None:
+def _single_before(request: AnswerRequest) -> _Reservation | None:
+    """Recover only the person's whole, single reservation. Never use the previous reply text."""
     before = request.previous
     if not (task_state_on() and before and before.kind in ("reply", "cant")):
         return None
-    words = visible_words(request.task).rstrip("!?.")
-    change = _CHANGE.fullmatch(words)
-    if before.offered or before.software or (not change and not _MANUAL.fullmatch(words)):
+    if before.offered or before.software:
         return None
     first = _reservation(before.request)
     if not first or first.workflow or first.repeats:
         return None
+    return first
+
+
+def about_single_booking(request: AnswerRequest) -> bool:
+    return _single_before(request) is not None
+
+
+def _ask_again(request: AnswerRequest, question: str) -> Answered:
+    return Answered(
+        answer=FreeReplyAnswer(form="answer", text=question),
+        request=request.previous.request if request.previous else None,
+        parts=all_asked(request.task),
+    )
+
+
+def _correction(request: AnswerRequest) -> _Reservation | Answered | None:
+    words = visible_words(request.task).rstrip("!?.")
+    change = _CHANGE.fullmatch(words)
+    if not change and not _MANUAL.fullmatch(words):
+        return None
+    first = _single_before(request)
+    if not first:
+        return None
+    at = (change["time"] if change else None) or first.time
+    if at and not _VALID_TIME.fullmatch(at):
+        return _ask_again(
+            request,
+            "That time isn’t valid. I’ve kept the original request. "
+            "Which day and time did you mean? For example, “Monday at 9:15 am”.",
+        )
     if change is None:
         return replace(first, workflow=True)
     when = change["when"]
+    if old := change["old"]:
+        # A contrast can correct a one-off date, never turn it into a new workflow.
+        if (
+            not re.fullmatch(DAY_NAMES, when, re.I)
+            or _QUESTION.match(words)
+            or request.task.rstrip().endswith("?")
+        ):
+            return None
+        if first.when.casefold() != old.casefold():
+            current = (
+                f"You mentioned {first.when}." if first.when else "I don’t have a booking date."
+            )
+            return _ask_again(request, f"{current} Which day should I use?")
     if when.lower() in ("weekly", "each week", "every week") and (
         day := re.search(DAY_NAMES, first.when, re.I)
     ):
         when += f" on {day.group().title()}"
-    return replace(first, when=when, time=change["time"] or first.time)
+    return replace(first, when=when, time=at)
 
 
 def direct_response(request: AnswerRequest) -> Answered | None:
@@ -175,7 +231,10 @@ def direct_response(request: AnswerRequest) -> Answered | None:
     composed = None
     changed: list[TaskField] = []
     if booking is None:
-        booking = _correction(request)
+        correction = _correction(request)
+        if isinstance(correction, Answered):
+            return correction
+        booking = correction
         if booking is None:
             return None
         composed = booking.words()
@@ -204,8 +263,9 @@ def direct_response(request: AnswerRequest) -> Answered | None:
             else "An Operator can help you plan a booking workflow. I can’t reserve it here."
         )
     else:
-        text = booking.guidance()
-    reply = FreeReplyAnswer(form="cant", text=text)
+        text = booking.guidance(correction=bool(changed))
+    # A correction acknowledges the new details. It isn't another feature request.
+    reply = FreeReplyAnswer(form="answer" if changed and not workflow else "cant", text=text)
     return Answered(
         answer=reply,
         asks_for_a_task=workflow and request.changes_workflows,

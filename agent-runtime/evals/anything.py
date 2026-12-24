@@ -917,12 +917,10 @@ def _one_workflow(row: WorkflowFact) -> str:
     next run, so it is left out here."""
     if row.state == "on" and row.last_run is None:
         return (
-            "Your workflow isn’t running right now. It’s live and hasn’t had its first run. "
-            "Open the workflow below to check its schedule."
+            "This workflow is live. Its first run hasn’t started. "
+            "Open the workflow below to check how it starts."
         )
-    life = {"draft": "a draft", "on": "live", "changed_outside": "turned off"}.get(
-        row.state, row.state
-    )
+    life = {"draft": "a draft", "on": "live", "turned_off": "turned off"}.get(row.state, row.state)
     at = row.last_run_at
     day = "" if at is None else f" {at:%a} {at.day} {at:%b}"
     last = row.last_run

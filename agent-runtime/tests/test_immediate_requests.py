@@ -158,6 +158,145 @@ def test_approval_refusal_still_wins_over_a_room_request(mode: PlannerMode):
 
 
 @pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    "question",
+    ["Who approves it?", "Who would sign off?", "Quick question, who signs off on that?"],
+)
+def test_asking_who_approves_without_a_plan_explains_the_rule_not_a_specific_decision(
+    mode: PlannerMode, question: str
+):
+    result, chat = ask(mode, question, [])
+    assert not chat.calls and not result.asks_for_a_task
+    assert not result.changed and not result.request
+    assert isinstance(result.answer, FreeReplyAnswer) and result.answer.form == "answer"
+    assert "Approver" in result.answer.text and "if" in result.answer.text.casefold()
+    assert "draft" in result.answer.text and "booking" not in result.answer.text
+    assert "approved" not in result.answer.text.casefold()
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("subject", "question", "correction"),
+    [
+        ("a meeting room for 8 people", "Who approves it?", "Actually Monday at 9:15, not Friday."),
+        ("desk B7", "Who would sign off?", "Monday at 9:15 instead of Friday."),
+        ("room A", "Who signs off on that?", "Monday at 9:15 rather than Friday"),
+    ],
+)
+def test_a_booking_survives_an_approval_question_and_one_off_day_correction(
+    mode: PlannerMode, subject: str, question: str, correction: str
+):
+    words = f"Book {subject} on Friday at 9 am"
+    first, _ = ask(mode, words, [])
+    side, chat = ask(mode, question, [], previous=previous_of(words, first))
+    assert not chat.calls and not side.asks_for_a_task
+    assert side.request == words and not side.changed
+    assert isinstance(side.answer, FreeReplyAnswer)
+    assert "booking system" in side.answer.text and "approval" in side.answer.text
+    assert "workflow" not in side.answer.text and "Approver" not in side.answer.text
+    moved, chat = ask(mode, correction, [], previous=previous_of(question, side))
+    assert not chat.calls and not moved.asks_for_a_task
+    assert moved.request == f"Book {subject} Monday at 9:15" and moved.changed == ["schedule"]
+    assert isinstance(moved.answer, FreeReplyAnswer)
+    assert moved.answer.form == "answer" and subject in moved.answer.text
+    assert "Nothing was booked" in moved.answer.text
+    assert "Monday at 9:15" in moved.answer.text and "Friday" not in moved.answer.text
+    repeat, chat = ask(
+        mode, "Can you do that every week?", [], previous=previous_of(correction, moved)
+    )
+    assert not chat.calls and not repeat.asks_for_a_task and not repeat.changed
+    assert isinstance(repeat.answer, FreeReplyAnswer)
+    assert repeat.answer.form == "cant"
+    assert subject in repeat.answer.text and "Monday at 9:15" in repeat.answer.text
+    assert repeat.request == moved.request
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_replacing_the_wrong_day_preserves_the_one_off_request(mode: PlannerMode):
+    words = "Book a room Friday at 9 am"
+    first, _ = ask(mode, words, [])
+    correction = "Actually Monday at 9:15, not Tuesday"
+    mismatch, chat = ask(mode, correction, [], previous=previous_of(words, first))
+    assert not chat.calls and not mismatch.asks_for_a_task
+    assert mismatch.request == words and not mismatch.changed
+    assert isinstance(mismatch.answer, FreeReplyAnswer)
+    assert "Friday" in mismatch.answer.text and "?" in mismatch.answer.text
+    fixed, _ = ask(mode, "Monday", [], previous=previous_of(correction, mismatch))
+    assert fixed.request == "Book a room Monday at 9 am"
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize("clock", ["17pm", "2:91 pm", "28", "24:05", "0 am"])
+def test_bad_booking_clocks_ask_for_a_time_and_keep_the_original_request(
+    mode: PlannerMode, clock: str
+):
+    before = PreviousTurn(request=ONE_OFF, kind="reply")
+    result, chat = ask(mode, f"Monday at {clock}, not Friday", [], previous=before)
+    assert not chat.calls and not result.asks_for_a_task
+    assert result.request == ONE_OFF and not result.changed
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "time" in result.answer.text and "?" in result.answer.text
+    assert clock not in result.answer.text
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_a_new_day_cannot_carry_an_invalid_hour_into_a_booking_workflow(mode: PlannerMode):
+    previous = PreviousTurn(request="Book desk B7 on Friday at 17pm", kind="reply")
+    result, chat = ask(mode, "Make it every Monday", [], previous=previous)
+    assert not chat.calls and not result.asks_for_a_task
+    assert not result.changed and result.request == previous.request
+    assert isinstance(result.answer, FreeReplyAnswer)
+    assert "time" in result.answer.text and "?" in result.answer.text
+    replacement, _ = ask(
+        mode, "Every Monday at 9 am", [], previous=previous_of("Make it every Monday", result)
+    )
+    assert (
+        replacement.asks_for_a_task and replacement.request == "Book desk B7 Every Monday at 9 am"
+    )
+
+
+@pytest.mark.parametrize(
+    "message",
+    [
+        "Monday at 9:15 instead of Friday, and send a Teams message",
+        "Maybe Monday instead of Friday?",
+        "Can you do that Monday instead of Friday?",
+        "Every Monday, not Friday",
+        "Who approves it? Book it Monday instead of Friday.",
+    ],
+)
+def test_only_an_unambiguous_one_time_change_can_replace_a_booking_day(message: str):
+    request = answer_request().model_copy(
+        update={
+            "task": message,
+            "previous": PreviousTurn(request=ONE_OFF, kind="reply"),
+            "facts": None,
+        }
+    )
+    with task_state(True):
+        assert direct_response(request) is None
+
+
+def test_a_contrast_needs_the_whole_request_in_this_chat():
+    request = answer_request().model_copy(
+        update={"task": "Monday at 9:15, not Friday.", "facts": None, "previous": None}
+    )
+    previous = PreviousTurn(request=ONE_OFF, kind="reply")
+    with task_state(True):
+        for update in (
+            {},
+            {"previous": PreviousTurn(request="Hi", answer=ONE_OFF, kind="reply")},
+            {"previous": PreviousTurn(request="Book a room every Friday", kind="reply")},
+            {"previous": PreviousTurn(request=ONE_OFF, kind="reply", software="LangGraph")},
+            {"previous": previous, "facts": PlannerFacts(open_draft=DRAFT)},
+            {"previous": previous, "facts": PlannerFacts(current_plan=PLAN)},
+        ):
+            assert direct_response(request.model_copy(update=update)) is None
+    with task_state(False):
+        assert direct_response(request.model_copy(update={"previous": previous})) is None
+
+
+@pytest.mark.parametrize("mode", modes())
 def test_a_weekly_search_does_not_turn_into_a_booking(mode: PlannerMode):
     words = "Find an available room this Friday at 2 pm."
     first, _ = ask(mode, words, [])

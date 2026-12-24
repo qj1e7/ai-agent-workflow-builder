@@ -68,7 +68,7 @@ _REMINDER = re.compile(
     rf"(?: in (?:jira )?(?:project )?(?P<key>(?-i:{KEY})))?"
     rf"(?: (?P<day>{_DAY}))?(?: (?:called|named|titled) (?P<title>.+))?)"
 )
-_NO_SEARCH = re.compile(
+NO_SEARCH = re.compile(
     r"(?:i (?:don['’]t|do not) (?:need|want) a search|no (?:ticket )?search(?: needed)?|"
     r"(?:skip|without) (?:the |a )?(?:ticket )?search|(?:don['’]t|do not) search(?: for tickets)?)",
     re.I,
@@ -255,7 +255,7 @@ def reminder_choice(request: AnswerRequest, plan: CurrentPlan, words: str) -> An
         project = None
     detail = _DETAILS.fullmatch(words)
     choice = _REMINDER.fullmatch(words)
-    if not (project or detail or choice or _NO_SEARCH.fullmatch(words)):
+    if not (project or detail or choice or NO_SEARCH.fullmatch(words)):
         if _ABOUT_REMINDERS.search(words) and not re.match(
             r"(?i)(?:call|name|rename|title) (?:it|this|the ticket)\b", words
         ):

@@ -42,6 +42,7 @@ from agent_runtime.answers import (
     about_the_open_draft,
     answer_of,
     asks_for_a_task,
+    checked_turn,
     direct_correction,
     explained_first,
     followed_up_first,
@@ -83,7 +84,7 @@ from agent_runtime.contract import (
     WhichSoftwareAnswer,
     WhyStoppedAnswer,
 )
-from agent_runtime.conversation import conversation_turn, without_plan
+from agent_runtime.conversation import without_plan
 from agent_runtime.drafting import UNUSABLE, structured
 from agent_runtime.edits import PAUSES, RESUMES, TURNED, without_workflows
 from agent_runtime.fixed_replies import fixed_reply
@@ -1171,7 +1172,7 @@ def led(
     drafted = about_the_open_draft(request, chat_for)
     if drafted is not None:
         return Led(drafted, (OPEN_DRAFT,) if isinstance(drafted, Answered) else ())
-    focus = conversation_turn(request, chat_for)
+    focus = checked_turn(request, chat_for)
     if isinstance(focus, Answered):
         return Led(focus, ("conversation",))
     original = request

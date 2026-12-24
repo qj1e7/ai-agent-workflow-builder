@@ -201,8 +201,8 @@ def title_in(text: str, clauses: list[tuple[int, int]]) -> Title | None:
 
 
 TEAMS_NOTICE: Final = (
-    "The Ask an Approver step sends the Approver a notice in Teams before the ticket is made. "
-    "Keep the step and let that notice go, or remove the step."
+    "The Ask an Approver step needs a notice in Teams before a ticket can be created. "
+    "Once the other details are ready, you can decide whether to allow just that notice."
 )
 """Said on the card when the person rules out Teams and the card asks an Approver, whose notice
 goes to Teams (the registry's teams.ask). The Planner drops neither."""

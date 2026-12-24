@@ -6,8 +6,15 @@ go through the full reader. Its interpretation must still match the fields the p
 """
 
 import re
+from typing import Final
 
-from agent_runtime.composed import Composed, schedule_in, summary_pending
+from agent_runtime.composed import (
+    KEEPS_THE_REST,
+    Composed,
+    composed_request,
+    schedule_in,
+    summary_pending,
+)
 from agent_runtime.contract import (
     Answered,
     AnswerRequest,
@@ -23,15 +30,32 @@ from agent_runtime.contract import (
     UnderstoodRow,
 )
 from agent_runtime.parts import all_answered, all_asked
-from agent_runtime.reading import clauses_of, render_schedule, schedule_clashes
+from agent_runtime.plan_answers import off_step, timing
+from agent_runtime.reading import (
+    BY_HAND,
+    clauses_of,
+    render_schedule,
+    said_schedule,
+    schedule_clashes,
+)
 from agent_runtime.reminders import revised_ticket
 from agent_runtime.task_state import (
+    BY_HAND_ROW,
+    MANUAL,
     TEAM_ZONE,
     TEAMS_NOTICE,
     ZONE,
     constraints_in,
     title_in,
 )
+
+KEEP_TIME: Final = "Keep the current schedule"
+
+
+def suggested_time(plan: CurrentPlan) -> str | None:
+    """An optional alternative leaves the current time usable. An unresolved choice does not."""
+    choices = plan.schedule_choices
+    return choices[0] if len(choices) == 2 and choices[1] == KEEP_TIME else None
 
 
 def clarify(request: AnswerRequest, question: str, choices: list[str] | None = None) -> Answered:
@@ -45,6 +69,96 @@ def clarify(request: AnswerRequest, question: str, choices: list[str] | None = N
         ),
         parts=all_asked(request.task),
     )
+
+
+_MANUAL_SWITCH = re.compile(
+    r"(?:(?:make|change|switch|set) (?:it |that |this |the (?:schedule|trigger) )?"
+    r"(?:to )?(?:manual(?: only)?|on demand)|(?:remove the|no) schedule|"
+    r"(?:just )?run it on demand|i (?:only want it to run|want it to run only) when i ask)\b",
+    re.I,
+)
+
+
+def manual_switch(
+    request: AnswerRequest, plan: CurrentPlan, words: str
+) -> Composed | Answered | None:
+    """A switch to manual replaces the trigger. Asking to run once or as well cannot do that."""
+    text = re.sub(r"^(?:(?:actually|please|sorry)[, ]+|no, )+", "", words.rstrip(".! "), flags=re.I)
+    if re.fullmatch(
+        r"(?:can|could) (?:(?:i|we) run it|it run) (?:manually|on demand)(?: too| as well)?\??",
+        text,
+        re.I,
+    ):
+        return clarify(
+            request,
+            "This is still a plan. Once it’s live, an Operator can use Run now if the "
+            "workflow supports it. That keeps the schedule. Nothing has started.",
+        )
+    if re.match(
+        r"(?:(?:can|could|would) you )?(?:run|start) (?:it |this |that )?"
+        r"(?:(?:right )?now\b|manually(?: now)?\??$)",
+        text,
+        re.I,
+    ):
+        return clarify(
+            request,
+            "This is still a plan. I can’t start a run here. "
+            "To replace the schedule, say “Manual only”.",
+        )
+    if polite := re.match(
+        r"(?:can|could|would) (?:you|we) (?=make|change|switch|set|remove)", text, re.I
+    ):
+        text = text[polite.end() :].removesuffix("?")
+    text = re.sub(r",? (?:instead|please)$", "", text, flags=re.I)
+    probe = re.sub(
+        r"^(?:(?:don['’]t|do not|never|no(?! schedule\b)|also|(?:can|could|would) (?:i|we|you)) "
+        r"|keep [\w ]+ and )",
+        "",
+        text,
+        flags=re.I,
+    )
+    match = _MANUAL_SWITCH.match(probe) or MANUAL.match(probe) or BY_HAND.match(probe)
+    if not match:
+        return None
+    if not request.changes_workflows:
+        return clarify(request, "Only an Operator can change the schedule. The plan is unchanged.")
+    if probe != text and re.match(r"(?:don['’]t|do not|never|no)\b", text, re.I):
+        return clarify(request, "I’ve left the schedule unchanged.")
+    tail = re.sub(r"^(?:[,.;] | and )(?:and )?", "", probe[match.end() :], flags=re.I)
+    if probe != text or (
+        tail
+        and tail.casefold() not in {"no schedule", "manual only"}
+        and not KEEPS_THE_REST.fullmatch(tail)
+    ):
+        return clarify(
+            request,
+            "The plan is unchanged. Say “Manual only” to replace just the schedule.",
+        )
+    rows = [row for row in plan.rows if row.kind == "schedule"]
+    when = schedule_in(plan.request)
+    if (
+        len(rows) != 1
+        or plan.partial
+        or (plan.schedule_choices and not suggested_time(plan))
+        or (request.facts and request.facts.open_draft)
+        or (request.previous and request.previous.offered)
+        or rows[0].state == "cant_do"
+        or (when is None) != (rows[0].state == "missing")
+        or (
+            when
+            and (
+                schedule_clashes(when, plan.request)
+                or said_schedule(when) != said_schedule(rows[0].text)
+            )
+        )
+    ):
+        return clarify(request, "The plan is unchanged. Which schedule should I replace?")
+    if rows[0].text == BY_HAND_ROW:
+        return clarify(request, "This plan is already set to run only when you start it.")
+    change = composed_request(request.model_copy(update={"task": "Manual only"}))
+    if change is None or change.changed != ("by_hand",):
+        return clarify(request, "I couldn’t remove just the schedule. The plan is unchanged.")
+    return change
 
 
 def _constraints(plan: CurrentPlan, task: str) -> list[Constraint] | None:
@@ -78,6 +192,10 @@ def proposed_schedule(request: AnswerRequest, task: str) -> UnderstoodRow | Answ
             return clarify(request, "Which time did you mean? Try 10 am or 14:30.")
         rendered = render_schedule(phrase, task).row
         if rendered.state == "understood" and not schedule_clashes(phrase, task):
+            if problem := off_step(rendered.text):
+                plan = request.facts.current_plan if request.facts else None
+                current = f" {timing(plan)}" if plan else ""
+                return clarify(request, f"{problem} The plan is unchanged.{current}")
             return rendered
     return clarify(request, "What day and time should I put on the plan?")
 
@@ -109,6 +227,9 @@ def revise_details(request: AnswerRequest, plan: CurrentPlan, change: Composed) 
         when = proposed_schedule(request, task)
         if isinstance(when, Answered):
             return when
+        if "by_hand" in fields and when.note and "manual only" not in request.task.casefold():
+            # A normalized trigger is not a verbatim quote.
+            when = when.model_copy(update={"note": None})
         rows = [when if row.kind == "schedule" else row for row in rows]
     if plan.ticket and (ticket := revised_ticket(plan, rows, name, task, list(change.changed))):
         return clarify(request, ticket) if isinstance(ticket, str) else ticket

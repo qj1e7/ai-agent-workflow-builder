@@ -13,9 +13,9 @@ import { revisionWords } from '../drafted/drafted'
 import { deskOf, desksReducer, panelOf, type Changing, type DeskAction, type Desks, type Note } from './chatState'
 import { newCardMemory, type CardMemory } from './cardMemory'
 import { draftIntent, startsOver } from './draftQuestion'
-import { currentPlan, discoveryFor, readyForReview, receiptReview, type Planner } from './discovery'
+import { activePreview, currentPlan, discoveryFor, readyForReview, receiptReview, selectsPreview, type Planner } from './discovery'
 import { asksAboutRecentDraft, bookingTarget, changeHint, clockQuestion, movesTime, recentDraft, replacementOfDraft, timingReply } from './recentDraft'
-import { planThread, releasePlan, retryForPlan } from './planThread'
+import { planThread, releasePlan, retryForPlan, savedTimingAnswer } from './planThread'
 import { withOffered } from './offered'
 import type { CardStart } from './SetupCard'
 import { askOf, chatOf, isThinking, keyForTurn, readFailed, type ReadRetry, type Thread } from './threadState'
@@ -275,11 +275,14 @@ export function ChatProvider({ children, initial = {}, discovery = false, recove
   const value = useMemo<Chat>(() => {
     const here = act(user)
     const last = thread.messages.at(-1)
-    const canCreate = !!plan && last?.kind === 'reply' && last.reply === plan && readyForReview(plan) && !busy && !review && !desk.lost && !desk.text.trim()
+    const current = !!plan && last?.kind === 'reply' && last.reply === plan && !busy && !review
+    const canCreate = current && readyForReview(plan) && !desk.lost && !desk.text.trim()
+    const preview = current ? activePreview(plan, desk.lost) : null
     const planner: Planner | null = discovery || review ? {
       plan,
       review,
       canCreate,
+      preview,
       tell: (action, text) => {
         if (!discovery || (!plan && action !== 'general' && action !== 'refresh')) return
         if (plan && action === 'general') return
@@ -343,7 +346,8 @@ export function ChatProvider({ children, initial = {}, discovery = false, recove
         const typed = desk.text.trim()
         if (typed === '' || busy || locked || overLimit(typed) > 0) return
         if (plan) {
-          send({ text: typed }, typed, desk.text)
+          const pick = preview && selectsPreview(typed)
+          send(pick ? { text: preview, discovery: { action: 'schedule' } } : { text: typed }, typed, desk.text)
           return
         }
         const answering = pendingQuestion()
@@ -386,6 +390,13 @@ export function ChatProvider({ children, initial = {}, discovery = false, recove
           void sendChange(target, typed, !!timeOnly).finally(() => {
             changeBusy.current = false
           })
+          return
+        }
+        const local = !recent && savedTimingAnswer(thread.messages, typed, id => cardMemory(id).kept())
+        if (local) {
+          const chat = chatOf(thread)
+          here({ type: 'sent', text: typed, chat })
+          here({ ...local, chat })
           return
         }
         send(withOffered(askOf(typed, thread), thread), typed, desk.text)

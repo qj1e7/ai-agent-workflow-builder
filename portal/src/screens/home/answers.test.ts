@@ -295,8 +295,23 @@ describe('Check my workflows about the one workflow they have', () => {
 
   it('distinguishes live from running and leaves the name in the workflow row', () => {
     const said = oneWorkflowSay(one({}), NOW, nameOf)
-    expect(said).toBe('Your workflow isn’t running right now. It’s live and hasn’t had its first run. Runs only when you press Run now.')
+    expect(said).toBe('This workflow is live. Its first run hasn’t started. Runs only when you press Run now.')
     expect(said).not.toContain(PLANTED)
+  })
+
+  it('tells an Approver who starts a manual run, including after a previous run', () => {
+    for (const last_run of [null, (stoppedUseCase as UseCaseView).last_run!]) {
+      const said = oneWorkflowSay(one({ last_run }), NOW, nameOf, 'approver')
+      expect(said).toContain('It runs only when an Operator presses Run now.')
+      expect(said).not.toMatch(/your workflow|you press/i)
+      expect(said.includes('first run')).toBe(last_run === null)
+    }
+  })
+
+  it('does not offer a manual start when the start was refused', () => {
+    const said = oneWorkflowSay(one({ start_refused: 'No start block.' }), NOW, nameOf, 'approver')
+    expect(said).toContain('Open the workflow below to check how it starts.')
+    expect(said).not.toMatch(/Run now|check its schedule|your workflow/i)
   })
 
   it('gives a draft with no schedule no next run, and no Run now it can’t have', () => {
@@ -306,7 +321,8 @@ describe('Check my workflows about the one workflow they have', () => {
   it('says when it runs next, in the panel’s own Next run words', () => {
     const schedule = { day: 'saturday', at: '09:00', time_zone: null, held: false } as unknown as UseCaseView['schedule']
     const said = oneWorkflowSay(one({ schedule, next_run_at: '2026-11-21T01:00:00Z' }), NOW, nameOf)
-    expect(said).toMatch(/^Your workflow isn’t running right now\. It’s live and hasn’t had its first run\. Next run: .+\. Open the workflow below to check its schedule\.$/)
+    expect(said).toMatch(/^This workflow is live\. Its first run hasn’t started\. Next run: .+\.$/)
+    expect(said).not.toContain('check its schedule')
     expect(said).not.toContain('Not scheduled')
   })
 

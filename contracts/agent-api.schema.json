@@ -2175,6 +2175,17 @@
         "plan": {
           "$ref": "#/$defs/DiscoveryPlan"
         },
+        "schedule_preview": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WatchlistScheduleFact"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "side": {
           "default": false,
           "title": "Side",

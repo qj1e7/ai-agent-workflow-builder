@@ -846,11 +846,23 @@ describe('the Planner’s set-up card', () => {
       expect(planView(USE_ONE, []).kind).toBe('agents')
     })
 
+    it('says why a manual ticket card asks about existing tickets without promising a summary', () => {
+      const form = cardFrom('MOCK ticket', [
+        missing('schedule', 'Only run it manually'),
+        missing('look_for'),
+        missing('do', 'Create 1 Jira ticket'),
+        missing('where', 'Jira project MOCK'),
+      ], '')
+      expect(questionsOf(form, null)).toEqual([{ kind: 'row', index: 1, words: 'This card needs a Jira search. Which tickets should it use?' }])
+    })
+
     it('only asks to reconcile two clear project keys on a single ticket summary', () => {
       const rows = (source: string, target: string, step = 'Create one ticket that sums them up') =>
         cardFrom('Bug report', [missing('schedule'), missing('look_for', source), missing('do', step), missing('where', target)], '').rows
       const pair = rows('Open bug tickets in MOCK', 'Jira project OPS')
       expect(conflictingReportProjects(pair)).toEqual(['MOCK', 'OPS'])
+      expect(conflictingReportProjects(rows('Open bug tickets in MOCK', 'Jira project OPS', 'Create 1 Jira ticket'))).toEqual(['MOCK', 'OPS'])
+      expect(conflictingReportProjects(rows('New releases of LangGraph', 'Jira project OPS', 'Create 1 Jira ticket'))).toBeNull()
       const list = rows('Bug tickets in MOCK, with no update for 10 days', 'Jira project OPS', 'Create one ticket that lists them')
       expect(conflictingReportProjects(list)).toEqual(['MOCK', 'OPS'])
       for (const filter of ['', ' assigned to you', ' with no assignee']) {
@@ -1401,6 +1413,25 @@ describe('a 24-hour time from the Planner', () => {
 
   it.each(['Every Friday at 24:00', 'Every Friday at 7:5', 'Every Friday at 1600', 'Every Friday at 23:59'])('asks the time for “%s”, never a guess', (schedule) => {
     expect(nextQuestion(timed(schedule), null)).toMatchObject({ kind: 'when', field: 'at' })
+  })
+
+  it.each([
+    ['08:57', ['08:55', '09:00']],
+    ['10:03', ['10:00', '10:05']],
+    ['00:01', ['00:00', '00:05']],
+    ['23:59', ['23:55']],
+  ] as const)('explains the interval for %s and offers only valid times that day', (at, expected) => {
+    const form = timed('Every Friday at ' + at)
+    const question = nextQuestion(form, null)
+    expect(question).toMatchObject({ kind: 'when', field: 'at' })
+    expect(question?.words).toContain('five-minute')
+    expect(question?.words).toContain(at)
+    expect(question?.kind === 'when' && question.choices.map(choice => choice.set.at)).toEqual(expected)
+    expect(form.when).toMatchObject({ day: 'friday', at })
+    expect(whenProblems(form.when).at).toBeDefined()
+    for (const candidate of expected) {
+      expect(nextQuestion({ ...form, when: { ...form.when, at: candidate } }, null)).toBeNull()
+    }
   })
 })
 

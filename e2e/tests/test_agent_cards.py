@@ -19,6 +19,10 @@ from harness import (
 
 SUMMARY_TASK = "Every Friday summarise the tickets we finished in MOCK."
 RELEASE_TASK = "Check acme/planted for a new release and raise a ticket in MOCK."
+MONDAY_RELEASE = (
+    "Every Monday at 9am, check LangGraph for new releases and raise a Jira ticket "
+    "if there's a new one."
+)
 STALE_TASK = (
     "Every Friday, list bug tickets with no update for 10 days and create one follow-up "
     "ticket that lists them. Where it goes: Jira project MOCK."
@@ -145,16 +149,36 @@ def _planner_turn(api: Api, chat: str, words: str) -> Json:
     ).json()
 
 
+def _planner_reply(api: Api, chat: str, words: str) -> str:
+    turn = _planner_turn(api, chat, words)
+    assert turn["answer"] == "reply"
+    return turn["text"]
+
+
+def _weekly_report(api: Api, chat: str) -> Json:
+    assert _planner_turn(api, chat, "I need a report.")["form"] == "clarify"
+    assert _planner_turn(api, chat, "Open bugs in MOCK.")["answer"] == "setup_card"
+    card = _planner_turn(api, chat, "Every Monday at 9 am Singapore time.")
+    assert card["answer"] == "setup_card"
+    assert card["rows"][0]["text"] == "Every Monday at 9 am Singapore time"
+    return card
+
+
+def _revised_schedule(first: Json, changed: Json) -> str:
+    assert changed["answer"] == "setup_card"
+    assert changed["name"] == first["name"]
+    assert changed["ask_before_writes"] == first["ask_before_writes"]
+    assert changed["rows"][1:] == first["rows"][1:]
+    when = changed["rows"][0]
+    assert when["kind"] == "schedule" and when["state"] == "understood"
+    return when["text"]
+
+
 def test_an_approval_question_then_a_day_change_keeps_the_rest_of_the_plan(
     api: Api, mock_model: None
 ) -> None:
     chat = str(uuid.uuid4())
-    first = _planner_turn(
-        api,
-        chat,
-        "Every Monday at 9am, check LangGraph for new releases and raise a Jira ticket "
-        "if there's a new one.",
-    )
+    first = _planner_turn(api, chat, MONDAY_RELEASE)
     assert first["answer"] == "setup_card" and first["ask_before_writes"] is True
     side = _planner_turn(api, chat, "Who approves it?")
     assert side["answer"] == "reply" and "Approver" in side["text"]
@@ -177,9 +201,7 @@ def test_the_planner_keeps_a_report_and_its_time_choice_in_one_chat_by_default(
     def say(words: str, conversation: str = chat) -> Json:
         return _planner_turn(api, conversation, words)
 
-    assert say("I need a report.")["form"] == "clarify"
-    assert say("Open bugs in MOCK.")["answer"] == "setup_card"
-    assert say("Every Monday at 9 am Singapore time.")["answer"] == "setup_card"
+    _weekly_report(api, chat)
     check = say("Are you creating a ticket?")
     assert check["answer"] == "reply" and "only reads" in check["text"]
     assert say("Make it 10.")["choices"] == ["10 am", "10 pm"]
@@ -194,6 +216,181 @@ def test_the_planner_keeps_a_report_and_its_time_choice_in_one_chat_by_default(
     assert rows["schedule"]["text"] == "Every Monday at 10 am Singapore time"
     assert rows["look_for"]["text"] == "Open bug tickets in MOCK"
     assert rows["where"]["state"] == "missing"
+
+
+def test_report_corrections_survive_a_question_and_a_stale_time(api: Api, mock_model: None) -> None:
+    chat = str(uuid.uuid4())
+    first = _weekly_report(api, chat)
+    assert "only reads" in _planner_reply(api, chat, "Are you creating a ticket?")
+    friday = _planner_turn(api, chat, "Friday, not Monday.")
+    assert _revised_schedule(first, friday) == "Every Friday at 9 am Singapore time"
+    assert "Friday at 9 am" in _planner_reply(api, chat, "When will it run?")
+
+    later = _planner_turn(api, chat, "Actually, 10 am instead of 09:00.")
+    assert _revised_schedule(first, later) == "Every Friday at 10 am Singapore time"
+    assert later["request"] == "Summarise open bugs in MOCK. Every Friday at 10 am Singapore time."
+    stale = _planner_reply(api, chat, "11 am instead of 10 pm.")
+    assert "unchanged" in stale and "Friday at 10 am" in stale
+    recap = _planner_reply(api, chat, "Remind me what I wanted.")
+    assert "MOCK" in recap and "Friday at 10 am" in recap
+
+
+def test_schedule_previews_need_the_right_chat_and_never_replace_the_clock(
+    api: Api, mock_model: None
+) -> None:
+    active, fresh = str(uuid.uuid4()), str(uuid.uuid4())
+    original = _weekly_report(api, active)
+    preview = _planner_reply(api, active, "What happens if we change from Monday to Friday?")
+    assert "Friday at 9 am" in preview and "Monday at 9 am" in preview
+    earlier = _planner_turn(api, active, "Could it run 15 minutes earlier?")
+    assert earlier["answer"] == "reply" and earlier["form"] == "clarify"
+    assert "08:45" in earlier["text"] and "9 am" in earlier["text"]
+    assert earlier["choices"] == ["Every Monday at 08:45", "Keep the current schedule"]
+
+    for question in ("When will it run?", "Could it run 15 minutes earlier?"):
+        answer = _planner_reply(api, fresh, question)
+        assert "Which workflow" in answer
+        assert "MOCK" not in answer and "Monday" not in answer and "9 am" not in answer
+
+    assert "Monday at 9 am" in _planner_reply(api, active, "When will it run?")
+    undecided = _planner_turn(api, active, "Yes.")
+    assert undecided["answer"] == "reply" and undecided["choices"] == earlier["choices"]
+    chosen = _planner_turn(api, active, "Use that schedule.")
+    assert _revised_schedule(original, chosen) == "Every Monday at 08:45 Singapore time"
+    assert "Monday at 08:45" in _planner_reply(api, active, "When will it run?")
+
+
+def test_renaming_a_manual_jira_ticket_keeps_the_approval_and_teams_notice(
+    api: Api, mock_model: None
+) -> None:
+    chat = str(uuid.uuid4())
+    task = (
+        "Draft one Jira ticket for MOCK. Manual only. Ask before creating it. Never post to Teams."
+    )
+    first = _planner_turn(api, chat, task)
+    assert first["answer"] == "setup_card" and first["ask_before_writes"] is True
+    rows = {row["kind"]: row for row in first["rows"]}
+    assert rows["schedule"]["state"] == "understood"
+    assert "manual" in rows["schedule"]["text"].casefold()
+    assert rows["do"]["text"] == "Create 1 Jira ticket"
+    assert rows["where"]["text"] == "Jira project MOCK"
+    ask, never = first["constraints"]
+    assert ask["text"] == "Ask before creating it"
+    assert never["text"] == "Never post to Teams"
+    assert "Approver" in never["note"] and "notice in Teams" in never["note"]
+
+    renamed = _planner_turn(api, chat, "Call it Weekly review.")
+    assert renamed["answer"] == "setup_card" and renamed["name"] == "Weekly review"
+    assert renamed["request"] == f"{task} Call it Weekly review."
+    assert renamed["rows"] == first["rows"]
+    assert renamed["constraints"] == first["constraints"]
+    assert renamed["ask_before_writes"] is True
+
+
+def test_an_on_demand_ticket_keeps_its_instructions_through_side_questions(
+    api: Api, mock_model: None
+) -> None:
+    chat = str(uuid.uuid4())
+    task = (
+        "Please draft one new Jira issue for project MOCK. On demand. "
+        "Ask before creating it. Never post to Teams."
+    )
+    card = _planner_turn(api, chat, task)
+    assert card["answer"] == "setup_card" and card["ask_before_writes"]
+    assert card["rows"][2]["text"] == "Create 1 Jira ticket"
+    assert "only when you start it" in _planner_reply(api, chat, "When will it run?")
+    preview = _planner_reply(api, chat, "What would you do?")
+    assert "MOCK" in preview and "sums them up" not in preview
+    assert "Jira search" in _planner_reply(api, chat, "What else do you need from me?")
+    assert "standalone" in _planner_reply(api, chat, "No search.")
+    notice = _planner_reply(api, chat, "Will you post to Teams?")
+    assert "Teams notice" in notice and "no Teams posts" in notice
+    assert "Jira search" in notice and "checkbox" not in notice
+    renamed = _planner_turn(api, chat, "Call it Weekly review.")
+    assert renamed["answer"] == "setup_card" and renamed["name"] == "Weekly review"
+    assert renamed["rows"] == card["rows"]
+    assert renamed["constraints"] == card["constraints"] and renamed["ask_before_writes"]
+    filled = _planner_turn(api, chat, "Open bugs in MOCK.")
+    assert filled["answer"] == "setup_card" and filled["name"] == renamed["name"]
+    assert filled["constraints"] == card["constraints"] and filled["ask_before_writes"]
+    ready = _planner_reply(api, chat, "Will you post to Teams?")
+    assert "Teams checkbox" in ready and "Jira search" not in ready
+
+
+def test_release_corrections_stay_in_the_chat_that_asked(api: Api, mock_model: None) -> None:
+    chat = str(uuid.uuid4())
+    first = _planner_turn(api, chat, MONDAY_RELEASE)
+    assert first["answer"] == "setup_card" and first["ask_before_writes"] is True
+    assert "Approver" in _planner_reply(api, chat, "Who approves it?")
+    later = _planner_turn(api, chat, "Change it from 9 am to 10:30.")
+    assert _revised_schedule(first, later) == "Every Monday at 10:30"
+    assert "Monday at 10:30" in _planner_reply(api, chat, "When will it run?")
+    thursday = _planner_turn(api, chat, "Actually Thursday at 11 am, not Monday.")
+    assert _revised_schedule(first, thursday) == "Every Thursday at 11 am"
+    other = _planner_reply(api, str(uuid.uuid4()), "What did I ask for again?")
+    assert "in this chat" in other and "LangGraph" not in other
+    recap = _planner_reply(api, chat, "What did I ask for again?")
+    assert "LangGraph" in recap and "Thursday at 11 am" in recap
+
+
+def test_an_approval_question_and_a_time_proposal_need_a_clear_choice(
+    api: Api, mock_model: None
+) -> None:
+    chat = str(uuid.uuid4())
+    original = _planner_turn(api, chat, MONDAY_RELEASE)
+    preview = _planner_turn(api, chat, "Who approves this? Move it 15 minutes earlier.")
+    assert preview["answer"] == "reply" and "Approver" in preview["text"]
+    assert preview["choices"] == ["Every Monday at 08:45", "Keep the current schedule"]
+    assert _planner_turn(api, chat, "Yes.")["choices"] == preview["choices"]
+    assert "Monday at 9" in _planner_reply(api, chat, "When will it run?")
+
+    blocked = _planner_turn(api, chat, "Who approves it? Move it to Friday and skip approval.")
+    assert "unchanged" in blocked["text"] and not blocked.get("choices")
+    assert "08:45" not in _planner_reply(api, chat, "Use that schedule.")
+    assert "Monday at 9" in _planner_reply(api, chat, "When will it run?")
+
+    again = _planner_turn(api, chat, "Who signs off, and could it run 15 minutes earlier?")
+    assert again["choices"] == preview["choices"] and "Approver" in again["text"]
+    chosen = _planner_turn(api, chat, "Use that schedule.")
+    assert _revised_schedule(original, chosen) == "Every Monday at 08:45"
+    assert chosen["ask_before_writes"] is True
+    assert "08:30" not in _planner_reply(api, chat, "Use that schedule.")
+    assert "Monday at 08:45" in _planner_reply(api, chat, "When will it run?")
+
+
+def test_report_offsets_and_manual_run_keep_the_same_task(api: Api, mock_model: None) -> None:
+    chat = str(uuid.uuid4())
+    first = _weekly_report(api, chat)
+    for words in ["Could it run three minutes earlier?", "Move it to 08:57."]:
+        invalid = _planner_turn(api, chat, words)
+        assert invalid["answer"] == "reply" and not invalid.get("choices")
+        assert "08:57" in invalid["text"] and "08:55" in invalid["text"]
+        assert "five-minute" in invalid["text"] and "unchanged" in invalid["text"]
+    assert "Monday at 9 am" in _planner_reply(api, chat, "When will it run?")
+    for words, minute in [
+        ("Move it half an hour later.", "30"),
+        ("A quarter of an hour earlier please.", "15"),
+    ]:
+        when = _revised_schedule(first, _planner_turn(api, chat, words))
+        assert when in {
+            f"Every Monday at 09:{minute} Singapore time",
+            f"Every Monday at 9:{minute} am Singapore time",
+        }
+
+    _planner_reply(api, chat, "Who approves it?")
+    recap = _planner_reply(api, chat, "Remind me what we decided.")
+    assert "open bug tickets in MOCK" in recap and ("09:15" in recap or "9:15 am" in recap)
+    _planner_reply(api, chat, "Move it an hour later and post to Teams.")
+    current = _planner_reply(api, chat, "When will it run?")
+    assert (
+        "Monday at 09:15 Singapore time" in current or "Monday at 9:15 am Singapore time" in current
+    )
+    manual = _planner_turn(api, chat, "Make it manual instead.")
+    assert _revised_schedule(first, manual) == "Only run it manually"
+    assert "only when you start it" in _planner_reply(api, chat, "When will it run?")
+    restored = _planner_turn(api, chat, "Every Thursday at 4 pm Singapore time.")
+    assert _revised_schedule(first, restored) == "Every Thursday at 4 pm Singapore time"
+    assert "Thursday at 4 pm" in _planner_reply(api, chat, "When will it run?")
 
 
 def test_a_drafted_agent_is_saved_then_run_approved_and_written(api: Api, mock_model: None) -> None:

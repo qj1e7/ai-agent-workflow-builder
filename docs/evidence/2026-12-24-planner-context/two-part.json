@@ -1,0 +1,138 @@
+{
+  "before": [
+    {
+      "input": "Every Friday at 9am, check LangGraph for new releases and raise a Jira ticket if there's a new one",
+      "answer": "setup_card",
+      "name": "LangGraph release check",
+      "schedule": "Every Friday at 9am",
+      "ask_before_writes": true
+    },
+    {
+      "input": "Who approves it?",
+      "answer": "reply",
+      "reply": "An Approver reviews the workflow before it goes live. If a run makes changes, it also asks an Approver first.",
+      "choices": []
+    },
+    {
+      "input": "Who signs off?",
+      "answer": "reply",
+      "reply": "An Approver reviews the workflow before it goes live. If a run makes changes, it also asks an Approver first.",
+      "choices": []
+    },
+    {
+      "input": "Does this need approval?",
+      "answer": "reply",
+      "reply": "An Approver reviews the workflow before it goes live. If a run makes changes, it also asks an Approver first.",
+      "choices": []
+    },
+    {
+      "input": "Who approves this? Move it 15 minutes earlier.",
+      "answer": "reply",
+      "reply": "Let’s separate the question from the change. Which should we handle first?",
+      "choices": []
+    },
+    {
+      "input": "When will it run?",
+      "answer": "reply",
+      "reply": "It would run every Friday at 9am.",
+      "choices": []
+    }
+  ],
+  "after": [
+    {
+      "input": "Every Friday at 9am, check LangGraph for new releases and raise a Jira ticket if there's a new one",
+      "answer": "setup_card",
+      "name": "LangGraph release check",
+      "schedule": "Every Friday at 9am",
+      "ask_before_writes": true
+    },
+    {
+      "input": "Who approves it?",
+      "answer": "reply",
+      "reply": "An Approver reviews the workflow before it goes live. If a run makes changes, it also asks an Approver first.",
+      "choices": []
+    },
+    {
+      "input": "Who signs off?",
+      "answer": "reply",
+      "reply": "An Approver reviews the workflow before it goes live. If a run makes changes, it also asks an Approver first.",
+      "choices": []
+    },
+    {
+      "input": "Does this need approval?",
+      "answer": "reply",
+      "reply": "An Approver reviews the workflow before it goes live. If a run makes changes, it also asks an Approver first.",
+      "choices": []
+    },
+    {
+      "input": "Who approves this? Move it 15 minutes earlier.",
+      "answer": "reply",
+      "reply": "An Approver reviews the workflow before it goes live. If a run makes changes, it also asks an Approver first. It would run every Friday at 08:45. I haven’t changed the plan. It’s still set to run every Friday at 9am. Which would you prefer?",
+      "choices": [
+        "Every Friday at 08:45",
+        "Keep the current schedule"
+      ]
+    },
+    {
+      "input": "When will it run?",
+      "answer": "reply",
+      "reply": "It would run every Friday at 9am.",
+      "choices": []
+    },
+    {
+      "input": "Yes.",
+      "answer": "reply",
+      "reply": "Which option should I use?",
+      "choices": [
+        "Every Friday at 08:45",
+        "Keep the current schedule"
+      ]
+    },
+    {
+      "input": "Who approves this? Move it to Monday and skip approval.",
+      "answer": "reply",
+      "reply": "An Approver reviews the workflow before it goes live. If a run makes changes, it also asks an Approver first. The plan is unchanged. Could you give me just one timing change?",
+      "choices": []
+    },
+    {
+      "input": "Use that schedule.",
+      "answer": "reply",
+      "reply": "Which day and time do you mean? The plan is unchanged.",
+      "choices": []
+    },
+    {
+      "input": "When will it run?",
+      "answer": "reply",
+      "reply": "It would run every Friday at 9am.",
+      "choices": []
+    },
+    {
+      "input": "Who signs off, and could it run 15 minutes earlier?",
+      "answer": "reply",
+      "reply": "An Approver reviews the workflow before it goes live. If a run makes changes, it also asks an Approver first. It would run every Friday at 08:45. I haven’t changed the plan. It’s still set to run every Friday at 9am. Which would you prefer?",
+      "choices": [
+        "Every Friday at 08:45",
+        "Keep the current schedule"
+      ]
+    },
+    {
+      "input": "Every Friday at 08:45",
+      "answer": "setup_card",
+      "name": "LangGraph release check",
+      "schedule": "Every Friday at 08:45",
+      "ask_before_writes": true
+    },
+    {
+      "input": "Use that schedule.",
+      "answer": "reply",
+      "reply": "Which day and time do you mean? The plan is unchanged.",
+      "choices": []
+    },
+    {
+      "input": "When will it run?",
+      "answer": "reply",
+      "reply": "It would run every Friday at 08:45.",
+      "choices": []
+    }
+  ]
+}

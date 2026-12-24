@@ -13,8 +13,8 @@ from agent_runtime.composed import (
     summary_pending,
 )
 from agent_runtime.contract import CurrentPlan, RowKind
-from agent_runtime.reading import CLOCK, FILLED_IN, JIRA_TICKET
-from agent_runtime.task_state import BY_HAND_ROW
+from agent_runtime.reading import BY_HAND, CLOCK, FILLED_IN, JIRA_TICKET, said_schedule
+from agent_runtime.task_state import MANUAL
 
 type Topic = Literal[
     "approval",
@@ -32,10 +32,31 @@ type Topic = Literal[
 ]
 
 
+TEAMS_QUESTION = re.compile(
+    r"(?:will|would|do|does) (?:you|it|this|the plan) (?:also )?"
+    r"(?:post(?: (?:it|anything|an update))?|send (?:it|anything|an update|a message|a notice)) "
+    r"(?:to|in|on) (?:microsoft )?teams",
+    re.I,
+)
+LOOKING_BACK = re.compile(
+    r"(?:what did (?:we|i) (?:just )?(?:call|name|title) (?:it|this|that|the (?:workflow|plan))|"
+    r"what (?:was|is) (?:the|our) (?:plan|workflow) (?:called|named)|"
+    r"(?:(?:(?:can|could|would) you (?:please )?)?remind me (?:of )?)?"
+    r"what we (?:agreed(?: on)?|decided(?: on)?|settled on)(?: so far| again)?|"
+    r"what (?:did we settle|have we settled) on(?: so far)?|"
+    r"what were we (?:doing|working on|talking about)|"
+    r"what (?:(?:have|had) we (?:agreed|decided)|did we (?:agree|decide))(?: on)?(?: so far)?|"
+    r"(?:remind me (?:of )?)?what (?:did (?:i|we) (?:originally )?(?:ask for|ask you to do|want)|"
+    r"(?:i|we) (?:originally )?(?:asked for|asked you to do|wanted))(?: again)?|"
+    r"what was (?:the|our) plan|where (?:were we|did we leave off))",
+    re.I,
+)
+
 HERE_NOTE = (
     "I can explain this plan here. Scheduled delivery to this chat isn’t available. "
     "Nothing has been sent."
 )
+_NOTICE_CONFLICT = "The approval step would send a Teams notice. You asked for no Teams posts."
 
 
 def _row(plan: CurrentPlan, kind: RowKind) -> str | None:
@@ -63,10 +84,29 @@ def bare_hour(plan: CurrentPlan) -> int | None:
 type ScheduleField = Literal["often", "day", "at"]
 
 
+def _by_hand(when: str) -> bool:
+    return bool(BY_HAND.fullmatch(when) or MANUAL.fullmatch(when))
+
+
+def off_step(when: str) -> str | None:
+    """The card accepts five-minute steps. Never round the requested time or change its day."""
+    if not re.search(r"\d[:.]\d[1-46-9]", when):
+        return None
+    _, at = said_schedule(when)
+    if not at or ":" not in at:
+        return None
+    hour, minute = map(int, at.split(":"))
+    if not minute % 5:
+        return None
+    before = hour * 60 + minute - minute % 5
+    nearby = [f"{n // 60:02}:{n % 60:02}" for n in (before, before + 5) if n < 24 * 60]
+    return f"{at} isn’t on a five-minute interval. Try {' or '.join(nearby)}."
+
+
 def schedule_gaps(when: str) -> list[ScheduleField]:
     """Fields the Portal still asks for on a single schedule. A checked phrase may
     give a day without a time, or a weekly time without the day."""
-    if when == BY_HAND_ROW:
+    if _by_hand(when):
         return []
     gaps: list[ScheduleField] = []
     frequency = DAY.search(when)
@@ -74,7 +114,7 @@ def schedule_gaps(when: str) -> list[ScheduleField]:
         gaps.append("often")
     elif re.fullmatch(r"weekly|(?:every|each)\s+week", frequency[0], re.I):
         gaps.append("day")
-    if not CLOCK.search(when) or ambiguous_hour(when):
+    if not CLOCK.search(when) or ambiguous_hour(when) or off_step(when):
         gaps.append("at")
     return gaps
 
@@ -83,10 +123,12 @@ def timing(plan: CurrentPlan) -> str:
     when = _row(plan, "schedule")
     if when is None:
         return "We haven’t picked when it should run yet."
-    if when == BY_HAND_ROW:
+    if _by_hand(when):
         return "It would run only when you start it."
     if hour := ambiguous_hour(when):
         return f"You said “{when}”. Did you mean {hour} am or {hour} pm?"
+    if problem := off_step(when):
+        return f"You said “{when}”. {problem} Which time should I use?"
     gaps = schedule_gaps(when)
     if "often" in gaps:
         return f"You said “{when}”. How often should it run?"
@@ -126,6 +168,18 @@ def _ticket_destination(plan: CurrentPlan) -> str | None:
     return None
 
 
+def needs_ticket_search(plan: CurrentPlan) -> bool:
+    return (
+        not plan.ticket
+        and not plan.partial
+        and any(row.kind == "look_for" and row.state == "missing" for row in plan.rows)
+        and any(
+            row.kind == "do" and row.text == JIRA_TICKET and row.state == "understood"
+            for row in plan.rows
+        )
+    )
+
+
 def next_step(plan: CurrentPlan) -> str:
     if question := _project_question(plan):
         return question
@@ -153,6 +207,8 @@ def next_step(plan: CurrentPlan) -> str:
     }
     for row in plan.rows:
         if row.state == "missing":
+            if row.kind == "look_for" and needs_ticket_search(plan):
+                return "This card needs a Jira search. Which tickets should it use?"
             if row.kind == "where" and (question := _ticket_destination(plan)):
                 return question
             if row.kind == "where" and summary_pending(plan) and delivery_blocked(plan):
@@ -215,10 +271,14 @@ def explain_approval(plan: CurrentPlan) -> str:
 
 def _notice(plan: CurrentPlan) -> str:
     if plan.conflict:
-        return (
-            "The approval step would send a Teams notice. You asked for no Teams posts. "
-            "You can decide on the card whether to allow that notice."
-        )
+        # The checkbox only exists once the Portal can show the approval step.
+        # Its value belongs to the visible card. Chat cannot set or read it.
+        if needs_ticket_search(plan):
+            return (
+                f"{_NOTICE_CONFLICT} Choose a Jira search first. "
+                "Then you can decide whether to allow just that notice."
+            )
+        return f"{_NOTICE_CONFLICT} The Teams checkbox on the final card covers just that notice."
     if summary_pending(plan):
         return (
             "This summary has no notification step yet. A request to go live is separate. "
@@ -381,7 +441,7 @@ def _preview(plan: CurrentPlan) -> str:
     if plan.partial:
         words.append("Some parts are still unsupported.")
     if plan.conflict:
-        words.append(_notice(plan))
+        words.append(_NOTICE_CONFLICT if gaps or missing else _notice(plan))
     elif plan.ask_before_writes and action and not summary_pending(plan):
         words.append("An Approver would need to agree before it makes changes.")
     if gaps or missing:

@@ -7937,6 +7937,16 @@
             "title": "Revision",
             "type": "integer"
           },
+          "schedule_preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WatchlistScheduleFact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
           "similar": {
             "anyOf": [
               {
@@ -26004,6 +26014,25 @@
           "also"
         ],
         "title": "WatchlistReply",
+        "type": "object"
+      },
+      "WatchlistScheduleFact": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][05]$",
+            "title": "At",
+            "type": "string"
+          },
+          "day": {
+            "$ref": "#/components/schemas/Day"
+          }
+        },
+        "required": [
+          "day",
+          "at"
+        ],
+        "title": "WatchlistScheduleFact",
         "type": "object"
       },
       "WatchlistView": {

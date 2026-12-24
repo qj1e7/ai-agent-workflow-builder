@@ -61,6 +61,36 @@ def drafted_now(api: Api, drafted_id: str, states: tuple[str, ...], seconds: flo
         time.sleep(1)
 
 
+def test_single_reservation_then_a_side_question_keeps_the_day_until_a_valid_change(
+    api: Api, mock_model: None
+) -> None:
+    chat = str(uuid.uuid4())
+
+    def reply(text: str, *, session: str = chat) -> str:
+        result = api.post(
+            "alice",
+            "/api/v1/planner/answer",
+            {"chat": session, "text": text},
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+            expect=(200,),
+        ).json()
+        assert result["answer"] == "reply" and "drafted_id" not in result
+        assert "draft_focus" not in result and isinstance(result["text"], str)
+        return result["text"]
+
+    assert "Friday" in reply("Book a meeting room for 8 people on Friday at 9 am")
+    other = reply("Who approves it?", session=str(uuid.uuid4()))
+    assert "Approver" in other and "booking" not in other
+    side = reply("Who approves it?")
+    assert "booking system" in side and "approval" in side
+    assert "Friday" in reply("Monday at 10 am, not Tuesday")
+    assert "time" in reply("Monday at 17pm, not Friday")
+    assert "8 people every week on Friday at 9 am" in reply("Can you do that every week?")
+    assert "Monday at 9:15" in reply("Actually Monday at 9:15, not Friday.")
+    final = reply("Can you do that every week?")
+    assert "8 people every week on Monday at 9:15" in final and "Friday" not in final
+
+
 def test_single_reservation_then_a_recurring_workflow_reaches_a_final_answer(
     api: Api, mock_model: None
 ) -> None:

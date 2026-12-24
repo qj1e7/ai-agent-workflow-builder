@@ -229,6 +229,21 @@ def _when(plan: DiscoveryPlan, zone: str) -> str:
     return f"{words.strip()} · {zone}" if words else ""
 
 
+def schedule_update(previous: DiscoveryPlan, plan: DiscoveryPlan, zone: str) -> str | None:
+    """Acknowledge a checked schedule in the plan without claiming anything is live."""
+    if (
+        (previous.day, previous.at) == (plan.day, plan.at)
+        or "schedule" in plan.issues
+        or _timing(plan, zone)
+    ):
+        return None
+    if plan.day == "manual":
+        return "I’ve switched the plan to manual runs."
+    if plan.day and plan.at:
+        return f"I’ve set the plan to run every {_day(plan.day)} at {plan.at} ({zone})."
+    return None
+
+
 def summary(plan: DiscoveryPlan, bound: Bindings) -> str:
     """A readable recap of the exact review, even with its details panel closed."""
     if plan.kind == "general":
@@ -326,10 +341,27 @@ def facts(plan: DiscoveryPlan, bound: Bindings, allow_notice: bool) -> list[Disc
     return rows
 
 
-def recap(plan: DiscoveryPlan, bound: Bindings, allow_notice: bool) -> str:
+def recap(plan: DiscoveryPlan, checked: Checked, allow_notice: bool) -> str:
     """Repeat only the details we actually have. A partial plan is not a draft."""
     if plan.kind == "general":
         return f"Here’s the request so far. “{plan.request}” No draft has been created."
+    gap = next_gap(plan, checked, allow_notice)
+    # A notice exception is the last question. By then the project, source,
+    # schedule and action have all been checked, so the review summary is safe.
+    if gap is None or gap.field == "notice":
+        parts = [summary(plan, checked.bound)]
+    else:
+        parts = _partial(plan, checked.bound)
+    if plan.no_teams:
+        parts.append(
+            "Only the approval notice can go to Teams." if allow_notice else "No Teams posts."
+        )
+    if plan.no_jira:
+        parts.append("You ruled out Jira tickets.")
+    return " ".join(parts) or "I still need a few details before I can describe the plan."
+
+
+def _partial(plan: DiscoveryPlan, bound: Bindings) -> list[str]:
     parts: list[str] = []
     if plan.kind == "release":
         if bound.repository:
@@ -354,14 +386,9 @@ def recap(plan: DiscoveryPlan, bound: Bindings, allow_notice: bool) -> str:
     if plan.day == "manual":
         parts.append("You’d start it manually.")
     elif when := _when(plan, bound.zone):
-        parts.append(f"You chose {when.replace(' · ', ' in ')}.")
-    if plan.no_teams:
-        parts.append(
-            "Only the approval notice can go to Teams." if allow_notice else "No Teams posts."
-        )
-    if plan.no_jira:
-        parts.append("You ruled out Jira tickets.")
-    return " ".join(parts) or "I still need a few details before I can describe the plan."
+        timing = when.replace(" · ", " in ")
+        parts.append(f"It would run {timing[0].lower() + timing[1:]}.")
+    return parts
 
 
 def draft_body(plan: DiscoveryPlan, bound: Bindings) -> CreateAgentUseCase:

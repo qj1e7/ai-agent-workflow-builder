@@ -9,6 +9,7 @@ from agent_runtime.answers import decide
 from agent_runtime.contract import (
     DidntFollowAnswer,
     FreeReplyAnswer,
+    NeedsYouFact,
     PreviousTurn,
     RefusedAnswer,
     ReplyEnvelope,
@@ -255,6 +256,8 @@ def test_approvers_get_actionable_first_steps_even_after_a_general_help_read():
     answer = decide(reading("abilities"), request(task, changes_workflows=False))
     assert isinstance(answer, FreeReplyAnswer) and answer.choices == APPROVER_CHOICES
     assert "Approvals" in answer.text and "review" in answer.text
+    assert "approve or decline" in answer.text and "waiting" not in answer.text
+    assert not answer.looked_at
     given = Given(message=task, facts="", sets_up=False)
     assert (
         failed_check(
@@ -263,6 +266,33 @@ def test_approvers_get_actionable_first_steps_even_after_a_general_help_read():
         )
         is None
     )
+
+
+@pytest.mark.parametrize(("approvals", "setups"), [(1, 0), (0, 1), (1, 2), (0, 0)])
+def test_approver_help_only_mentions_a_waiting_request_for_a_verified_decision(
+    approvals: int, setups: int
+):
+    needs = NeedsYouFact(
+        approvals=approvals,
+        setups=setups,
+        stopped=1,
+        confirmations=0,
+        connections=0,
+        addresses=0,
+        replies=0,
+        declined=0,
+        questions=0,
+        total=1 + approvals + setups,
+    )
+    result, chat = answered(
+        "How do I use this?", reading(), changes_workflows=False, facts=Facts(needs_you=needs)
+    )
+    answer = result.answer
+    assert isinstance(answer, FreeReplyAnswer) and answer.choices == APPROVER_CHOICES
+    assert "Open Approvals" in answer.text and "approve or decline" in answer.text
+    assert ("waiting" in answer.text) == bool(approvals or setups)
+    assert answer.looked_at == ["needs_you"]
+    assert not chat.calls and not result.asks_for_a_task
 
 
 @pytest.mark.parametrize(

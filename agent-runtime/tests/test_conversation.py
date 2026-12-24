@@ -2,7 +2,7 @@
 
 import pytest
 
-from agent_runtime.composed import composed_request
+from agent_runtime.composed import Composed, composed_request
 from agent_runtime.contract import (
     AbilitiesAnswer,
     Answered,
@@ -17,8 +17,10 @@ from agent_runtime.contract import (
 )
 from agent_runtime.contracts import answer_request
 from agent_runtime.conversation import PlanQuestion, conversation_turn
-from agent_runtime.plan_suggestions import KEEP_TIME, TimingIntent, timing_preference
+from agent_runtime.plan_changes import KEEP_TIME
+from agent_runtime.plan_suggestions import TimingIntent, timing_preference
 from agent_runtime.planner_led import PlannerMode
+from agent_runtime.questions import QuestionReply
 from agent_runtime.reading import FILLED_IN
 from agent_runtime.task_state import task_state
 from tests.test_planner_scenarios import (
@@ -484,6 +486,8 @@ def test_a_missing_search_never_guesses_between_projects_or_adds_to_a_partial_ca
     ("words", "expected"),
     [
         ("What if we switched to Thursday?", "Thursday"),
+        ("What if we used Friday instead of Monday?", "Friday"),
+        ("What if we used 10 am instead of 9 am?", "10 am"),
         ("What would change if we used 10 am?", "10 am"),
         ("Suppose we moved it to Friday?", "Friday"),
     ],
@@ -491,7 +495,8 @@ def test_a_missing_search_never_guesses_between_projects_or_adds_to_a_partial_ca
 def test_a_what_if_compares_times_without_changing_the_plan(
     mode: PlannerMode, words: str, expected: str
 ):
-    result, _ = ask(mode, words, [], previous=PREVIOUS, facts=FACTS)
+    result, chat = ask(mode, words, [], previous=PREVIOUS, facts=FACTS)
+    assert not chat.calls
     assert isinstance(result.answer, FreeReplyAnswer)
     assert expected in result.answer.text and "9 am" in result.answer.text
     assert "haven’t changed" in result.answer.text
@@ -506,6 +511,9 @@ def test_a_what_if_compares_times_without_changing_the_plan(
         "What were we working on?",
         "Where did we leave off?",
         "Remind me what I wanted.",
+        "Remind me what we decided.",
+        "Can you remind me what we agreed on?",
+        "What did we settle on?",
         "What did I ask for again?",
         "Are you creating a ticket?",
         "Will that create a Jira issue?",
@@ -1082,6 +1090,147 @@ SUMMARY_NEXT = PreviousTurn(
 )
 
 
+def test_a_contrast_after_a_question_keeps_the_report_and_replaces_only_the_day():
+    with task_state(True):
+        result = conversation_turn(turn("Friday, not Monday.", SUMMARY), lambda _: pytest.fail())
+    assert isinstance(result, Composed)
+    assert result.request == SUMMARY.request.replace("Monday", "Friday")
+    assert result.changed == ("schedule",)
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    ("words", "when"),
+    [
+        ("Actually Friday at 9:15, not Monday.", "Every Friday at 9:15 Singapore time"),
+        ("Not Monday, Friday please.", "Every Friday at 9 am Singapore time"),
+        ("Could you move it to Friday instead of Monday?", "Every Friday at 9 am Singapore time"),
+        ("Change it from 09:00 to 10:30.", "Mondays at 10:30 Singapore time"),
+        ("10 am instead of 09:00.", "Mondays at 10 am Singapore time"),
+        ("Tuesday at noon, not Monday at 9 am.", "Every Tuesday at noon Singapore time"),
+        ("Monday at 10 am, not Monday at 9 am.", "Every Monday at 10 am Singapore time"),
+    ],
+)
+def test_a_schedule_contrast_keeps_every_other_detail(mode: PlannerMode, words: str, when: str):
+    result, chat = ask(mode, words, [], previous=PREVIOUS, facts=FACTS)
+    card = result.answer
+    assert card.kind == "setup_card" and card.name == PLAN.name
+    assert card.rows[0].text == when and card.rows[1:] == PLAN.rows[1:]
+    assert [c.text for c in card.constraints] == PLAN.restrictions
+    assert card.constraints[-1].note and card.ask_before_writes
+    assert result.request == GOAL.replace(PLAN.rows[0].text, when)
+    assert result.changed == ["schedule"] and not result.asks_for_a_task and not chat.calls
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_a_release_check_keeps_its_weekdays_and_approval_preference(
+    mode: PlannerMode, release_facts: PlannerFacts
+):
+    original = release_facts.current_plan
+    assert original
+    schedule = original.rows[0].model_copy(update={"text": "Every weekday at 14:45"})
+    plan = original.model_copy(
+        update={
+            "request": original.request.replace("at 9", "at 14:45"),
+            "rows": [schedule, *original.rows[1:]],
+            "ask_before_writes": False,
+        }
+    )
+    result, chat = ask(
+        mode,
+        "Sorry, I meant 16:10 instead of 14:45.",
+        [],
+        previous=PREVIOUS,
+        facts=PlannerFacts(current_plan=plan),
+    )
+    card = result.answer
+    assert card.kind == "setup_card" and card.rows[0].text == "Every weekday at 16:10"
+    assert not card.ask_before_writes and card.rows[1:] == plan.rows[1:]
+    assert result.request == plan.request.replace("14:45", "16:10") and not chat.calls
+    retry = plan.model_copy(update={"request": result.request, "rows": card.rows})
+    replay, _ = ask(mode, "16:10 instead of 14:45.", [], facts=PlannerFacts(current_plan=retry))
+    assert isinstance(replay.answer, FreeReplyAnswer) and "16:10" in replay.answer.text
+    assert not replay.changed and not replay.request and not replay.asks_for_a_task
+
+
+@pytest.mark.parametrize("mode", modes())
+@pytest.mark.parametrize(
+    "words",
+    [
+        "10 am instead of 9 pm.",
+        "Friday, not Tuesday.",
+        "No Friday, not Monday.",
+        "Monday at 10 am, not Monday.",
+        "Friday at 9 am, not 9 am.",
+        "Every morning at 5 pm instead of Monday.",
+        "Friday, not Monday at 9 am.",
+        "Friday or Sunday, not Monday.",
+        "Friday, not Monday, and send the report to Teams.",
+        "Friday instead of Monday if the report is empty.",
+        "Friday instead of Monday. Never post to Teams.",
+        "Change it from 09:00 to 10.",
+        "Change it from 09:00 to 13 pm.",
+        "10 am, not 21 am.",
+        "12:65 pm instead of 9 am.",
+        "10 am Eastern time instead of 9 am.",
+        "From 9 am to 10 am.",
+        "What if we used Friday instead of Tuesday?",
+    ],
+)
+def test_unclear_or_stale_contrasts_show_the_current_schedule(mode: PlannerMode, words: str):
+    result, chat = ask(mode, words, [], previous=PREVIOUS, facts=FACTS)
+    answer = result.answer
+    assert isinstance(answer, FreeReplyAnswer) and answer.context == "plan"
+    assert "Monday" in answer.text and "9 am" in answer.text and not answer.choices
+    assert (
+        not result.request and not result.changed and not result.asks_for_a_task and not chat.calls
+    )
+
+
+def test_a_contrast_needs_one_consistent_schedule_and_an_operator():
+    too_many = [PLAN.rows[0].model_copy(update={"text": "Monday " * 28})] * 4
+    for plan in [
+        PLAN.model_copy(update={"partial": True}),
+        PLAN.model_copy(update={"request": GOAL.replace("Mondays", "Fridays")}),
+        PLAN.model_copy(update={"request": GOAL.replace("9 am", "9 pm")}),
+        PLAN.model_copy(update={"rows": [*PLAN.rows, PLAN.rows[0]]}),
+        PLAN.model_copy(update={"rows": [*too_many, *PLAN.rows[1:]]}),
+        PLAN.model_copy(update={"schedule_choices": ["10 am", "10 pm"]}),
+    ]:
+        with task_state(True):
+            result = conversation_turn(turn("Friday, not Monday.", plan), lambda _: pytest.fail())
+        assert isinstance(result, Answered) and not result.request and not result.changed
+    request = turn("Friday, not Monday.")
+    with task_state(False):
+        assert conversation_turn(request, lambda _: pytest.fail()) is None
+    with task_state(True):
+        result = conversation_turn(
+            request.model_copy(update={"changes_workflows": False}), lambda _: pytest.fail()
+        )
+        assert isinstance(result, Answered) and not result.request and not result.changed
+
+
+def test_a_ticket_filter_after_a_schedule_is_not_a_rejected_day():
+    with task_state(True):
+        result = conversation_turn(
+            turn("Friday, not updated for 10 days.", SUMMARY), lambda _: pytest.fail()
+        )
+    assert isinstance(result, Composed)
+    assert "Friday" in result.request and "not updated for 10 days" in result.request
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_a_schedule_contrast_cannot_edit_an_open_draft(mode: PlannerMode):
+    result, _ = ask(
+        mode,
+        "Friday, not Monday.",
+        [QuestionReply(about_their_data=False)],
+        facts=PlannerFacts(open_draft=DRAFT, current_plan=PLAN),
+    )
+    assert result.answer.kind == "question"
+    assert not result.request and not result.changed and not result.asks_for_a_task
+
+
 @pytest.mark.parametrize("mode", modes())
 @pytest.mark.parametrize(
     ("words", "expected"),
@@ -1096,6 +1245,9 @@ SUMMARY_NEXT = PreviousTurn(
         ("Have we picked a project yet?", ["open bug tickets in KAN", "destination"]),
         ("What did I ask for again?", ["open bug tickets in KAN", "9 am"]),
         ("Remind me what I wanted.", ["open bug tickets in KAN", "9 am"]),
+        ("Remind me what we decided.", ["open bug tickets in KAN", "9 am"]),
+        ("Can you remind me what we agreed on?", ["open bug tickets in KAN", "9 am"]),
+        ("What did we settle on?", ["open bug tickets in KAN", "9 am"]),
         ("What did we decide so far?", ["open bug tickets in KAN", "9 am"]),
         ("What have we agreed on so far?", ["open bug tickets in KAN", "9 am"]),
     ],

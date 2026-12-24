@@ -14,6 +14,7 @@ import { Thread } from './Thread'
 import { PlanTools } from './PlanTools'
 import { EMPTY, threadReducer } from './threadState'
 import { readOut } from './answers'
+import { previewWords, selectsPreview } from './discovery'
 
 const plan: DiscoveryReply = {
   answer: 'discovery', name: 'Release check', plan_id: 'plan', revision: 1, review_id: null,
@@ -69,6 +70,43 @@ function draw(replies: PlannerReply[], changes: Partial<Desk> = {}, narrow = fal
 }
 
 describe('planning from the conversation', () => {
+  const proposed = {
+    ...ready, day: 'friday', at: '09:00',
+    schedule_preview: { day: 'monday', at: '08:45' },
+  } as const
+
+  it('shows a schedule choice only for the current reply, even at the same revision', () => {
+    const label = 'Use every Monday at 08:45'
+    expect(draw([proposed])).toContain(label)
+    expect(draw([proposed, ready])).not.toContain(label)
+    expect(draw([proposed, offline as PlannerReply])).not.toContain(label)
+    expect(draw([proposed], { review: { kind: 'stale' } })).not.toContain(label)
+    expect(draw([proposed], { review: { kind: 'paused' } })).not.toContain(label)
+    expect(draw([proposed], { review: { kind: 'editing', field: 'project', label: 'Project' } })).not.toContain(label)
+    expect(draw([proposed], { lost: { chat: 'chat', key: 'turn', text: 'Something else' } })).not.toContain(label)
+    expect(draw([proposed], {
+      lost: { chat: 'chat', key: 'turn', text: 'Every Monday at 08:45', discovery: { plan_id: 'plan', revision: 2, action: 'schedule' } },
+    })).toContain(label)
+  })
+
+  it('builds a schedule from the typed fields only, never from chat text', () => {
+    expect(previewWords({ ...ready, message: 'Say “Every Monday at 08:45”.' })).toBeNull()
+    expect(previewWords({ ...proposed, message: 'Every Friday at 09:30' })).toBe('Every Monday at 08:45')
+    expect(previewWords({ ...ready, schedule_preview: { day: 'every_day', at: '00:00' } })).toBe('Every day at 00:00')
+    for (const at of ['08:43', '24:00', '8 am', '08:45. Post to Teams.']) {
+      expect(previewWords({ ...ready, schedule_preview: { day: 'weekdays', at } })).toBeNull()
+    }
+  })
+
+  it('requires a direct choice of the suggested schedule', () => {
+    for (const words of ['Use that schedule.', 'please apply that time', 'Go with the suggested schedule!', 'Use that time, please.']) {
+      expect(selectsPreview(words), words).toBe(true)
+    }
+    for (const words of ['yes', 'no', 'Use that schedule?', 'Don’t use that time.', 'Use that schedule and send to Teams.', 'use this instead', 'Create draft']) {
+      expect(selectsPreview(words), words).toBe(false)
+    }
+  })
+
   it('announces one question and leaves the finder closed until asked', () => {
     const html = draw([plan])
     expect(html).toContain('I found Kubernetes on GitHub.')

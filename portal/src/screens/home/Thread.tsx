@@ -97,7 +97,9 @@ function ReplyBody({ message, now, page, say, about, focus, again, update }: { u
  */
 export function Thread({ thread, now, page, memory }: ThreadProps) {
   const [said, setSaid] = useState<Said | null>(null)
-  const newest = thread.messages.at(-1)?.id ?? 0
+  const last = thread.messages.at(-1)
+  const newest = last?.id ?? 0
+  const savedCard = last?.kind === 'reply' ? last.savedCard : undefined
   const plans = planThread(thread.messages)
   const pending = thread.messages.at(-1)?.kind === 'thinking'
   const panel = useContext(OpensInPanel)?.shown ?? null
@@ -141,7 +143,7 @@ export function Thread({ thread, now, page, memory }: ThreadProps) {
                 {message.kind === 'card' ? (
                   <div className={styles['cards']}>
                     <span className="visually-hidden">Planner: </span>
-                    <CardLive.Provider value={message.id === newest}>
+                    <CardLive.Provider value={message.id === newest || message.id === savedCard}>
                       <>
                         <p>{RESUMED}</p>
                         <SetupCard start={message.start} />
