@@ -20,6 +20,7 @@ import setupCard from '../../../../contracts/fixtures/planner/answer.setup_card.
 import setupNoStep from '../../../../contracts/fixtures/planner/answer.setup_card.no_step.json'
 import setupClash from '../../../../contracts/fixtures/planner/answer.setup_card.clash.json'
 import setupCross from '../../../../contracts/fixtures/planner/answer.setup_card.cross.json'
+import aliceHome from '../../../../contracts/fixtures/builder/home.alice.json'
 import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
 import stoppedUseCase from '../../../../contracts/fixtures/builder/use-case.stopped.json'
 import decisionsOfBob from '../../../../contracts/fixtures/approvals/decisions.bob.json'
@@ -813,9 +814,10 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
     const [request] = HOME.approvals
     const many = { ...HOME, approvals: Array.from({ length: 10 }, (_, n) => ({ ...request!, approval_id: `apr_${String(n)}`, run_id: `run_${String(n)}` })), approvals_total: 25, confirmations: [] }
     const html = ask({ trace_id: null, answer: 'needs_me', parts: [] }, { home: many })
-    expect(answerOf(html)).toMatch(/^These need your approval\. Create 1 Jira ticket Needs your approval Upgrade LangGraph from 1\.2\.14 to 1\.2\.16 Review and decide/)
+    expect(answerOf(html)).toMatch(/^These need your approval\. View all 25 requests Create 1 Jira ticket Needs your approval Upgrade LangGraph from 1\.2\.14 to 1\.2\.16 Software watchlist · Requested by Alice Review and decide/)
     expect(buttons(html).filter((name) => name === 'Review and decide')).toHaveLength(3)
-    expect(html).toMatch(/<a[^>]*href="\/workflows"[^>]*>22 more<\/a>/)
+    expect(html).toMatch(/<a[^>]*href="\/workflows"[^>]*>View all 25 requests<\/a>/)
+    expect(html.indexOf('View all 25 requests')).toBeLessThan(html.indexOf('data-run-card'))
   })
 
   it('keeps the card on its request after Bob declines, which takes it off Home’s list, and says what happened (Bob declines)', () => {
@@ -830,6 +832,7 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
     const after = { ...HOME, approvals: [], approvals_total: 0, confirmations: [] }
     for (const reply of [{ answer: 'needs_me', parts: [] }, decideReply] as PlannerReply[]) {
       const html = ask(reply, { home: after, memory, approval: declined })
+      expect(answerOf(html)).toMatch(/^This request no longer needs your approval\./)
       expect(answerOf(html)).toMatch(/Create 1 Jira ticket Declined Upgrade LangGraph from 1\.2\.14 to 1\.2\.16 Declined\. Nothing was written\. Open$/)
       expect(answerOf(html)).not.toMatch(/Nothing (waits|is waiting) for your yes/)
       expect(buttons(html)).not.toContain('Review and decide')
@@ -850,14 +853,38 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
       why_not: 'not_open',
       steps: [{ index: 0, label: 'Team approver', status: 'approved', decided_by: 'bob', decided_at: '2026-11-13T01:04:00Z', reason: null, post: 'sent' }],
     }
-    const stillOpen = { ...(bobApproval as ApprovalView), approval_id: 'apr_open', run_id: 'run_open' }
+    const stillOpen = { ...(bobApproval as ApprovalView), approval_id: 'apr_open', run_id: 'run_open', requester: 'carol', use_case_name: 'Release check' }
     const home = { ...HOME, approvals: [{ ...HOME.approvals[0]!, approval_id: 'apr_open', run_id: 'run_open' }], approvals_total: 1, confirmations: [] }
     const html = ask({ trace_id: null, answer: 'needs_me', parts: [] }, { home, memory, approval: approved, extra: [stillOpen] })
     const cards = [...html.matchAll(/<section[^>]*>([\s\S]*?)<\/section>/g)].map((match) => text(match[1] ?? ''))
     expect(cards).toEqual([
-      'Create 1 Jira ticket Approved Upgrade LangGraph from 1.2.14 to 1.2.16 Approved. Open',
-      'Create 1 Jira ticket Needs your approval Upgrade LangGraph from 1.2.14 to 1.2.16 Review and decide',
+      'Create 1 Jira ticket Approved Upgrade LangGraph from 1.2.14 to 1.2.16 Software watchlist · Requested by Alice Approved. Open',
+      'Create 1 Jira ticket Needs your approval Upgrade LangGraph from 1.2.14 to 1.2.16 Release check · Requested by Carol Review and decide',
     ])
+    expect(answerOf(html)).toMatch(/^1 request still needs your approval\./)
+    expect(html.match(/class="[^"]*_primary_[^"]*"/g) ?? []).toHaveLength(1)
+    expect(html).toMatch(/<a[^>]*class="[^"]*_primary_[^"]*"[^>]*>Review and decide<\/a>/)
+    const labels = [...html.matchAll(/<a[^>]*aria-describedby="([^"]+)"[^>]*>(?:Open|Review and decide)<\/a>/g)].map((m) => m[1])
+    expect(new Set(labels).size).toBe(2)
+    for (const id of labels) expect(html).toContain(`id="${id}"`)
+  })
+
+  it('keeps the result but stops saying my request is waiting after its decision', () => {
+    const memory = newCardMemory()
+    memory.approvals.keep([{ approvalId: null, runId: 'run_before' }])
+    const home = { ...HOME, approvals: [], approvals_total: 0, waiting_on_others: [], waiting_on_others_total: 0 }
+    const html = ask(decideReply as PlannerReply, { home, memory })
+    expect(answerOf(html)).toMatch(/^This request is no longer waiting for approval\./)
+    expect(html).toContain('data-run-card="run_before"')
+  })
+
+  it('doesn’t name the old Approver when a different request is waiting now', () => {
+    const memory = newCardMemory()
+    memory.approvals.keep([{ approvalId: null, runId: 'run_before' }])
+    const home = { ...HOME, approvals: [], approvals_total: 0, waiting_on_others: (aliceHome as HomeOut).waiting_on_others, waiting_on_others_total: 1 }
+    const html = ask(decideReply as PlannerReply, { home, memory })
+    expect(answerOf(html)).toMatch(/^One of your requests is waiting for approval\./)
+    expect(buttons(html)).toContain('Show more')
   })
 
   it('leads one request with the sketch’s line', () => {

@@ -159,6 +159,16 @@ const onlyRequests = (home: HomeOut, operator: boolean): boolean => !operator &&
 /** The requests this answer's cards follow, once it has shown them. A decision takes a request off Home's list, never off the answer. */
 const useShownRequests = () => useContext(CardMemoryContext).approvals.kept()
 
+function requestLead(home: HomeOut, shown: readonly RequestRef[] | undefined): string {
+  // Past decisions keep their cards. The current queue tells us what is left to review.
+  if (shown?.some((card) => !home.approvals.some((item) => item.approval_id === card.approvalId))) {
+    const pending = home.approvals_total
+    if (pending === 0) return shown.length === 1 ? 'This request no longer needs your approval.' : 'These requests no longer need your approval.'
+    return pending === 1 ? '1 request still needs your approval.' : `${String(pending)} requests still need your approval.`
+  }
+  return leadWords(shown?.length ?? home.approvals.length, true)
+}
+
 /**
  * What needs me: the sketch's Needs card. Its head is the sentence, and its body the same Do now and Set up rows as on Home, from
  * the same list as the strip, the panel and the rail. For an Approver whom only requests wait for, it is the approval cards.
@@ -170,15 +180,10 @@ export function NeedsMeAnswer({ now, say }: { now: Date; say: Say }) {
   const { needs, pager } = usePagedNeeds(home.data)
   const shown = useShownRequests()
   const requests = home.data && (shown !== undefined || onlyRequests(home.data, operator)) ? approvalsOf(home.data) : null
-  const sentence = home.data ? (requests ? leadWords(shown?.length ?? requests.shown.length, true) : needsSentence(home.data, operator)) : null
+  const sentence = home.data ? (requests ? requestLead(home.data, shown) : needsSentence(home.data, operator)) : null
   useSaidOnce(sentence, say)
   if (requests && sentence !== null) {
-    return (
-      <>
-        <p>{sentence}</p>
-        <ApprovalCards items={requestItems(requests)} total={requests.total} nameOf={nameOf} />
-      </>
-    )
+    return <ApprovalCards lead={sentence} items={requestItems(requests)} total={requests.total} nameOf={nameOf} />
   }
   if (!needs || sentence === null) {
     return (
@@ -273,10 +278,21 @@ export function DecideAnswer({ say }: { say: Say }) {
   const shown = useShownRequests()
   const theirs = shown === undefined ? total === 0 && (home.data?.waiting_on_others_total ?? 0) > 0 : shown.length > 0 && shown.every((request) => request.approvalId === null)
   const count = shown?.length ?? home.data?.waiting_on_others.length ?? 0
-  const only = theirs && count === 1 ? (shown?.[0]?.runId ?? home.data?.waiting_on_others[0]?.run_id ?? null) : null
+  const changed = theirs && shown?.some((card) => !waitingItems.some((item) => item.run_id === card.runId))
+  const only = theirs && !changed && count === 1 ? (shown?.[0]?.runId ?? home.data?.waiting_on_others[0]?.run_id ?? null) : null
   const waiting = useWaitingFor(only)
-  const lead = waiting === undefined ? null : leadWords(count, false, waiting)
-  const sentence = total === undefined ? null : theirs ? lead : total > 0 || shown !== undefined ? DECIDE_SAY : NOTHING_TO_DECIDE
+  let sentence: string | null = null
+  if (home.data && total !== undefined) {
+    if (changed && waitingTotal === 0) {
+      sentence = count === 1 ? 'This request is no longer waiting for approval.' : 'These requests are no longer waiting for approval.'
+    } else if (changed) {
+      sentence = waitingTotal === 1 ? 'One of your requests is waiting for approval.' : `${String(waitingTotal)} of your requests are waiting for approval.`
+    } else if (theirs) {
+      sentence = waiting === undefined ? null : leadWords(count, false, waiting)
+    } else {
+      sentence = total > 0 ? DECIDE_SAY : shown ? requestLead(home.data, shown) : NOTHING_TO_DECIDE
+    }
+  }
   useSaidOnce(sentence, say)
   if (theirs && home.data && sentence !== null) {
     return (
