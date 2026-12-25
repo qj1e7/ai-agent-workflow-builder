@@ -512,6 +512,13 @@ for (const width of WIDTHS) {
         await box.fill(words)
         await box.press('Enter')
         await expect(newest).toHaveAttribute('data-answer', 'true')
+        if (name === 'own-time') {
+          const proceed = newest.getByRole('button', { name: 'Continue with Jira' })
+          await expect(proceed).toBeVisible({ timeout: 90_000 })
+          await expect(newest.getByRole('button', { name: 'View existing check' })).toBeVisible()
+          await check('choosing a separate release check', 'own-time-choice', newest)
+          await proceed.click()
+        }
         for (const words of ready) await expect(newest).toContainText(words, { timeout: 90_000 })
         if (asks === null) {
           await check(state, name, newest)
