@@ -1,5 +1,7 @@
 # Slide outline, first presentation (draft)
 
+> **Historical draft from 14 November.** Use the [26 December rehearsal](first-presentation-rehearsal.md) for the current Planner choices, practice approval and CI/CD evidence. The setup instructions and evidence gaps below describe the earlier build.
+
 **Status.** The team lead's notes for the deck, to edit. Written on 14 Nov 2026 against `main` at `a7ba7673`.
 **Follows.** The school's "1st Presentation Guidelines" (brief, slide 27), item by item, in its order and with its times. The brief skips item 14, so this outline does too. Slides 28 and 29 of the brief add this: show evidence for every claim, show functional elements packed into subsystems, and explain a design problem with diagrams, not only words.
 
