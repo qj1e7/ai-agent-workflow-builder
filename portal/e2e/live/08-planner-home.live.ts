@@ -1892,7 +1892,7 @@ test.describe('bob asks the Planner questions only', () => {
   })
 
   test('ROLE-panel and KEYS-ROLE: by keyboard bob asks, opens the request from the answer in the side panel, approves there, and his card follows', async ({ browser, backend }, info) => {
-    const { approvalId } = await backend.waitingRun('alice')
+    const { runId, approvalId } = await backend.waitingRun('alice')
     const context = await devContext(browser, 'bob', { reducedMotion: true })
     const page = await context.newPage()
     await page.setViewportSize({ width: 1280, height: 900 })
@@ -1903,27 +1903,48 @@ test.describe('bob asks the Planner questions only', () => {
     await page.keyboard.type('What is waiting for my yes?')
     await page.keyboard.press('Enter')
     await expect(newest(page)).toHaveAttribute('data-answer', 'true')
-    const opener = newest(page).locator(`[data-opens="approval:${approvalId}"]`)
-    // With one request the sketch shows it beside the chat at once, and the card hides its button. Closed, the card offers it again.
-    await expect(opener.or(panel(page)).first()).toBeVisible({ timeout: 20_000 })
-    if (await panel(page).isVisible()) await panel(page).getByRole('button', { name: 'Close' }).click()
+    const answer = newest(page)
+    const target = `[data-opens="approval:${approvalId}"]`
+    const all = answer.getByRole('button', { name: /^View all \d+ requests$/ })
+    // A single request opens automatically. A busy queue shows only the first three cards.
+    await expect(answer.locator(target).or(all).or(panel(page)).first()).toBeVisible({ timeout: 20_000 })
+    if (await panel(page).isVisible()) await panel(page).getByRole('button', { name: 'Close' }).press('Enter')
+    // The run wrapper is present while a preview card is still loading its Review and decide button.
+    const fromQueue = await all.isVisible() && !(await answer.locator(`[data-run-card="${runId}"]`).count())
+    if (fromQueue) {
+      await tabTo(page, all)
+      await page.keyboard.press('Enter')
+      await expect(panel(page).getByRole('list', { name: 'Needs you' })).toBeVisible()
+      await showEvery(panel(page), panel(page).locator('li[data-home-item]'))
+    }
+    const opener = (fromQueue ? panel(page) : answer).locator(target)
+    await expect(opener).toBeVisible()
     await tabTo(page, opener)
     const ring = await opener.evaluate((el) => { const style = getComputedStyle(el); return (style.outlineStyle !== 'none' && style.outlineWidth !== '0px') || style.boxShadow !== 'none' })
-    expect(ring, 'Review and decide shows its focus').toBe(true)
+    expect(ring, 'the request opener shows its focus').toBe(true)
     await page.keyboard.press('Enter')
     await expect(page.locator('#side-panel-h'), 'focus goes to the panel’s heading').toBeFocused()
+    await expect(panel(page).getByRole('link', { name: 'More details' })).toHaveAttribute('href', `/approvals/${approvalId}`)
     await shot(page, info, 'r16-bob-panel')
-    await panel(page).getByRole('button', { name: 'Approve', exact: true }).click()
+    const approve = panel(page).getByRole('button', { name: 'Approve', exact: true })
+    await tabTo(page, approve)
+    await page.keyboard.press('Enter')
     await expect(panel(page).getByRole('button', { name: 'Approve', exact: true }), 'the decision is made in the panel').toHaveCount(0, { timeout: 30_000 })
     await expect(panel(page), 'the panel keeps the request, with its record').toContainText(/Approved by Bob (at|on \w+ \d{1,2} \w{3} at) \d{1,2}:\d{2}\. MOCK-\d+ created\./, { timeout: 30_000 })
-    await panel(page).getByRole('button', { name: 'Close' }).click()
-    if (cards) {
-      const card = newest(page).locator('section', { has: page.locator(`[data-opens="approval:${approvalId}"]`) })
+    if (fromQueue) {
+      await panel(page).getByRole('button', { name: 'Needs you', exact: true }).press('Enter')
+      await expect(panel(page).getByRole('list', { name: 'Needs you' })).toBeVisible()
+      await showEvery(panel(page), panel(page).locator('li[data-home-item]'))
+      await expect(opener, 'the approved request leaves the full queue').toHaveCount(0, { timeout: 20_000 })
+    }
+    await panel(page).getByRole('button', { name: 'Close' }).press('Enter')
+    if (cards && !fromQueue) {
+      const card = answer.locator('section', { has: page.locator(target) })
       await expect(card, 'his card stays and says what happened').toContainText(/Approved\. MOCK-\d+ created\./, { timeout: 20_000 })
       // Other requests left waiting by earlier tests keep their own Review and decide, so only his card is checked.
       await expect(card.getByRole('button', { name: 'Review and decide' }), 'and no longer asks him to decide').toHaveCount(0)
       await expect(card.getByRole('button', { name: 'Open', exact: true }), 'it opens the request’s record instead').toBeVisible()
-    } else {
+    } else if (!fromQueue) {
       await expect(opener, 'his Needs card follows: the request he approved no longer waits for him').toHaveCount(0, { timeout: 20_000 })
     }
     await context.close()
