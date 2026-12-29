@@ -22,7 +22,8 @@ import re
 import time
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
-from typing import Any, Final, cast
+from itertools import pairwise
+from typing import Any, Final, Literal, cast
 
 from langchain_anthropic import ChatAnthropic
 from langchain_core.language_models import BaseChatModel
@@ -35,6 +36,7 @@ from agent_runtime.abilities import changes_beyond_the_abilities
 from agent_runtime.catalogue import Catalogue, Json, NotInCatalogue
 from agent_runtime.contract import (
     COULDNT_DRAFT,
+    DraftStage,
     KeyPasted,
     ModelProblem,
     NotDraftedWhy,
@@ -49,12 +51,22 @@ from agent_runtime.contract import (
 )
 from agent_runtime.drafter_knowledge import Knowledge, KnowledgeUnavailable
 from agent_runtime.drafting import AGAIN_SECONDS, TRY_AGAIN
+from agent_runtime.intent import needs_booking_system
 from agent_runtime.model_access import problem_for
 from agent_runtime.monitoring.masking import KEY_SHAPES
 from agent_runtime.plan_settings import settle, shape_problems
+from agent_runtime.reminders import WITH_APPROVAL, reminder_fields
 from agent_runtime.schedule_names import named_for_its_day
 from agent_runtime.summary import ChatFor
-from agent_runtime.workflow_plan import Placed, ProposedPlan, check_blocks, refused_type
+from agent_runtime.workflow_plan import (
+    Placed,
+    ProposedBlock,
+    ProposedPlan,
+    ProposedSetting,
+    ProposedWire,
+    check_blocks,
+    refused_type,
+)
 
 log = logging.getLogger(__name__)
 
@@ -424,12 +436,20 @@ class Draft:
     turns: int = 0
     tools: list[str] = field(default_factory=list[str])
     """Each tool the model called, in order. Never logged with its arguments."""
+    report: Callable[[DraftStage], None] = lambda _: None
 
-    def not_drafted(self, why: NotDraftedWhy, said: str = "") -> WorkflowNotDrafted:
+    def not_drafted(
+        self,
+        why: NotDraftedWhy,
+        said: str = "",
+        *,
+        missing: Literal["booking_system"] | None = None,
+    ) -> WorkflowNotDrafted:
         log.warning("drafter: no draft (%s) after %d turns", why, self.turns)
         message, instead = _not_drafted_words(said, self.request.words)
         return WorkflowNotDrafted(
             why=why,
+            missing=missing,
             message=message,
             instead=instead,
             catalogue=self.catalogue.image,
@@ -449,6 +469,7 @@ class Draft:
         try:
             match tool.shape.model_validate(args):
                 case FindBlocks(words=words):
+                    self.report("searching_catalogue")
                     return _text(self.catalogue.find_blocks(words))
                 case DescribeBlock() as asked:
                     return self._describe(asked)
@@ -469,6 +490,7 @@ class Draft:
         refused = refused_type(asked.type)
         if refused is not None:
             return f"Not used: {refused.text}"
+        self.report("searching_catalogue")
         try:
             described = self.catalogue.describe_block(
                 asked.type, asked.version, asked.resource, asked.operation
@@ -491,6 +513,7 @@ class Draft:
         return said if len(said) <= RESULT_LIMIT else said[:RESULT_LIMIT] + " (cut short)"
 
     def _submit(self, proposed: ProposedPlan) -> str | WorkflowPlan:
+        self.report("checking_plan")
         checked = check_plan(proposed, self.catalogue, self.request)
         return checked if isinstance(checked, WorkflowPlan) else self._sent_back(checked)
 
@@ -578,11 +601,76 @@ def _a_turn(
             return problem
         log.info("drafter: %s, so trying the turn once more", problem.reason)
         sleep(AGAIN_SECONDS)
+        if not go_on():
+            return problem
         try:
             return bound.invoke(messages)
         except Exception as again:
             log.warning("drafter: the model's turn failed twice: %s", type(again).__name__)
             return problem_for(again, runs_fall_back=False)
+
+
+def _reminder(fields: re.Match[str]) -> ProposedPlan:
+    """A literal, single-ticket reminder has no search block and no per-use-case
+    subject. The gateway keys the action within its run, so next week is new."""
+    schedule = ProposedBlock(
+        name="Start on schedule",
+        type="n8n-nodes-base.scheduleTrigger",
+        version=1.4,
+        parameters=json.dumps({"rule": "<<run_time>>"}),
+    )
+    proposal = ProposedBlock(
+        name="Propose the reminder",
+        type="CUSTOM.wabProposeChange",
+        version=1,
+        parameters=json.dumps(
+            {
+                "action": "jira.create_ticket",
+                "place": "<<jira_project>>",
+                "title": fields["title"],
+                "body": fields["body"] or "",
+            }
+        ),
+    )
+    blocks = [schedule, proposal]
+    if fields["step"] == WITH_APPROVAL:
+        blocks.append(
+            ProposedBlock(
+                name="Ask an Approver",
+                type="CUSTOM.wabAskForYes",
+                version=1,
+                parameters=json.dumps({"approvers": 1, "askAbove": 0}),
+            )
+        )
+    blocks.append(
+        ProposedBlock(
+            name="Create the ticket",
+            type="CUSTOM.wabMakeApprovedChanges",
+            version=1,
+            parameters="{}",
+        )
+    )
+    return ProposedPlan(
+        name=fields["title"],
+        blocks=blocks,
+        wires=[
+            ProposedWire(
+                from_block=a.name,
+                to_block=b.name,
+                exit="Yes" if a.type == "CUSTOM.wabAskForYes" else "main",
+            )
+            for a, b in pairwise(blocks)
+        ],
+        settings=[
+            ProposedSetting(id="run_time", kind="run_time", label="When it runs", value=None),
+            ProposedSetting(
+                id="jira_project",
+                kind="jira_project",
+                label="The Jira project",
+                value=fields["key"],
+            ),
+        ],
+    )
 
 
 def draft_workflow(
@@ -607,6 +695,7 @@ def drafting(
     asked: str | None = None,
     most_seconds: float = MOST_SECONDS,
     go_on: Callable[[], bool] = lambda: True,
+    report: Callable[[DraftStage], None] = lambda _: None,
     knowledge: Knowledge | None = None,
     sleep: Callable[[float], None] = time.sleep,
 ) -> tuple[WorkflowDraftResult, Draft]:
@@ -615,13 +704,31 @@ def drafting(
     `MOST_SECONDS`, and before a turn once `go_on` says no, as when a fix's cost cap is spent.
     With `knowledge`, n8n-mcp's three tools join the drafter's (ADR 0060). A turn whose call the
     gateway drops is tried once more after a short wait, while the draft has the time (ADR 0048)."""
-    draft = Draft(catalogue, request, knowledge)
+    draft = Draft(catalogue, request, knowledge, report=report)
     kit = kit_for(knowledge)
+    new_request = asked is None and request.current is None
     asked = person_part(request) if asked is None else asked
     # Everything the model would read: the words, the facts and the current plan.
     if KEY_SHAPES.search(asked):
         return KeyPasted(), draft
     most_seconds = min(most_seconds, MOST_SECONDS)
+    if new_request and needs_booking_system(request.words):
+        if most_seconds <= 0 or not go_on():
+            return draft.not_drafted("too_long"), draft
+        question = "Which booking system should the workflow use? Add its name to your request."
+        return draft.not_drafted("needs_input", question, missing="booking_system"), draft
+    if new_request and (fields := reminder_fields(request.words)):
+        if most_seconds <= 0 or not go_on():
+            return draft.not_drafted("too_long"), draft
+        # The catalogue and setting checks still decide what the draft may hold.
+        # Never fall back to guessing a different action or approval path.
+        report("checking_plan")
+        checked = check_plan(_reminder(fields), catalogue, request)
+        if isinstance(checked, list):
+            return draft.not_drafted("failed"), draft
+        return WorkflowDrafted(
+            plan=checked, catalogue=catalogue.image, sent_back=[], turns=0
+        ), draft
     started = clock()
     try:
         model = chat_for(max(0.0, min(TURN_TIMEOUT_SECONDS, most_seconds)))
@@ -646,6 +753,8 @@ def drafting(
             return draft.not_drafted("no_tool_call", reply.text), draft
         messages.append(reply)
         for call in reply.tool_calls:
+            if not go_on():
+                return draft.not_drafted("too_long"), draft
             try:
                 said = draft.answer(cast(Mapping[str, Any], call))
             except Exception as error:

@@ -46,6 +46,7 @@ from agent_runtime.abilities import (
 )
 from agent_runtime.composed import Composed, composed_request
 from agent_runtime.contract import (
+    REPO_PATTERN,
     SOFTWARE_LIMIT,
     AbilitiesAnswer,
     Answered,
@@ -86,6 +87,7 @@ from agent_runtime.conversation import (
     conversation_explanation,
     conversation_turn,
     draft_reply,
+    recurring_ticket,
     without_plan,
 )
 from agent_runtime.drafting import ask_model
@@ -110,6 +112,7 @@ from agent_runtime.follow_ups import (
     watch_offer_of,
 )
 from agent_runtime.free_reply import dead_end, fallback_of, reply_to
+from agent_runtime.intent import immediate_request
 from agent_runtime.newest import NEWEST, asks_for_the_newest
 from agent_runtime.parts import (
     HOW_OFTEN,
@@ -147,6 +150,7 @@ from agent_runtime.reading import (
     BY_HAND,
     FILLED_IN,
     FILLER,
+    JIRA_TICKET,
     ME_WORDS,
     POLITE,
     READ_FROM,
@@ -156,6 +160,7 @@ from agent_runtime.reading import (
     TOKEN,
     AsksAbout,
     PlaceRead,
+    ReadTrial,
     SearchRead,
     SkipRead,
     Span,
@@ -222,7 +227,7 @@ LEFT_OUT_SEARCH: Final = (
     "open or done, and when it was created, updated and done."
 )
 LEFT_OUT_YES: Final = "I can’t see approvals, or who approved or reviewed a ticket, yet."
-LEFT_OUT_DO: Final = "I can’t do this yet. The only change I can make is one new Jira ticket."
+LEFT_OUT_DO: Final = "I can’t do this step here. What should happen instead?"
 LEFT_OUT_WHERE: Final = "I can only put the result in a Jira project."
 LEFT_OUT_SCHEDULE: Final = "I couldn’t read this as a schedule."
 LEFT_OUT_PART: Final = NOT_FOLLOWED
@@ -272,6 +277,10 @@ ANSWER_SYSTEM: Final = (
     "Fill in software whenever the request names one, whichever answer applies, even when "
     "asks_about is abilities.\n\n"
     "For a task, fill in its parts:\n"
+    "- immediate_action: when the person wants you to perform one action for them here, "
+    'copy their words for the action and its object, such as "call a taxi for me". '
+    "Leave this null for work to set up, including a workflow started by hand. "
+    "A date on the thing they need does not by itself say when a workflow should run.\n"
     '- schedule: when it runs, in the request\'s own words, such as "Every weekday at 3pm". '
     "Null when the request does not say. Never add a day or a time the request does not say.\n"
     "- search: the ticket search the agents will run. Fill in only the filters it has: the Jira "
@@ -792,8 +801,6 @@ def _watches[A: SetupCardAnswer | PartAnswer | CantAnswer](rest: A, software: st
 
 WATCH_ROW: Final = "New releases of {}"
 RELEASE_CHECK: Final = "{} release check"
-ITS_TICKET: Final = "Create 1 Jira ticket"
-"""The sketch's words for a release check's write."""
 _PLAIN_TICKETS: Final = frozenset(
     f"Create one ticket that {what}" for what in ("lists them", "counts them", "sums them up")
 )
@@ -862,6 +869,17 @@ def release_check_of(read: TaskRead, request: str) -> str | None:
     if _NAMES_THE_WATCHLIST.search(request) or _ASKS.search(request):
         return None
     software = _software_of(read, request)
+    # A model may name just the package, losing the owner and leaving the rest of the
+    # repository as an unsupported task. Only take the direct object of the check here.
+    if order := _ORDERS_A_CHECK.match(request):
+        target = request[order.end() :].strip().split(maxsplit=1)
+        repo = target[0].rstrip(".,!?") if target else ""
+        if (
+            len(repo) <= SOFTWARE_LIMIT
+            and re.fullmatch(REPO_PATTERN, repo)
+            and (software is None or software.casefold() == repo.split("/")[1].casefold())
+        ):
+            software = repo
     # npm or Maven Central alone is where software is published, not a software (ADR 0025).
     if software is None or a_read_source(software):
         return None
@@ -962,7 +980,7 @@ def _release_check_beside(
         if own and stretch is not None
         else missing_row("schedule")
     )
-    filled = UnderstoodRow(kind="do", text=ITS_TICKET, state="changed", note=FILLED_IN)
+    filled = UnderstoodRow(kind="do", text=JIRA_TICKET, state="changed", note=FILLED_IN)
     rows = [schedule, missing_row("look_for"), filled, missing_row("where")]
     card = _watches(SetupCardAnswer(name=name, rows=rows), software)
     return card.model_copy(update={"also": rest})
@@ -972,8 +990,8 @@ def _as_a_release_check(read: TaskRead, request: str) -> TaskRead:
     """The reading of a release check: no ticket search, as it finds releases, and the schedule,
     ticket and Jira project its own words ask for, whether or not the model read them. The
     ticket stands on all its words, "if there's a new one" too, so its row quotes them. The
-    project is read from its words only where its ticket names one by its key and the word
-    project, as "create a Jira ticket in the MOCK project" (`TICKET_IN_A_PROJECT`)."""
+    project needs a key and the word project. A destination alone, as "in the MOCK
+    project", supplies only a place. It leaves the ticket for the person to confirm."""
     own = WATCHLISTS_OWN_TICKET.search(request)
     ticket = read.ticket
     if own is not None:
@@ -987,10 +1005,19 @@ def _as_a_release_check(read: TaskRead, request: str) -> TaskRead:
     schedule = read.schedule if stretch is None else request[stretch[0] : stretch[1]]
     place = read.place
     named = TICKET_IN_A_PROJECT.search(request)
+    if named is None and own is None and ticket is None:
+        named = _RELEASE_DESTINATION.search(request)
     if named is not None and (place is None or render_place(place, request).row.state == "missing"):
         place = PlaceRead(project=named.group("key"), said=named.group("place"))
     update = {"search": None, "ticket": ticket, "schedule": schedule, "place": place}
     return read.model_copy(update=update)
+
+
+def _ticket_action(row: UnderstoodRow) -> UnderstoodRow:
+    """Keep the ticket the person requested without assuming a list, count or summary."""
+    if row.kind == "do" and row.text in _PLAIN_TICKETS:
+        return row.model_copy(update={"text": JIRA_TICKET})
+    return row
 
 
 def _release_check(
@@ -1001,13 +1028,9 @@ def _release_check(
     writes one. Every part it can't do comes back beside it, as beside a watch, never the
     watchlist instead."""
     name = plain(RELEASE_CHECK.format(software), NAME_LIMIT)
-    filled = UnderstoodRow(kind="do", text=ITS_TICKET, state="changed", note=FILLED_IN)
+    filled = UnderstoodRow(kind="do", text=JIRA_TICKET, state="changed", note=FILLED_IN)
     rows = [
-        filled
-        if r.kind == "do" and r.state == "missing" and not r.text
-        else r.model_copy(update={"text": ITS_TICKET})
-        if r.kind == "do" and r.text in _PLAIN_TICKETS
-        else r
+        filled if r.kind == "do" and r.state == "missing" and not r.text else _ticket_action(r)
         for r in task.rows
     ]
     card = _watches(SetupCardAnswer(name=name, rows=rows), software)
@@ -1377,15 +1400,18 @@ WATCHLISTS_OWN_TICKET: Final = re.compile(rf"{_A_TICKET}(?:\s+{_WHEN_A_NEW_ONE})
 """Beside a release watch, the upgrade ticket the Software watchlist raises itself, after a yes:
 "raise a Jira ticket if there's a new one". A ticket with more, as one for major releases only
 or in another project, keeps those words, which come back as parts it can't do."""
+_NAMED_PROJECT: Final = (
+    r"(?P<place>(?i:in(?:to)?\s+(?:the\s+)?(?:jira\s+)?)(?!JIRA\b)"
+    r"(?P<key>[A-Z][A-Z0-9]{1,9})(?i:\s+(?:jira\s+)?project))"
+)
+_RELEASE_DESTINATION: Final = re.compile(rf"\b{_NAMED_PROJECT}[.! ]*$")
 TICKET_IN_A_PROJECT: Final = re.compile(
-    rf"(?i:{_A_TICKET})\s+(?P<place>(?i:in(?:to)?\s+(?:the\s+)?(?:jira\s+)?)(?!JIRA\b)"
-    rf"(?P<key>[A-Z][A-Z0-9]{{1,9}})(?i:\s+(?:jira\s+)?project))(?:\s+(?P<new>(?i:"
+    rf"(?i:{_A_TICKET})\s+{_NAMED_PROJECT}(?:\s+(?P<new>(?i:"
     rf"{_WHEN_A_NEW_ONE})))?\b"
 )
 """The same ticket in a Jira project its words name by its key in capitals and the word project,
 as "create a Jira ticket in the MOCK project when there is a new one", never "in CSV format".
-Only so is a release check's project read from its words. "When there is a new one" is still the
-ticket's own, never a part it can't do."""
+"When there is a new one" is still the ticket's own, never a part it can't do."""
 
 
 def _stretches(pattern: re.Pattern[str], text: str) -> list[tuple[int, int]]:
@@ -1525,6 +1551,8 @@ def _answer_of(
     refused = _refusal(text) or _own_work_quoted(read, text)
     if refused is not None:
         return refused
+    if changes_workflows and (ticket := recurring_ticket(text)):
+        return ticket
     asked = _asked_of_approval(read, text)
     said = _constraints_said(read, text, asked.no_step) if task_state_on() else []
     covered = [*asked.covered, *(c.span for c in said)]
@@ -2036,6 +2064,23 @@ def direct_correction(request: AnswerRequest, change: Composed) -> Answered | No
     return None
 
 
+def checked_turn(request: AnswerRequest, chat_for: ChatFor) -> Answered | Composed | None:
+    """Both modes check an explicit reading like any other, without a drafting handoff."""
+    turn = conversation_turn(request, chat_for)
+    if not isinstance(turn, TaskRead):
+        return turn
+    answer = answer_of(turn, request.task, request.facts, request.changes_workflows)
+    # A manual ticket has no search results to summarise. Leave the source open.
+    if (
+        isinstance(answer, SetupCardAnswer)
+        and turn.ticket
+        and turn.ticket.creates
+        and not turn.search
+    ):
+        answer = answer.model_copy(update={"rows": [_ticket_action(row) for row in answer.rows]})
+    return Answered(answer=answer, parts=parts_of(turn, request.task, answer, request.facts))
+
+
 def answer_task(
     request: AnswerRequest,
     chat_for: ChatFor,
@@ -2043,6 +2088,8 @@ def answer_task(
     verify_with: ChatFor | None = None,
     read_timeout: float = ANSWER_TIMEOUT_SECONDS,
     sleep: Callable[[float], None] = time.sleep,
+    *,
+    trial: ReadTrial | None = None,
 ) -> AnswerResult:
     """The Planner's one answer. A dead end gets the free reply (ADR 0047), or the fixed
     fallback when the free reply is turned off. The verifier runs on `verify_with`, else on the
@@ -2059,7 +2106,7 @@ def answer_task(
     drafted = about_the_open_draft(request, chat_for)
     if drafted is not None:
         return drafted
-    turn = conversation_turn(request, chat_for)
+    turn = checked_turn(request, chat_for)
     if isinstance(turn, Answered):
         return turn
     original = request
@@ -2075,15 +2122,18 @@ def answer_task(
         return checked_reading(original, composed, result)
     read = ask_model(
         chat_for,
-        ANSWER_SYSTEM,
+        trial.system(ANSWER_SYSTEM) if trial else ANSWER_SYSTEM,
         f"The request:\n{request.task}",
-        TaskRead,
+        trial.shape if trial else TaskRead,
         timeout=read_timeout,
         retry_once=True,
         sleep=sleep,
     )
     if isinstance(read, ModelProblem):
         return read
+    if trial:
+        trial.observe(request.task, read)
+        read = TaskRead.model_validate(vars(read))
     answer = _answer(read, request, chat_for)
     parts = parts_of(read, request.task, answer, request.facts)
     gap = dead_end(answer, parts, request.task)
@@ -2096,7 +2146,9 @@ def answer_task(
                 # A model-written "which one?" carries the ids code finds by exact name (C06).
                 answer = with_offered(answer, request.facts)
         if isinstance(answer, DidntFollowAnswer):
-            answer = fallback_of(gap, request)
+            if trial:
+                trial.fixed_fallback = True
+            answer = fallback_of(gap, request, read)
         parts = parts_of(read, request.task, answer, request.facts)
     return Answered(answer=answer, parts=parts, asks_for_a_task=asks_for_a_task(read, request.task))
 
@@ -2122,6 +2174,7 @@ def asks_for_a_task(read: TaskRead, request: str) -> bool:
         read.asks_about in TASK_READINGS
         and _theirs(text, read.own_work) is None
         and task_shaped(read, text)
+        and not immediate_request(read, text)
     )
 
 

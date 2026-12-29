@@ -1,0 +1,86 @@
+{
+  "turns": [
+    {
+      "input": "Book a meeting room for 8 people on Friday at 9am",
+      "kind": "reply",
+      "responseMs": 299
+    },
+    {
+      "input": "Actually, Monday",
+      "kind": "reply",
+      "responseMs": 374
+    },
+    {
+      "input": "Can you do that every week?",
+      "kind": "reply",
+      "responseMs": 333
+    },
+    {
+      "input": "Make it every Monday",
+      "kind": "draft_started",
+      "responseMs": 280
+    },
+    {
+      "input": "I don’t know",
+      "kind": "question",
+      "responseMs": 73
+    },
+    {
+      "input": "Where do I find it?",
+      "kind": "question",
+      "responseMs": 51
+    },
+    {
+      "input": "Sure",
+      "kind": "question",
+      "responseMs": 55
+    },
+    {
+      "input": "Outlook",
+      "kind": "question",
+      "responseMs": 49
+    },
+    {
+      "input": "Who approves it",
+      "kind": "question",
+      "responseMs": 177
+    },
+    {
+      "input": "No Outlook",
+      "kind": "question",
+      "responseMs": 63
+    },
+    {
+      "input": "Outlook or Google Calendar",
+      "kind": "question",
+      "responseMs": 68
+    },
+    {
+      "input": "We use Skedda",
+      "kind": "question",
+      "responseMs": 73
+    },
+    {
+      "input": "Actually, Google Calendar",
+      "kind": "question",
+      "responseMs": 89
+    },
+    {
+      "input": "No, only this time",
+      "kind": "question",
+      "responseMs": 110
+    },
+    {
+      "input": "Never mind",
+      "kind": "reply",
+      "responseMs": 192
+    },
+    {
+      "input": "Outlook",
+      "kind": "reply",
+      "responseMs": 96
+    }
+  ],
+  "submissions": 16,
+  "browserIssues": 0
+}

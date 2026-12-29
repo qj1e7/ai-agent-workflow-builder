@@ -34,9 +34,11 @@ import { SavedDrafts } from './SavedDrafts'
 import { ChatView, NEWEST } from './ChatView'
 import { foldSender, type Transition } from './fold'
 import { useChat } from './ChatProvider'
-import { PlannerBox } from './PlannerBox'
+import { BOX_WORDS, PlannerBox } from './PlannerBox'
+import { editPrompt, PlanTools, replyHint } from './PlanTools'
+import { PlanStatus } from './PlanView'
 import { draftedIn } from './threadState'
-import { DRAFT_GONE, DRAFT_UNREAD, draftIsGone, draftedStep } from './reopen'
+import { DRAFT_GONE, DRAFT_UNREAD, draftIsGone, draftedStep, draftVisit, type DraftVisit } from './reopen'
 import homeStyles from './Home.module.css'
 import styles from './Planner.module.css'
 
@@ -153,7 +155,9 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   // A drafted workflow's row on Workflows, and its Sticky Note in n8n, land here with its id, and its newest card joins the chat.
   const draftedId = operator ? params.get('drafted') || null : null
   const reopening = useDrafted(draftedId ?? '')
-  const reopenedDrafted = useRef<string | null>(null)
+  const [previousVisit, setPreviousVisit] = useState<DraftVisit | null>(null)
+  const addedDrafted = useRef<string | null>(null)
+  const writingDrafted = useRef<{ id: string | null } | null>(null)
   /** The draft id the newest card wrote in the address, as opposed to one Resume brought here. */
   const written = useRef<string | null>(null)
   const offline = model.data !== undefined && model.data.active === null
@@ -210,44 +214,51 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
 
   const { arriveRevision } = chat
   const newestDrafted = newest ? draftedIn(newest) : null
+  const otherInAddress = wanted !== null || changeId !== null
+  const visit = draftVisit(previousVisit, draftedId, newestDrafted, otherInAddress)
+  if (visit !== previousVisit) setPreviousVisit(visit)
+  const openingLink = draftedId !== null && visit === null
   useEffect(() => {
-    if (draftedId !== null && newestDrafted === draftedId) reopenedDrafted.current = draftedId
+    if (addedDrafted.current !== draftedId) addedDrafted.current = null
+    if (writingDrafted.current?.id === draftedId || otherInAddress) writingDrafted.current = null
     const step = draftedStep({
       address: draftedId,
       newest: newestDrafted,
-      shown: draftedId !== null && reopenedDrafted.current === draftedId,
+      shown: visit?.arrived === true,
       loaded: reopening.data !== undefined,
       error: reopening.error,
-      otherInAddress: wanted !== null || changeId !== null,
+      otherInAddress,
     })
     switch (step.do) {
       case 'write':
+        if (writingDrafted.current?.id === step.id) return
+        writingDrafted.current = { id: step.id }
         setParams({ drafted: step.id }, { replace: true })
         return
       case 'clear':
-        reopenedDrafted.current = null
+      case 'gone':
+        if (writingDrafted.current?.id === null) return
+        writingDrafted.current = { id: null }
         setParams({}, { replace: true })
+        if (step.do === 'gone') setProblem(DRAFT_GONE)
         return
       case 'open':
-        reopenedDrafted.current = step.id
-        if (reopening.data) arriveRevision(step.id, reopening.data.card_revision)
-        return
-      case 'gone':
-        setParams({}, { replace: true })
-        setProblem(DRAFT_GONE)
+        if (addedDrafted.current === step.id || !reopening.data) return
+        addedDrafted.current = step.id
+        arriveRevision(step.id, reopening.data.card_revision)
         return
       case 'nothing':
         return
     }
-  }, [draftedId, reopening.data, reopening.error, newestDrafted, wanted, changeId, setParams, setProblem, arriveRevision])
+  }, [draftedId, reopening.data, reopening.error, newestDrafted, visit, otherInAddress, setParams, setProblem, arriveRevision])
   // A saved draft or a drafted workflow the platform didn't answer for is still saved: the address keeps it, and Try again reads it again.
   const unread =
-    (draftedId !== null && newestDrafted !== draftedId && reopening.data === undefined && reopening.isError && !draftIsGone(reopening.error)) ||
+    (openingLink && reopening.data === undefined && reopening.isError && !draftIsGone(reopening.error)) ||
     (wanted !== null && drafts.data === undefined && drafts.isError)
   // The query can finish one render before the linked card joins the thread. Keep the
   // first question with that card, including on a cache hit and while reopening a saved form.
   const openingDraft =
-    (draftedId !== null && newestDrafted !== draftedId && (reopening.isPending || reopening.data !== undefined)) ||
+    (openingLink && (reopening.isPending || reopening.data !== undefined)) ||
     (wanted !== null && newestDraft !== wanted && (drafts.isPending || drafts.data !== undefined))
   const busy = chat.busy || folding || openingDraft || unread
   const draftNote = openingDraft ? (
@@ -311,13 +322,20 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
     } else boxRef.current?.focus()
   }, [newest])
 
+  const focusBox = () => setTimeout(() => boxRef.current?.focus(), 0)
   const page: Page = {
-    ask: (words) => chat.sendWords(words),
+    ask: chat.sendWords,
     edit: (words) => {
       chat.type(words)
-      setTimeout(() => boxRef.current?.focus(), 0)
+      focusBox()
     },
-    box: () => setTimeout(() => boxRef.current?.focus(), 0),
+    box: focusBox,
+    ...(operator && !busy && !chat.changing && !text && chat.panel?.item.kind !== 'draft' ? {
+      restoreRequest: (draftedId: string) => {
+        chat.restoreRequest(draftedId)
+        focusBox()
+      },
+    } : {}),
   }
 
   const hero: BotState = offline ? 'sorry' : busy ? 'thinking' : text.trim() !== '' ? 'listening' : 'idle'
@@ -359,23 +377,50 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
   }
 
   const send = (go: () => void) => sendOne(go, empty ? viewTransition() : null)
+  const { planner } = chat
+  const plan = planner?.plan
+  const review = planner?.review
+  const locked = !!review && review.kind !== 'editing'
+  const newChat = () => {
+    chat.newChat()
+    if (wanted !== null || draftedId !== null) setParams({}, { replace: true })
+    setTimeout(() => boxRef.current?.focus(), 0)
+  }
+  const recovery = empty && planner && locked ? (
+    <div className={styles['returnToPlan']}>
+      <PlanStatus planner={planner} busy={busy} />
+      {!busy ? <button type="button" className={styles['linkButton']} onClick={newChat}>New chat</button> : null}
+    </div>
+  ) : null
   const box = (bot?: ReactNode) => (
-    <PlannerBox
-      text={text}
-      busy={busy}
-      empty={empty}
-      problem={problem}
-      boxRef={boxRef}
-      onChange={(value) => {
-        chat.type(value)
-        setKeys((count) => count + 1)
-      }}
-      onSend={() => send(chat.sendText)}
-      bot={bot}
-      changing={chat.changing ? { name: chat.changing.name, revision: chat.changing.revision, onCancel: () => { chat.cancelChange(); boxRef.current?.focus() } } : null}
-      onExamples={chat.changing || examples.length === 0 ? null : () => setShowExamples(true)}
-      canDoPath={operator ? whatItCanDoPath({ show: 'can' }) : null}
-    />
+    <>
+      {!empty && planner && locked && chat.panel?.item.kind !== 'plan' ? <PlanStatus planner={planner} busy={busy} /> : null}
+      {planner && review?.kind === 'editing' ? (
+        <p className={styles['changing']} role="status">
+          <span>{editPrompt(review.field, review.label)}</span>
+          <button type="button" className={styles['linkButton']} onClick={() => { planner.edit(null); boxRef.current?.focus() }}>Cancel change</button>
+        </p>
+      ) : null}
+      <PlannerBox
+        text={text}
+        busy={busy || locked}
+        keepTyping={!!planner && !locked && !chat.changing && !openingDraft && !unread && !chat.savingDrafts}
+        hint={plan ? replyHint(plan) : BOX_WORDS}
+        tools={plan && planner ? <PlanTools key={`${plan.plan_id}:${plan.revision}`} planner={planner} plan={plan} box={boxRef} busy={busy || locked} /> : null}
+        empty={empty}
+        problem={problem}
+        boxRef={boxRef}
+        onChange={(value) => {
+          chat.type(value)
+          setKeys((count) => count + 1)
+        }}
+        onSend={() => send(chat.sendText)}
+        bot={bot}
+        changing={chat.changing ? { name: chat.changing.name, revision: chat.changing.revision, onCancel: () => { chat.cancelChange(); boxRef.current?.focus() } } : null}
+        onExamples={chat.changing || examples.length === 0 ? null : () => setShowExamples(true)}
+        canDoPath={operator ? whatItCanDoPath({ show: 'can' }) : null}
+      />
+    </>
   )
   /** An example from the box's list: sent to the Planner at once, or answered from the watchlist. */
   const pick = (suggestion: Suggestion) => {
@@ -411,11 +456,7 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
             </>
           }
           toast={toast}
-          onNewChat={() => {
-            chat.newChat()
-            if (wanted !== null || draftedId !== null) setParams({}, { replace: true })
-            setTimeout(() => boxRef.current?.focus(), 0)
-          }}
+          onNewChat={newChat}
         />
       </>
     )
@@ -430,7 +471,8 @@ function PlannerHome({ greeting, home, now, operator, admin, roles }: { greeting
         <div className={styles['dock']}>
           {toast}
           {draftNote}
-          {box()}
+          {recovery}
+          {!recovery || text ? box() : problem ? <p role="alert">{problem}</p> : null}
           {examplesList}
         </div>
         {operator ? <SavedDrafts now={now} /> : null}

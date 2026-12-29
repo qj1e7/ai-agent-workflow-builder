@@ -1,5 +1,7 @@
+import asyncio
 import logging
 import re
+from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from datetime import date, datetime
 from typing import Annotated, Any, Final, Literal, Protocol, Self
@@ -617,8 +619,22 @@ class DraftFact(WireModel):
     project: str | None = Field(
         default=None, max_length=100, exclude_if=lambda value: value is None
     )
+    checked_effects: str | None = Field(
+        default=None, max_length=600, exclude_if=lambda value: value is None
+    )
     what_it_does: str | None = Field(default=None, max_length=600)
     approval: str = Field(max_length=600)
+
+
+class RecurringTicket(WireModel):
+    """A single recurring Jira ticket whose contents are still being decided.
+    A reminder needs no source. A real search switches back to the usual card."""
+
+    project: str | None = Field(pattern=r"^[A-Z][A-Z0-9]{1,9}$")
+    reminder: bool
+    title: str | None = Field(default=None, min_length=1, max_length=60)
+    details: str | None = Field(default=None, min_length=1, max_length=200)
+    has_time: bool
 
 
 class CurrentPlan(WireModel):
@@ -634,6 +650,7 @@ class CurrentPlan(WireModel):
     )
     conflict: bool = False
     ask_before_writes: bool = True
+    ticket: RecurringTicket | None = Field(default=None, exclude_if=lambda value: value is None)
     partial: bool = False
     # Only checked schedule choices. No workflow ids, model-supplied commands or approvals.
     schedule_choices: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
@@ -643,7 +660,63 @@ class CurrentPlan(WireModel):
     approval: Literal["always_ask", "ask_by_risk", "off"] | None = None
 
 
+class DiscoveryPlan(WireModel):
+    """The checked intent in a Planner conversation. No authority to create a draft."""
+
+    kind: Literal["release", "reminder", "general"]
+    request: str = Field(min_length=1, max_length=2000)
+    subject: str | None = Field(default=None, min_length=1, max_length=200)
+    outcome: Literal["ticket", "notify", "both"] | None = None
+    project: str | None = Field(default=None, min_length=1, max_length=80)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    details: str | None = Field(default=None, min_length=1, max_length=600)
+    day: (
+        Literal[
+            "manual",
+            "every_day",
+            "weekdays",
+            "weekly",
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday",
+        ]
+        | None
+    ) = None
+    at: str | None = Field(default=None, pattern=r"^(?:[01]\d|2[0-3]):[0-5]\d$")
+    ambiguous_time: str | None = Field(default=None, pattern=r"^(?:[1-9]|1[0-2])(?::[0-5]\d)?$")
+    ask: bool | None = None
+    no_teams: bool = False
+    no_jira: bool = False
+    team_channel: bool = False
+    after_ticket: bool = False
+    issues: dict[
+        Annotated[str, Field(min_length=1, max_length=40)],
+        Annotated[str, Field(min_length=1, max_length=600)],
+    ] = Field(default_factory=dict[str, str], max_length=16)
+
+
+class DiscoveryContext(WireModel):
+    plan: DiscoveryPlan | None = None
+    field: str | None = Field(default=None, min_length=1, max_length=40)
+    zone: str = Field(min_length=1, max_length=100)
+
+
+class DiscoveryReading(WireModel):
+    plan: DiscoveryPlan
+    message: str | None = Field(default=None, min_length=1, max_length=600)
+    side: bool = False
+    uncertain: bool = False
+    schedule_preview: WatchlistScheduleFact | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
 class PlannerFacts(WireModel):
+    discovery: DiscoveryContext | None = Field(default=None, exclude_if=lambda value: value is None)
     current_plan: CurrentPlan | None = Field(default=None, exclude_if=lambda plan: plan is None)
     watchlist: list[WatchedFact] | None = Field(default=None, max_length=100)
     workflows: list[WorkflowFact] | None = Field(default=None, max_length=WORKFLOW_FACTS)
@@ -718,11 +791,17 @@ class Constraint(WireModel):
     """A constraint the person stated for the task, kept on the card (ADR 0083, decision 6)."""
 
     text: str = Field(max_length=200)
+    blocks_delivery: bool = Field(
+        default_factory=bool,
+        exclude_if=lambda value: not value,
+        description="This instruction keeps the unfinished report in chat without a destination.",
+    )
     note: str | None = Field(default=None, max_length=300)
 
 
 class SetupCardAnswer(WireModel):
     kind: Literal["setup_card"] = "setup_card"
+    ticket: RecurringTicket | None = Field(default=None, exclude_if=lambda value: value is None)
     name: str = Field(min_length=1, max_length=60)
     rows: list[UnderstoodRow] = Field(min_length=4, max_length=8)
     also: (
@@ -835,6 +914,11 @@ class FreeReplyAnswer(WireModel):
     before it is sent (ADR 0047)."""
 
     kind: Literal["reply"] = "reply"
+    approver_help: Literal[True] | None = Field(
+        default=None,
+        description="Show a review link from the viewer’s current requests. Never a decision.",
+        exclude_if=lambda value: value is None,
+    )
     context: Literal["plan", "reset", "cancel_choice"] | None = Field(
         default=None, exclude_if=lambda context: context is None
     )
@@ -999,11 +1083,12 @@ class RequestPart(WireModel):
 
 
 type TaskField = Literal[
-    "schedule", "by_hand", "title", "project", "destination", "look_for", "constraint"
+    "schedule", "by_hand", "title", "details", "project", "destination", "look_for", "constraint"
 ]
 
 
 class Answered(WireModel):
+    discovery: DiscoveryReading | None = Field(default=None, exclude_if=lambda value: value is None)
     status: Literal["answered"] = "answered"
     answer: PlannerAnswer
     parts: list[RequestPart] = Field(default_factory=list[RequestPart])
@@ -1018,7 +1103,7 @@ class Answered(WireModel):
     # With request, the names of the task's fields the follow-up changed, never their values,
     # which the runtime records in the turn's trace (ADR 0083, decision 9). Left out when empty.
     changed: list[TaskField] = Field(
-        default_factory=list[TaskField], max_length=7, exclude_if=lambda changed: not changed
+        default_factory=list[TaskField], max_length=8, exclude_if=lambda changed: not changed
     )
 
 
@@ -1415,12 +1500,19 @@ class WorkflowDrafted(WireModel):
 
 class WorkflowNotDrafted(WireModel):
     status: Literal["not_drafted"] = "not_drafted"
-    why: Literal["gave_up", "no_tool_call", "too_long", "failed"]
+    why: Literal["gave_up", "no_tool_call", "too_long", "failed", "needs_input"]
+    missing: Literal["booking_system"] | None = None
     message: str
     instead: str | None = None
     catalogue: str
     sent_back: list[SentBack]
     turns: int
+
+    @model_validator(mode="after")
+    def only_a_question_can_name_a_missing_field(self) -> Self:
+        if self.missing is not None and self.why != "needs_input":
+            raise ValueError("Only a question may name a missing field.")
+        return self
 
 
 class KeyPasted(WireModel):
@@ -1434,6 +1526,24 @@ type WorkflowDraftResult = Annotated[
 ]
 
 workflow_draft_result_adapter: TypeAdapter[WorkflowDraftResult] = TypeAdapter(WorkflowDraftResult)
+
+
+type DraftStage = Literal["reading_request", "searching_catalogue", "checking_plan"]
+type DraftReporter = Callable[[DraftStage], Awaitable[None]]
+DRAFT_STREAM: Final = "application/x-ndjson"
+MAX_DRAFT_BYTES: Final = 2 * 1024 * 1024
+
+
+class _DraftProgress(WireModel):
+    stage: DraftStage
+
+
+class _DraftFinished(WireModel):
+    result: WorkflowDraftResult
+    calls: str | None
+
+
+_draft_frame = TypeAdapter(_DraftProgress | _DraftFinished)
 
 
 # Fix it for me (ADR 0055, PR 6): the runtime's POST /v1/fixes, as this side sends it.
@@ -1567,14 +1677,56 @@ class ModelCallWatch(Protocol):
     async def seen_calls(self, access: ModelAccess, found: CallsFound | CallsFailed) -> None: ...
 
 
-def calls_found(response: httpx.Response) -> CallsFound | CallsFailed | None:
-    """The header's word, when it is one of the four, or a failed call's status and model.
-    Anything else is never read further."""
-    said = response.headers.get(MODEL_CALLS_HEADER)
+def calls_found(said: str | None) -> CallsFound | CallsFailed | None:
+    """The same closed set for the response header and a draft stream's last frame."""
     failed = FAILED_CALL.fullmatch(said or "")
     if failed is not None:
         return CallsFailed(int(failed[1]), failed[2])
     return next((found for found in CALLS_FOUND if found == said), None)
+
+
+async def _read_draft(response: httpx.Response, report: DraftReporter) -> _DraftFinished:
+    media = response.headers.get("content-type", "").partition(";")[0].strip().lower()
+    if media not in (DRAFT_STREAM, "application/json"):
+        raise ValueError
+    pending = bytearray()
+    size = 0
+    stages: set[DraftStage] = set()
+    final: _DraftFinished | None = None
+    async for chunk in response.aiter_bytes():
+        size += len(chunk)
+        if size > MAX_DRAFT_BYTES:
+            raise ValueError
+        start = len(pending)
+        pending.extend(chunk)
+        if media != DRAFT_STREAM:
+            continue
+        while (end := pending.find(b"\n", start)) >= 0:
+            if final is not None:
+                raise ValueError
+            frame = _draft_frame.validate_json(pending[:end], strict=True)
+            del pending[: end + 1]
+            start = 0
+            if isinstance(frame, _DraftFinished):
+                if frame.calls is not None and calls_found(frame.calls) is None:
+                    raise ValueError
+                final = frame
+                continue
+            if frame.stage in stages:
+                raise ValueError
+            stages.add(frame.stage)
+            try:
+                await report(frame.stage)
+            except Exception as error:
+                log.warning("draft progress was not kept: %s", type(error).__name__)
+    if media != DRAFT_STREAM:
+        return _DraftFinished(
+            result=workflow_draft_result_adapter.validate_json(pending),
+            calls=response.headers.get(MODEL_CALLS_HEADER),
+        )
+    if pending or final is None:
+        raise ValueError
+    return final
 
 
 AGENT_TIMEOUT_SECONDS = 60.0
@@ -1610,9 +1762,9 @@ class HttpAgentRuntime:
         is built, which needs this client first."""
         self._watch = watch
 
-    async def _tell(self, body: WireModel | None, response: httpx.Response) -> None:
+    async def _tell(self, body: WireModel | None, said: str | None) -> None:
         access = body if isinstance(body, ModelAccess) else getattr(body, "model", None)
-        found = calls_found(response)
+        found = calls_found(said)
         if self._watch is None or not isinstance(access, ModelAccess) or found is None:
             return
         try:
@@ -1638,7 +1790,7 @@ class HttpAgentRuntime:
                 f"The agent runtime refused the task ({response.status_code}): "
                 f"{response.text[:200]}"
             )
-        await self._tell(request, response)
+        await self._tell(request, response.headers.get(MODEL_CALLS_HEADER))
         try:
             return task_result_adapter.validate_json(response.content)
         except ValueError as error:
@@ -1718,11 +1870,38 @@ class HttpAgentRuntime:
         )
 
     async def draft_workflow(
-        self, request: WorkflowDraftRequest
+        self, request: WorkflowDraftRequest, *, report: DraftReporter | None = None
     ) -> WorkflowDraftResult | AgentUnavailable | AgentRejected:
-        return await self._model_call(
-            "/v1/workflows/draft", request, workflow_draft_result_adapter, DRAFT_WAIT_SECONDS
-        )
+        path = "/v1/workflows/draft"
+        if report is None:
+            return await self._model_call(
+                path, request, workflow_draft_result_adapter, DRAFT_WAIT_SECONDS
+            )
+        try:
+            # An HTTP read timeout starts again on each frame. The whole draft has one budget.
+            async with (
+                asyncio.timeout(DRAFT_WAIT_SECONDS),
+                self._client.stream(
+                    "POST",
+                    f"{self._base_url}{path}",
+                    json=request.model_dump(mode="json"),
+                    headers={AGENT_KEY_HEADER: self._api_key, "Accept": DRAFT_STREAM},
+                    timeout=DRAFT_WAIT_SECONDS,
+                ) as response,
+            ):
+                if response.status_code >= 500:
+                    return AgentUnavailable(f"The agent runtime answered {response.status_code}")
+                if response.status_code != 200:
+                    return AgentRejected(
+                        f"The agent runtime refused the request ({response.status_code})"
+                    )
+                finished = await _read_draft(response, report)
+        except (httpx.HTTPError, TimeoutError) as error:
+            return AgentUnavailable(f"The agent runtime did not answer: {type(error).__name__}")
+        except ValueError:
+            return AgentRejected("The agent runtime’s answer did not parse")
+        await self._tell(request, finished.calls)
+        return finished.result
 
     async def start_fix(
         self, request: FixStartRequest
@@ -1784,7 +1963,7 @@ class HttpAgentRuntime:
             return AgentUnavailable(f"The agent runtime answered {response.status_code}")
         if response.status_code >= 400:
             return AgentRejected(f"The agent runtime refused the request ({response.status_code})")
-        await self._tell(body, response)
+        await self._tell(body, response.headers.get(MODEL_CALLS_HEADER))
         try:
             return adapter.validate_json(response.content)
         except ValueError:

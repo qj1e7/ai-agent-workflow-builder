@@ -176,3 +176,18 @@ def test_the_verifier_lets_a_list_say_what_it_holds_but_never_needs_you():
     first = system.split("\n2. ")[0]
     assert '"Your Watchlist already holds Redis", is no' in first
     assert "never Needs you" in first
+
+
+def test_the_verifier_checks_each_visible_action_and_the_scope_of_approval():
+    answer = FreeReplyAnswer(
+        form="clarify", text="Which do you want?", choices=["Post to Slack", "Check releases"]
+    )
+    system, shown = verify_messages(answer)
+    assert "each choice and any button independently" in system
+    assert "unlisted integration" in system
+    assert "submit a workflow for approval" in system
+    assert "one workflow" in system and "across the platform" in system
+    assert "Choices the person can tap:\n- Post to Slack\n- Check releases" in shown
+    built = shown.split("The guide to using the app:")[0]
+    assert "Slack" not in built
+    assert "Send for approval" in shown and "pause every run" in shown

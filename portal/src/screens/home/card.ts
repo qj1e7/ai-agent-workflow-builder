@@ -15,7 +15,7 @@ import type {
   ToolId,
   UseCaseCreated,
 } from '../../api/types'
-import { checkClock, checkRepo, clockWords, repeatWords, repoOf } from '../software/software'
+import { checkClock, checkRepo, clockWords, everyWords, repeatWords, repoOf } from '../software/software'
 
 export type Step = 1 | 2 | 3 | 4
 
@@ -23,7 +23,7 @@ export const NAME_LIMIT = 80
 const VALUE_LIMIT = 200
 const DRAFT_NAME_LIMIT = 60
 
-export type ChipState = RowState | 'edited' | 'checking'
+export type ChipState = RowState | 'edited' | 'checking' | 'unchecked'
 
 export interface PlannerRow {
   readonly text: string
@@ -79,7 +79,7 @@ const SAY_IT: Record<RowKind, string> = {
 }
 const CHANGE_IT = 'you change what I can’t do'
 const CHECK_IT = 'I’ve checked your new words'
-const NOT_CHECKED = 'I couldn’t check your new words just now. Change them to try again.'
+const NOT_CHECKED = 'I couldn’t check this field just now. Your words are still here.'
 const CANT_YET = 'I can’t do this yet.'
 const KINDS: readonly RowKind[] = ['schedule', 'look_for', 'do', 'where']
 
@@ -107,8 +107,6 @@ function withoutOldSource(form: Form, index: number): Form['typed'] {
   return kept
 }
 
-type Part = Pick<Row, 'kind' | 'text'>
-
 export function canDrop(rows: readonly Row[], index: number): boolean {
   const row = rows[index]
   return row !== undefined && rows.some((other, at) => at !== index && other.kind === row.kind)
@@ -126,7 +124,7 @@ export interface Blocker {
 function blockedBy(row: Row): string | null {
   if (row.state === 'missing') return SAY_IT[row.kind]
   if (row.state === 'cant_do') return CHANGE_IT
-  return row.state === 'checking' ? CHECK_IT : null
+  return row.state === 'checking' || row.state === 'unchecked' ? CHECK_IT : null
 }
 
 export function rowBlockers(rows: readonly Row[]): Blocker[] {
@@ -149,16 +147,47 @@ export function textsOf(rows: readonly Row[], kind: RowKind): string[] {
 }
 
 /**
- * A summary with an available search project still needs a destination. Wait for it before
- * asking the builder for steps. If the project needs checking, the plan can ask for a
- * replacement under Watch. An explicit ticket action still needs the plan's project picker.
+ * A summary with no destination is still a question. Building steps now can invent a
+ * ticket in the team's default project. This stays true even while projects are loading.
  */
-export function needsSummaryDestination(rows: readonly Row[], projects: readonly string[] | undefined): boolean {
-  if (rows.length !== 4 || !rows.some(row => row.kind === 'where' && row.state === 'missing')) return false
-  if (!rows.some(row => row.kind === 'do' && row.state === 'understood' && row.text === 'Sum them up')) return false
-  const search = rows.find(row => row.kind === 'look_for')
-  const key = search && /\btickets in ([A-Z][A-Z0-9_]{1,9})$/.exec(search.text)?.[1]
-  return !!key && (projects === undefined || projects.includes(key))
+export function needsSummaryDestination(rows: readonly Row[]): boolean {
+  return rows.length === 4 && rows.some(row => row.kind === 'where' && row.state === 'missing')
+    && rows.some(row => row.kind === 'do' && row.state === 'understood' && row.text === 'Sum them up')
+    && rows.some(row => row.kind === 'look_for' && /\btickets\b/i.test(row.text))
+}
+
+/** The search that can take one project choice. A plain report filter may have no key yet. */
+export function summarySearch(rows: readonly Row[]): { readonly row: Row; readonly key: string | null } | null {
+  if (!needsSummaryDestination(rows)) return null
+  const row = rows.find(item => item.kind === 'look_for')
+  if (row?.state !== 'understood') return null
+  const match = /\btickets(?: in ([A-Z][A-Z0-9_]{1,9}))?$/.exec(row.text)
+  if (!match || /\btickets in\b/.test(row.text.slice(0, match.index))) return null
+  return { row, key: match[1] ?? null }
+}
+
+/** A single Jira agent can only read and create in one project. Keep this in sync with
+ * render_search and composed.py, including the optional assignee and date filters. */
+function ticketSearchProject(rows: readonly Row[]): string | null {
+  if (rows.length !== 4 || !rows.some(row => row.kind === 'schedule')) return null
+  if (!rows.some(row => row.kind === 'do' && row.state === 'understood'
+    && (row.text === 'Create 1 Jira ticket' || row.text.startsWith('Create one ticket that ')))) return null
+  const search = rows.find(row => row.kind === 'look_for' && (row.state === 'understood' || row.state === 'edited'))
+  if (search?.text.match(/\btickets in /gi)?.length !== 1) return null
+  return /\b[Tt]ickets in ([A-Z][A-Z0-9]{1,9})(?=$| assigned to | with no assignee|, (?:with|created|updated|finished) )/.exec(search.text)?.[1] ?? null
+}
+
+export function needsTicketProject(rows: readonly Row[]): boolean {
+  return rows.some(row => row.kind === 'where' && row.state === 'missing') && ticketSearchProject(rows) !== null
+}
+
+export function conflictingReportProjects(rows: readonly Row[]): readonly [string, string] | null {
+  const source = ticketSearchProject(rows)
+  const place = rows.find(row => row.kind === 'where' && (row.state === 'understood' || row.state === 'edited'))
+  if (!source || !place) return null
+  const target = /^Jira project ([A-Z][A-Z0-9]{1,9})$/.exec(place.text)?.[1]
+    ?? (place.state === 'edited' ? /^In the ([A-Z][A-Z0-9_]{1,254}) project$/.exec(place.text)?.[1] : undefined)
+  return target && source !== target ? [source, target] : null
 }
 
 export function taskWithoutSchedule(rows: readonly Row[]): string {
@@ -201,6 +230,26 @@ function foundIn(rows: readonly Row[], kind: InputKind): string | null {
 const toolOf = (tool: string | null | undefined): ToolId | null => (tool ? (tool as ToolId) : null)
 
 export function planView(answer: PlanOut, rows: readonly Row[]): PlanView {
+  const plan = proposedPlan(answer, rows)
+  if (plan.kind !== 'agents' || plan.problems.length || plan.notIncluded.length) return plan
+  const project = ticketSearchProject(rows)
+  if (!project) return plan
+
+  // A saved agent can be valid in its own right and still be wrong for this report.
+  // Compare the actual tools and project, never the agent's name or explanation.
+  const tools = plan.agents.flatMap(agent => agent.blocks.map(block => block.tool)).filter(tool => tool !== null)
+  const searchesThenWrites = tools[0] === 'jira.search' && tools.at(-1) === 'jira.create_ticket'
+    && tools.slice(1, -1).every(tool => tool === 'jira.read_ticket' || tool === 'jira.search')
+  const sameProject = plan.agents.every(agent => {
+    const input = agent.inputs.find(item => item.kind === 'jira_project')
+    return input && (!agent.found[input.name] || agent.found[input.name] === project)
+  })
+  return searchesThenWrites && sameProject
+    ? plan
+    : { kind: 'trouble', message: `The proposed steps don’t match your Jira report. I need to search ${project} and create one ticket there.` }
+}
+
+function proposedPlan(answer: PlanOut, rows: readonly Row[]): PlanView {
   switch (answer.decision) {
     case 'use_one':
     case 'use_several':
@@ -327,12 +376,20 @@ export type RepoFind =
   | { readonly state: 'found'; readonly matches: readonly RepoChoice[] }
 
 const RELEASES_OF = /^(?:new\s+)?(?:releases?|versions?)\s+(?:of|for)\s+(.+?)\s*$/i
+/** Only a release check's inferred write needs this choice. An explicit ticket keeps its project and schedule. */
+export function suggestsReleaseTicket(rows: readonly Pick<Row, 'kind' | 'state' | 'text'>[]): boolean {
+  return rows.some(row => row.kind === 'do' && row.state === 'changed' && row.text === 'Create 1 Jira ticket')
+    && rows.some(row => row.kind === 'look_for' && RELEASES_OF.test(row.text))
+}
+
 const ON_GITHUB = /\s+(?:on|from|in|at)\s+github$/i
 const NOT_A_NAME = /\b(?:tickets?|issues?|bugs?|jira|every|each|closed|open|new)\b/i
 
+const watchRow = (form: Form) => form.rows.find(row => row.kind === 'look_for' && row.state !== 'missing' && row.state !== 'cant_do' && row.state !== 'unchecked')
+
 /** The software the card watches by its plain name, such as FastAPI, when its words hold no owner/name. Only the name goes to the finder. */
 export function softwareOf(form: Form): string | null {
-  const row = form.rows.find((one) => one.kind === 'look_for' && one.state !== 'missing' && one.state !== 'cant_do')
+  const row = watchRow(form)
   const said = (row?.text ?? '').trim().replace(/[.!?]+$/, '')
   // Words the person typed in the Watch part may be a bare name, such as React.
   const typedName = row !== undefined && (row.state === 'edited' || row.state === 'checking') && !NOT_A_NAME.test(said) && said.split(/\s+/).length <= 3 ? said : undefined
@@ -351,7 +408,7 @@ function repoFrom(phrase: string): string | null {
 
 /** The owner/name the Watch part names: as what the releases are of, as an address, or as the whole phrase. */
 function repoIn(form: Form): string | null {
-  const row = form.rows.find((one) => one.kind === 'look_for' && one.state !== 'missing' && one.state !== 'cant_do')
+  const row = watchRow(form)
   if (row === undefined) return null
   const said = row.text.trim().replace(/[.!?]+$/, '')
   return repoFrom(RELEASES_OF.exec(said)?.[1] ?? said)
@@ -466,6 +523,12 @@ function byHand(text: string): boolean {
   return text.split(/[,.;:!?]/).some((clause) => BY_HAND.test(clause) && !NOT_BY_HAND.test(clause))
 }
 
+/** A weekly report can get its time before its day. Keep a team zone alongside that time. */
+function weeklyWithoutDay(text: string): boolean {
+  const local = text.trim().replace(/\s+(?:(?:in )?(?:singapore|sg) time|sgt|\(sgt\)|(?:gmt|utc)\s*\+\s*0?8)$/, '')
+  return /^(?:weekly|(?:every|each) week)(?: at (?:\d{1,2}(?:[:.]\d{2})? *(?:am|pm)?|noon|midday))?$/.test(local)
+}
+
 export function readWhen(said: string): When {
   const text = ` ${said.toLowerCase()} `
   const named = DAY_NAMES.find((day) => new RegExp(`\\b${day}s?\\b`).test(text))
@@ -477,6 +540,7 @@ export function readWhen(said: string): When {
     often = 'week'
     day = named
   } else if (/\b(?:every|each) (?:day|morning|evening)\b|\bdaily\b/.test(text)) often = 'every_day'
+  else if (weeklyWithoutDay(text)) often = 'week'
   else if (at === '' && byHand(text)) often = 'manual'
   return { often, day, at, filledFrom: said }
 }
@@ -593,12 +657,33 @@ export function timeWords(when: When): string {
   return `${often}, at what time?`
 }
 
+/** The requested time stays visible until the person chooses a valid time on the same day. */
+function nearbyTimes(at: string): string[] {
+  if (!/^(?:[01]\d|2[0-3]):[0-5]\d$/.test(at)) return []
+  const minutes = Number(at.slice(0, 2)) * 60 + Number(at.slice(3))
+  if (minutes % 5 === 0) return []
+  const before = minutes - minutes % 5
+  return [before, before + 5].filter(n => n < 24 * 60).map(n =>
+    `${String(Math.floor(n / 60)).padStart(2, '0')}:${String(n % 60).padStart(2, '0')}`,
+  )
+}
+
 function timeQuestion(form: Form): Question {
+  const nearby = nearbyTimes(form.when.at)
+  if (nearby.length) {
+    return {
+      kind: 'when', field: 'at',
+      words: `${form.when.at} isn’t on a five-minute interval. Which time should I use?`,
+      choices: nearby.map(at => ({ label: clockWords(at), set: { at } })),
+    }
+  }
   const hour = bareHour(form.rows.find((row) => row.kind === 'schedule')?.text || form.text)
   const times = hour === null ? TIMES : hourChoices(hour)
   const choices = times.map((at) => ({ label: clockWords(at), set: { at } }))
   return { kind: 'when', field: 'at', words: hour === null ? 'At what time?' : `At ${orList(choices.map((choice) => choice.label))}?`, choices }
 }
+
+export const READ_PROJECT_QUESTION = 'Which Jira project should I read from?'
 
 const ASK_INPUT: Readonly<Partial<Record<InputKind, string>>> = {
   jira_project: ASK_PROJECT,
@@ -614,13 +699,13 @@ function inputQuestions(form: Form, plan: PlanView | null, projects: readonly st
       if (valueProblem(input.kind, valueOf(form, agent, input.name)) === null) return []
       const search = input.kind === 'jira_project' && readsJiraOnly(agent)
       if ((input.kind === 'jira_project' && skip.jira && !search) || (input.kind === 'github_repo' && skip.repo)) return []
-      const words = search ? 'Which Jira project should I read from?' : ASK_INPUT[input.kind] ?? `What should the ${lowerFirst(input.name)} be?`
+      const words = search ? READ_PROJECT_QUESTION : ASK_INPUT[input.kind] ?? `What should the ${lowerFirst(input.name)} be?`
       return [{ kind: 'input', agent: agent.index, input: input.name, words, ...(input.kind === 'jira_project' ? { choices: projects } : {}) }]
     }),
   )
 }
 
-/** Whether the plan makes a Jira ticket. Only a plan that does asks which project the ticket goes in. */
+/** Whether the plan makes a Jira ticket. */
 export function hasTicketWrite(plan: PlanView | null): boolean {
   return plan?.kind === 'agents' && plan.agents.some((agent) => agent.blocks.some((block) => block.tool === 'jira.create_ticket'))
 }
@@ -628,10 +713,13 @@ export function hasTicketWrite(plan: PlanView | null): boolean {
 function rowQuestion(form: Form, kind: RowKind, plan: PlanView | null, projects: readonly string[], planning: boolean): Question | null {
   const index = form.rows.findIndex((row) => row.kind === kind && row.state === 'missing')
   if (index < 0) return null
+  if (kind === 'look_for' && form.rows.some(row => row.kind === 'do' && row.state === 'understood' && row.text === 'Create 1 Jira ticket')) {
+    return { kind: 'row', index, words: 'This card needs a Jira search. Which tickets should it use?' }
+  }
   if (kind !== 'where') return { kind: 'row', index, words: ASK_ROW[kind] }
-  // Where the result goes waits for the plan, which says whether a ticket is written, so no empty chip is drawn and then swapped.
+  // Explicit Jira ticket reports need the project before they can be planned. For other tasks the plan tells us what to ask.
   if (planning) return null
-  return hasTicketWrite(plan) ? { kind: 'project', index, words: ASK_PROJECT, choices: projects } : { kind: 'row', index, words: ASK_ROW[kind] }
+  return hasTicketWrite(plan) || needsTicketProject(form.rows) ? { kind: 'project', index, words: ASK_PROJECT, choices: projects } : { kind: 'row', index, words: ASK_ROW[kind] }
 }
 
 /** The where part a picked project filled in, which is the project and not words the person typed. */
@@ -759,6 +847,14 @@ export function scheduleOf(when: When): ScheduleIn | null {
   return { day, at: when.at }
 }
 
+/** Send only a complete selection through the same checked path as a typed correction.
+ * Leave the chat's existing time zone in place. */
+export function scheduleCorrection(when: When): string | null {
+  if (Object.keys(whenProblems(when)).length > 0) return null
+  const schedule = scheduleOf(when)
+  return schedule ? `${upperFirst(everyWords(schedule.day))} at ${schedule.at}.` : 'Only run it manually.'
+}
+
 export function whenWords(when: When): string {
   const schedule = scheduleOf(when)
   return schedule ? upperFirst(repeatWords(schedule)) : OFTEN_NAMES.manual
@@ -883,9 +979,10 @@ export async function setUp(form: Form, plan: PlanView, draftId: string | null, 
 export function draftWrites() {
   let landed: Promise<unknown> = Promise.resolve()
   return {
-    saved<T>(save: Promise<T>): Promise<T> {
-      landed = save.catch(() => undefined)
-      return save
+    save<T>(write: () => Promise<T>): Promise<T> {
+      const next = landed.then(write)
+      landed = next.catch(() => undefined)
+      return next
     },
     afterSaves<T>(write: () => Promise<T>): Promise<T> {
       return landed.then(write)
@@ -904,7 +1001,7 @@ function excerpt(text: string): string | null {
   return flat.length <= DRAFT_NAME_LIMIT ? flat : `${flat.slice(0, DRAFT_NAME_LIMIT).replace(/\s+\S*$/, '')}…`
 }
 
-const unchecked = (row: Row): Row => (row.state === 'checking' ? { ...row, state: 'cant_do', note: NOT_CHECKED } : row)
+const unchecked = (row: Row): Row => (row.state === 'checking' ? { ...row, state: 'unchecked', note: NOT_CHECKED } : row)
 
 export function draftContent(form: Form, plan: Planned | null): DraftView['content'] {
   const name = form.name.trim() || (plan ? defaultName(planView(plan.answer, form.rows)) : '') || excerpt(form.text)
@@ -914,7 +1011,7 @@ export function draftContent(form: Form, plan: Planned | null): DraftView['conte
 const isRecord = (value: unknown): value is Record<string, unknown> => typeof value === 'object' && value !== null && !Array.isArray(value)
 const isString = (value: unknown): value is string => typeof value === 'string'
 const STEPS: readonly unknown[] = [1, 2, 3, 4]
-const ROW_STATES: readonly unknown[] = ['understood', 'changed', 'missing', 'cant_do', 'edited']
+const ROW_STATES: readonly unknown[] = ['understood', 'changed', 'missing', 'cant_do', 'edited', 'unchecked']
 const OFTEN: readonly unknown[] = ['', ...Object.keys(OFTEN_NAMES)]
 const MARKS: readonly unknown[] = ['will_do', 'cant', 'question']
 /** Every reason a saved part may hold. The type keeps it complete, so a draft never drops a cross with a new reason. */
@@ -958,7 +1055,8 @@ function isRow(value: unknown): value is Row {
 function validConstraints(value: unknown): boolean {
   return value === undefined || (Array.isArray(value) && value.length <= 8 && value.every((item: unknown) =>
     isRecord(item) && isString(item['text']) && item['text'].length <= 200 &&
-    (item['note'] === null || (isString(item['note']) && item['note'].length <= 300))))
+    (item['blocks_delivery'] === undefined || typeof item['blocks_delivery'] === 'boolean') &&
+    (item['note'] === undefined || item['note'] === null || (isString(item['note']) && item['note'].length <= 300))))
 }
 
 function isForm(value: unknown): value is Form {
@@ -1014,6 +1112,7 @@ const LEFT_NAME: Record<RowKind, string> = {
 }
 const LEFT_CANT = 'a part I can’t do yet'
 const LEFT_CHECKING = 'my check of your new words'
+const LEFT_UNCHECKED = 'a field check to retry'
 const LEFT_WHEN = 'when it runs'
 const LEFT_PLAN = 'the Planner to choose the agents'
 const LEFT_DAYS = 'how many days'
@@ -1022,6 +1121,7 @@ const LEFT_REPO = 'the GitHub repository'
 function leftOfRow(row: Row): string | null {
   if (row.state === 'missing') return LEFT_NAME[row.kind]
   if (row.state === 'cant_do') return LEFT_CANT
+  if (row.state === 'unchecked') return LEFT_UNCHECKED
   return row.state === 'checking' ? LEFT_CHECKING : null
 }
 
@@ -1083,6 +1183,7 @@ const QUESTIONS: ReadonlySet<string> = new Set([...Object.values(LEFT_NAME), LEF
 const NOT_QUESTIONS: Readonly<Record<string, string>> = {
   [LEFT_CANT]: 'Change the part I can’t do yet, or leave it out.',
   [LEFT_CHECKING]: 'Checking your new words…',
+  [LEFT_UNCHECKED]: 'Retry the field check to continue.',
   [LEFT_PLAN]: 'Waiting for the Planner…',
   'the Planner to answer': 'Your choices are still on the card.',
   [LEFT_REQUEST]: 'Change your words to something I can do.',
@@ -1166,12 +1267,15 @@ export interface PartResult {
   readonly note?: string
 }
 
-/** The Planner’s check of one changed part. Anything but a clear “fits”, including no answer, leaves the part as one I can’t do. */
-export function afterPartCheck(form: Form, part: Part, result: PartResult | null): Form {
-  const why = result === null ? NOT_CHECKED : result.state === 'fits' ? null : (result.note ?? CANT_YET)
-  const rows = form.rows.map((row): Row =>
-    row.state === 'checking' && row.kind === part.kind && row.text === part.text ? { ...row, state: why === null ? 'edited' : 'cant_do', note: why } : row,
-  )
+/** An edit replaces its row, even when the same words are entered again. Only that row owns its check. */
+export function afterPartCheck(form: Form, part: Row, result: PartResult | null): Form {
+  if (part.state !== 'checking' || !form.rows.includes(part)) return form
+  const rows = form.rows.map((row): Row => {
+    if (row !== part) return row
+    if (result === null) return unchecked(row)
+    if (result.state === 'fits') return { ...row, state: 'edited', note: null }
+    return { ...row, state: 'cant_do', note: result.note ?? CANT_YET }
+  })
   return { ...form, rows }
 }
 

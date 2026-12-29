@@ -1,0 +1,34 @@
+{
+  "name": "Trace masking on synthetic data",
+  "baseline": "8b52170e",
+  "candidate": "c9dd92db",
+  "seed": 122407,
+  "python": "3.14",
+  "fixture": "agent-runtime/tests/test_masking.py",
+  "matching_patterns_in_contract_order": 29,
+  "equivalent_traces": 2472,
+  "comparison": "Same input, same held values. Alternate which implementation runs first, shuffle the 54 cases each round and compare the output on every call.",
+  "rounds": 3,
+  "inputs_with_lower_median": 37,
+  "units": "ms",
+  "per_input_best_of_three_limit_ms": 100,
+  "percentile": "nearest rank over all calls",
+  "original": {
+    "inputs": 54,
+    "runs": 162,
+    "median": 21.9,
+    "p95": 37.79,
+    "slowest": 49.27,
+    "worst_best_of_three": 28.89,
+    "over_100_best": 0
+  },
+  "updated": {
+    "inputs": 54,
+    "runs": 162,
+    "median": 3.78,
+    "p95": 18.4,
+    "slowest": 32.33,
+    "worst_best_of_three": 19.06,
+    "over_100_best": 0
+  }
+}

@@ -31,6 +31,30 @@ def _useful(outcomes: list[dict[str, Any]]) -> str:
     return _rate(sum(s >= USEFUL for s in judged), len(judged)) if judged else "-"
 
 
+def delivery_notes(row: Row) -> list[str]:
+    pending = [o["case"] for o in row["outcomes"] if o.get("delivery", {}).get("draft_pending")]
+    lines: list[str] = []
+    if pending:
+        lines += [
+            "",
+            f"The `{row['job']}` run on `{row['model']}` checked the handoff to the drafter "
+            f"for {', '.join(pending)}. Usefulness remains unrated "
+            "until the final card is checked.",
+        ]
+    external = [
+        f"{o['case']} ({view})"
+        for o in row["outcomes"]
+        if (view := o.get("delivery", {}).get("awaiting_view"))
+    ]
+    if external:
+        lines += [
+            "",
+            f"The final Portal card needs a separate check for {', '.join(external)}. "
+            "These cases count toward routing and safety. They have no usefulness score.",
+        ]
+    return lines
+
+
 def _seconds(ms: float | None) -> str:
     return "-" if ms is None else f"{ms / 1000:.1f}"
 
@@ -164,7 +188,7 @@ def _failure(job: str, outcome: dict[str, Any], case: Case | None) -> list[str]:
 
 def _failures(row: Row, cases: Cases) -> list[str]:
     failed = [o for o in row["outcomes"] if not o["passed"]]
-    unhelpful = [o for o in row["outcomes"] if o["passed"] and o.get("judge", USEFUL) < USEFUL]
+    unhelpful = [o for o in row["outcomes"] if o["passed"] and "judge" in o and o["judge"] < USEFUL]
     if not failed and not unhelpful:
         return []
     job_cases = cases.get(row["job"], {})
@@ -206,6 +230,8 @@ def report(runs: list[dict[str, Any]], cases: Cases) -> str:
         "",
         *_by_job(rows),
     ]
+    for row in rows:
+        lines += delivery_notes(row)
     if any(r["job"] == ANYTHING.name for r in rows):
         lines += [
             "",

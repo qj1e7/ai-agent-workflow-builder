@@ -173,6 +173,16 @@ describe('the draft pane', () => {
     expect(draw(drafting as DraftedWorkflowView)).not.toContain('data-view')
   })
 
+  it('shows the actual stage and then the original request when the drafter needs a booking system', () => {
+    const view = drafting as DraftedWorkflowView
+    expect(text(draw({ ...view, progress: { revision: view.revision, sequence: 3, stage: 'validating' } }))).toContain('Checking the workflow')
+    const words = 'Reserve a room every Friday for ten people'
+    const html = draw({ ...view, state: 'not_drafted', words, missing: 'booking_system' })
+    expect(text(html)).toContain(words)
+    expect(text(html)).toContain('Nothing was booked.')
+    expect(text(html)).not.toMatch(/couldn’t draft|Ask the team|Reply with|Edit your request/)
+  })
+
   it('says above the tabs that a change wasn’t made, whichever tab is open, and keeps every way forward', () => {
     const html = draw(notChanged as DraftedWorkflowView)
     const top = html.slice(0, html.indexOf('data-view="steps"'))
@@ -191,6 +201,6 @@ describe('the draft pane', () => {
   it('is never blank for a draft that couldn’t be made: the title says so, and Ask the team is there', () => {
     const html = draw(notDrafted as DraftedWorkflowView)
     expect(buttons(html)).toEqual(['Ask the team'])
-    expect(html).not.toContain('<p class="muted"></p>')
+    expect(text(html)).toContain('Include what starts the workflow, which app to use and the result you need.')
   })
 })

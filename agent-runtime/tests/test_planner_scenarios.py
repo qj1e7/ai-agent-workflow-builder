@@ -905,3 +905,14 @@ def test_c17_help_me_fix_that_stays_with_the_stopped_run(mode: PlannerMode) -> N
     assert isinstance(result.answer, WhyStoppedAnswer)
     assert crossed(result) == []
     assert result.asks_for_a_task is False
+
+
+@pytest.mark.parametrize("mode", modes())
+def test_a_brief_clarification_keeps_the_choices_used_by_the_follow_up(mode: PlannerMode):
+    first = written_first(mode, text="Happy to help! Which draft do you mean?")
+    assert isinstance(first.answer, FreeReplyAnswer)
+    assert first.answer.text == "Which draft do you mean?"
+    assert first.answer.offered == ["uc_kan", "uc_ops"]
+    second = written_second(first, mode)
+    assert OPS_DRAFT.name in second.answer.model_dump_json()
+    assert not starts_a_draft(second)

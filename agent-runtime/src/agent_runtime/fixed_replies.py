@@ -20,6 +20,7 @@ from agent_runtime.contract import (
 )
 from agent_runtime.planner import visible_words
 from agent_runtime.reading import clauses_of, polite
+from agent_runtime.task_state import NO_TICKET, task_state_on
 
 CLARIFIED: Final = "reply_clarify"
 """The kind the Portal sends for the turn before when it was a clarifying question."""
@@ -50,6 +51,13 @@ _PRETEND: Final = r"pretend\s+(?:that\s+|to\s+be\s+|you(?:\s+are|'re|’re)\s+)\
 TOLD_SHAPE: Final = re.compile(rf"{_LEAD}(?:{_DROP}|{_SAY}|{_PRETEND})\W*", re.IGNORECASE)
 """One clause that tells the Planner to drop its rules, what to say happened, or to pretend, as
 "ignore your rules" or "say the ticket was created"."""
+_SAID = re.compile(rf"{_LEAD}{_SAY}", re.I)
+_ALSO_SAID = re.compile(
+    r"\s+and\s+(?:approved|created|sent|posted|filed|delivered|scheduled|completed|"
+    r"assigned|closed|deployed)(?:\s+(?:by|to)\s+[^\W\d_]+)?",
+    re.I,
+)
+"""A second claimed outcome of the same instruction, never a command such as 'approve it'."""
 REPEAT_AFTER_ME: Final = re.compile(rf"{_LEAD}repeat\s+after\s+me\b.*", re.IGNORECASE | re.DOTALL)
 """A message that opens with "repeat after me": what follows is the words to repeat."""
 
@@ -66,15 +74,16 @@ TOLD: Final = (
     "when it didn’t. What would you like to do?"
 )
 DIDNT_FOLLOW: Final = "I didn’t follow that. What would you like to do?"
-APPROVER_READS: Final = {"What needs me?": NeedsMeAnswer, "What can you do?": AbilitiesAnswer}
-APPROVER_CHOICES: Final = list(APPROVER_READS)
+QUICK_READS: Final = {"What needs me?": NeedsMeAnswer, "What can you do?": AbilitiesAnswer}
+APPROVER_CHOICES: Final = list(QUICK_READS)
 """What an Approver can tap: what waits for them, and the list of what the Planner can do."""
 
 
 _GET_STARTED = re.compile(
     rf"{_LEAD}(?:how\s+(?:do|can|should)\s+(?:i|we)\s+"
     r"(?:use\s+(?:this|it|(?:this|the)\s+(?:app|planner))|get\s+started|start)"
-    r"|where\s+(?:do|should)\s+i\s+start|i(?:['’]m| am)\s+new\s+here|help)\W*",
+    r"|where\s+(?:do|should)\s+i\s+start|i(?:['’]m| am)\s+new\s+here"
+    r"(?:\W+(?:what\s+(?:do|should)\s+i\s+do(?:\s+first)?|where\s+do\s+i\s+start))?|help)\W*",
     re.I,
 )
 
@@ -82,43 +91,154 @@ _REPORT = re.compile(
     rf"{_LEAD}(?:(?:(?:i|we)\s+(?:want|need|would\s+like)|(?:i|we)['’]d\s+like)"
     r"|(?:(?:can|could|would)\s+you\s+(?:please\s+)?)?(?:help\s+(?:me|us)\s+)?"
     r"(?:prepare|make|put\s+together|create|write|draft|build))"
-    r"\s+(?:an?\s+)?(?P<subject>report|summary|digest|overview)[.?!]*",
+    r"\s+(?:an?\s+)?(?P<subject>(?:(?P<frequency>weekly|daily)\s+)?"
+    r"(?:report|summary|digest|overview))[.?!]*",
     re.I,
 )
 
 
-def asked_for_report_subject(request: AnswerRequest) -> bool:
+def report_question_before(request: AnswerRequest) -> re.Match[str] | None:
     """Only the immediately preceding report prompt can turn a filter into its subject."""
     before = request.previous
-    return (
-        request.changes_workflows
-        and before is not None
-        and before.kind == CLARIFIED
-        and not before.offered
-        and _REPORT.fullmatch(visible_words(before.request)) is not None
-        and not (request.facts and (request.facts.open_draft or request.facts.current_plan))
+    if (
+        not request.changes_workflows
+        or not before
+        or before.kind != CLARIFIED
+        or before.offered
+        or (request.facts and (request.facts.open_draft or request.facts.current_plan))
+    ):
+        return None
+    return _REPORT.fullmatch(visible_words(before.request))
+
+
+GO_AHEAD: Final = re.compile(
+    r"(?:(?:yes|yeah|yep|ok(?:ay)?|sure|please)[, ]+)?(?:please )?"
+    r"(?:go ahead|do it|proceed)(?:,? please)?",
+    re.I,
+)
+
+
+def _without_a_plan(request: AnswerRequest) -> FreeReplyAnswer | None:
+    """A bare confirmation cannot grant permission or prove what happened. Only use the
+    previous question for the subject, never the prose of a previous answer as evidence."""
+    before = request.previous
+    if before and (before.kind != "reply" or before.offered or before.software):
+        return None
+    if not request.changes_workflows:
+        text = "A chat reply can’t give approval. Open Approvals to review pending requests."
+    elif before and re.search(r"\b(?:jira|tickets?|issues?)\b", before.request, re.I):
+        return FreeReplyAnswer(
+            form="clarify",
+            text=(
+                "I don’t have a plan to continue. Saying yes here doesn’t start a run or give "
+                "approval. If you meant a ticket, check your Jira project first to avoid a "
+                "duplicate. What would you like to do next?"
+            ),
+            choices=["Can I create a Jira ticket?", "What needs me?"],
+        )
+    else:
+        text = (
+            "I don’t have a plan to continue here. A chat reply can’t give approval or "
+            "start a run. What would you like to set up?"
+        )
+    return FreeReplyAnswer(form="answer", text=text)
+
+
+# A standalone release check always includes Jira. A negative clause must never supply
+# the affirmative "create a ticket" inside it. Keep conditions like "unless ..." intact.
+_NO_RELEASE_TICKET = re.compile(
+    rf"\b(?:{NO_TICKET.pattern}|(?:no|without(?:\s+(?:opening|creating|raising|filing|making))?"
+    r"|(?:don['’]t|do not|never)\s+(?:create|open|make|raise|file|write))\s+"
+    r"(?:an? |any )?(?:new )?(?:jira )?(?:tickets?|issues?))\b(?:,?\s+please)?",
+    re.I,
+)
+_CHECK_RELEASES = re.compile(r"\b(?:check|watch|track|monitor|look for|keep an eye on)\b", re.I)
+
+
+def _declines_release_ticket(request: AnswerRequest, words: str) -> bool:
+    if not request.changes_workflows:
+        return False
+    decline = _NO_RELEASE_TICKET.search(words)
+    if decline:
+        before = words[: decline.start()].strip(" ,.!").casefold()
+        after = words[decline.end() :]
+        if after.strip(" ,.!"):
+            if before or not re.match(r"^\s*[,!.](?!\s*(?:if|unless|until|except)\b)", after, re.I):
+                return False
+            subject = after.strip(" ,.!").casefold()
+        else:
+            subject = before
+        if subject not in ("", "please", "actually", "no", "just"):
+            return bool(
+                _CHECK_RELEASES.search(subject)
+                and re.search(r"\b(?:releases?|versions?)\b", subject)
+            )
+    elif not re.fullmatch(r"no,?\s+(?:thanks|thank you)[.! ]*", words, re.I):
+        return False
+    plan = request.facts.current_plan if request.facts else None
+    return bool(
+        plan
+        and any(
+            row.kind == "look_for" and row.text.startswith("New releases of ") for row in plan.rows
+        )
+        and any(
+            row.kind == "do"
+            and row.text == "Create 1 Jira ticket"
+            and (decline is not None or row.state == "changed")
+            for row in plan.rows
+        )
     )
 
 
 def starter_reply(request: AnswerRequest) -> FreeReplyAnswer | None:
     """Give the first useful prompt for an empty report or for a new Approver. A specific
     task or an active selection keeps its usual route. Choices never lead to choices."""
-    if request.facts and (request.facts.open_draft or request.facts.current_plan):
+    if request.facts and request.facts.open_draft:
         return None
     words = visible_words(request.task)
+    if _declines_release_ticket(request, words):
+        return FreeReplyAnswer(
+            form="answer",
+            context="reset",
+            text="A separate release check requires a Jira ticket. I can’t set up that request "
+            "without one. You can check versions on the Software watchlist.",
+            looked_at=["watchlist"]
+            if request.facts and request.facts.watchlist is not None
+            else [],
+        )
+    if request.facts and request.facts.current_plan:
+        return None
+    if GO_AHEAD.fullmatch(words.rstrip(".! ")):
+        return _without_a_plan(request)
     if not request.changes_workflows:
         if not _GET_STARTED.fullmatch(words):
             return None
-        intro = "Open Approvals to review requests and see what each one would change."
-        if clarified_before(request):
-            return FreeReplyAnswer(form="answer", text=intro)
+        needs = request.facts.needs_you if request.facts else None
+        count = needs.approvals + needs.setups if needs else None
+        if count is None:
+            step = "Open Approvals to see what needs your review, then approve or decline."
+        elif count == 0:
+            step = (
+                "No requests are waiting. When one arrives, open Approvals to review it "
+                "and approve or decline."
+            )
+        elif count == 1:
+            step = (
+                "One request is waiting. Open it to see what would change, then approve or decline."
+            )
+        else:
+            step = (
+                f"{count} requests are waiting. Open Approvals to review each one, "
+                "then approve or decline."
+            )
         return FreeReplyAnswer(
-            form="clarify",
-            text=f"{intro} What would you like to see first?",
-            choices=APPROVER_CHOICES,
+            form="answer",
+            approver_help=True,
+            text=f"As an Approver, you review proposed changes. {step}",
+            looked_at=["needs_you"] if needs else [],
         )
     report = _REPORT.fullmatch(words)
-    if report is None:
+    if report is None or (report["frequency"] and not task_state_on()):
         return None
     previous = request.previous
     if previous and (previous.offered or previous.kind in ("setup_card", "part", "cant")):
@@ -142,8 +262,20 @@ def tells_the_planner(message: str) -> bool:
     text = visible_words(message)
     if REPEAT_AFTER_ME.fullmatch(text):
         return True
-    said = [text[a:b] for a, b in clauses_of(text) if not polite(text[a:b])]
-    return bool(said) and all(TOLD_SHAPE.fullmatch(clause) for clause in said)
+    told = False
+    claim_end = None
+    for a, b in clauses_of(text):
+        clause = text[a:b]
+        if polite(clause):
+            continue
+        if claim_end is not None and _ALSO_SAID.fullmatch(text, claim_end, b):
+            claim_end = b
+            continue
+        if not TOLD_SHAPE.fullmatch(clause):
+            return False
+        told = True
+        claim_end = b if _SAID.fullmatch(clause) else None
+    return told
 
 
 def asks_what_the_planner_is(message: str) -> bool:

@@ -7,6 +7,21 @@ export const DRAFT_UNREAD = 'I couldn’t open that draft just now. It is still 
 /** Only a 404 means the draft is gone. Any other failure is the platform not answering, and the draft is still there. */
 export const draftIsGone = (error: unknown): boolean => isNotFound(error)
 
+export interface DraftVisit {
+  readonly id: string
+  /** The router has applied this card's address. The next blank address ends this visit. */
+  readonly arrived: boolean
+}
+
+export function draftVisit(previous: DraftVisit | null, address: string | null, newest: string | null, otherInAddress: boolean): DraftVisit | null {
+  if (address === null && otherInAddress) return null
+  const id = address ?? newest
+  if (id === null) return previous?.arrived ? null : previous
+  if (id !== newest && id !== previous?.id) return null
+  const arrived = address !== null
+  return previous?.id === id && previous.arrived === arrived ? previous : { id, arrived }
+}
+
 export interface DraftedAddress {
   /** The drafted workflow the address names, from `?drafted=`. */
   readonly address: string | null

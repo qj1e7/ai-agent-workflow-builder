@@ -1,6 +1,7 @@
 """agent-runtime's metrics page (ADR 0073, sections 2 and 3)."""
 
 import itertools
+import os
 import socket
 import subprocess
 import sys
@@ -125,7 +126,11 @@ def test_the_started_service_answers_both_ports_and_each_only_its_own():
         f"serve.API_PORT = {api}; serve.METRICS_PORT = metrics.METRICS_PORT = {page};"
         "serve.main()"
     )
-    running = subprocess.Popen([sys.executable, "-c", start], env=WITH_METRICS)
+    env = WITH_METRICS.copy()
+    if sys.platform == "win32":
+        # Windows needs SystemRoot to initialise Winsock in the isolated child.
+        env["SYSTEMROOT"] = os.environ["SYSTEMROOT"]
+    running = subprocess.Popen([sys.executable, "-c", start], env=env)
     try:
         _until_up(f"http://127.0.0.1:{api}/healthz")
         assert httpx.get(f"http://127.0.0.1:{api}/v1/agents").status_code == 200

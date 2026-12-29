@@ -4,6 +4,7 @@ where it is /contracts."""
 
 import json
 from pathlib import Path
+from threading import Event
 from typing import Any
 
 import pytest
@@ -171,6 +172,58 @@ def test_after_three_times_back_the_answer_is_i_couldn_t_draft_that(catalogue: C
     assert (result.why, result.message, result.turns) == ("gave_up", COULDNT_DRAFT, 4)
     assert len(result.sent_back) == 4
     assert len(chat.script) == 1  # The fifth plan was never asked for.
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Book a meeting room every Monday",
+        "Build a manual workflow to book a meeting room for Friday",
+        "Every Friday at 9am, find an available desk",
+    ],
+)
+def test_a_reservation_without_a_system_asks_for_it_without_a_model(
+    catalogue: Catalogue, words: str
+):
+    result, draft = drafting(request(words), no_model, catalogue)
+    assert isinstance(result, WorkflowNotDrafted)
+    assert result.why == "needs_input" and result.turns == 0
+    assert result.missing == "booking_system"
+    assert "Which booking system" in result.message and result.message.count("?") == 1
+    assert result.instead is None and not draft.tools
+
+
+@pytest.mark.parametrize(
+    "words",
+    [
+        "Book a meeting room every Monday using the office calendar",
+        "Book a meeting room every Monday and tell the team",
+        "Find a room in the bookings spreadsheet every week",
+    ],
+)
+def test_booking_details_or_another_step_go_to_the_normal_drafter(catalogue: Catalogue, words: str):
+    chat = scripted(AIMessage(content="What time should I use?"))
+    result = draft_workflow(request(words), lambda _: chat, catalogue)
+    assert isinstance(result, WorkflowNotDrafted)
+    assert result.why == "no_tool_call" and result.turns == 1
+    assert result.missing is None
+    assert "What time" in result.message
+
+
+def test_an_existing_plan_or_a_repair_never_stops_on_a_missing_booking_system(
+    catalogue: Catalogue,
+):
+    original = draft_workflow(request(), lambda _: scripted(submit(GOOD, 1)), catalogue)
+    assert isinstance(original, WorkflowDrafted)
+    booking = request("Book a meeting room every Monday")
+    edit = booking.model_copy(update={"current": original.plan})
+    for task, prompt in [(edit, None), (booking, "Repair the current plan.")]:
+        result, _ = drafting(
+            task, lambda _: scripted(AIMessage(content="Which room?")), catalogue, asked=prompt
+        )
+        assert isinstance(result, WorkflowNotDrafted) and result.turns == 1
+    stopped, _ = drafting(booking, no_model, catalogue, go_on=lambda: False)
+    assert isinstance(stopped, WorkflowNotDrafted) and stopped.why == "too_long"
 
 
 def test_a_turn_with_no_tool_call_ends_the_draft(catalogue: Catalogue):
@@ -395,6 +448,34 @@ def test_a_turn_is_not_tried_again_once_the_draft_is_out_of_time(catalogue: Cata
     assert waits == []
 
 
+def test_disconnect_during_a_retry_pause_stops_the_next_call(catalogue: Catalogue):
+    chat = scripted(RuntimeError("dropped"), submit(GOOD, 2))
+    stopped = Event()
+    drafting(
+        request(),
+        lambda _: chat,
+        catalogue,
+        go_on=lambda: not stopped.is_set(),
+        sleep=lambda _: stopped.set(),
+    )
+    assert len(chat.calls) == 1
+
+
+def test_disconnect_during_a_model_turn_skips_the_requested_tools(catalogue: Catalogue):
+    chat = scripted(asks(call("find_blocks", {"words": "private"}, "one")))
+    stopped = Event()
+    chat.on_call = stopped.set
+    stages: list[str] = []
+    drafting(
+        request(),
+        lambda _: chat,
+        catalogue,
+        go_on=lambda: not stopped.is_set(),
+        report=stages.append,
+    )
+    assert len(chat.calls) == 1 and not stages
+
+
 def test_a_refused_key_ends_the_draft_without_a_second_try(catalogue: Catalogue):
     refused = type("Refused", (Exception,), {"status_code": 401})
     waits: list[float] = []
@@ -571,6 +652,71 @@ def test_the_route_drafts_on_the_drafter_s_model_through_the_planner_s_connectio
     assert isinstance(result, WorkflowDrafted)
     assert [a.model for a in asked] == [DEFAULT_DRAFTER_MODEL]
     assert asked[0].base_url == ACCESS.base_url
+
+
+STREAM = {"Accept": "application/x-ndjson"}
+
+
+def test_stream_reports_only_executed_stages_and_one_private_checked_answer():
+    chat = scripted(
+        asks(call("find_blocks", {"words": "private search"}, "one")),
+        asks(call("find_blocks", {"words": "another search"}, "two")),
+        submit(INVENTED, 3),
+        submit(GOOD, 4),
+    )
+    client = app(chat, {"N8N_CATALOGUE": str(CATALOGUE)}, [])
+    response = client.post("/v1/workflows/draft", json=body(), headers=STREAM)
+
+    assert response.headers["content-type"] == "application/x-ndjson"
+    assert response.content.endswith(b"\n")
+    *stages, final = [json.loads(line) for line in response.iter_lines()]
+    assert stages == [
+        {"stage": "reading_request"},
+        {"stage": "searching_catalogue"},
+        {"stage": "checking_plan"},
+    ]
+    assert final.keys() == {"result", "calls"} and final["calls"] == "answered"
+    result = workflow_draft_result_adapter.validate_python(final["result"])
+    assert isinstance(result, WorkflowDrafted) and result.turns == 4
+    assert result.plan.name == GOOD["name"] and len(result.sent_back) == 1
+
+
+def test_booking_question_skips_the_catalogue_and_keeps_legacy_json_unchanged():
+    chat = scripted()
+    client = app(chat, {"N8N_CATALOGUE": str(CATALOGUE)}, [])
+    booking = body("Book a meeting room every Monday")
+    legacy = client.post("/v1/workflows/draft", json=booking).json()
+    assert legacy["why"] == "needs_input" and "missing" not in legacy
+    response = client.post("/v1/workflows/draft", json=booking, headers=STREAM)
+    assert [json.loads(line) for line in response.iter_lines()] == [
+        {"stage": "reading_request"},
+        {"result": {**legacy, "missing": "booking_system"}, "calls": None},
+    ]
+    assert chat.calls == []
+
+
+def test_a_models_question_or_invalid_tool_does_not_create_a_pending_question_or_stage():
+    chat = scripted(
+        asks(call("find_blocks", {}, "one"), call("submit_plan", {}, "two")),
+        AIMessage(content="Which booking system should the workflow use?"),
+    )
+    client = app(chat, {"N8N_CATALOGUE": str(CATALOGUE)}, [])
+    response = client.post("/v1/workflows/draft", json=body(), headers=STREAM)
+    *stages, final = [json.loads(line) for line in response.iter_lines()]
+    assert stages == [{"stage": "reading_request"}]
+    assert final["result"]["why"] == "no_tool_call" and final["result"]["missing"] is None
+    assert final["calls"] == "answered"
+
+
+def test_worker_refusal_says_only_the_connection_state_and_the_safe_problem():
+    refused = type("Refused", (Exception,), {"status_code": 401})
+    chat = scripted(refused("private provider message"))
+    client = app(chat, {"N8N_CATALOGUE": str(CATALOGUE)}, [])
+    response = client.post("/v1/workflows/draft", json=body(), headers=STREAM)
+    *stages, final = [json.loads(line) for line in response.iter_lines()]
+    assert stages == [{"stage": "reading_request"}]
+    assert final["result"]["reason"] == final["calls"] == "key_refused"
+    assert "private provider message" not in response.text
 
 
 def test_drafter_model_names_another_model():

@@ -1,0 +1,1052 @@
+{
+  "measurement": "Chrome desktop at 1440 by 900 with local practice services. Milliseconds from Enter to the second animation frame after the expected reply appeared. Three warm-up turns then ten rounds of six schedule follow-ups per chat. Nearest-rank percentiles. Machine load varied by run.",
+  "runs": [
+    {
+      "run": "Initial local run under load",
+      "summary": {
+        "count": 60,
+        "median_ms": 696,
+        "p95_ms": 1318,
+        "max_ms": 1544
+      },
+      "by_turn_type": {
+        "day": {
+          "count": 10,
+          "median_ms": 670,
+          "p95_ms": 1318,
+          "max_ms": 1318
+        },
+        "earlier": {
+          "count": 10,
+          "median_ms": 705,
+          "p95_ms": 1544,
+          "max_ms": 1544
+        },
+        "later": {
+          "count": 10,
+          "median_ms": 652,
+          "p95_ms": 928,
+          "max_ms": 928
+        },
+        "preview": {
+          "count": 10,
+          "median_ms": 651,
+          "p95_ms": 963,
+          "max_ms": 963
+        },
+        "question": {
+          "count": 10,
+          "median_ms": 687,
+          "p95_ms": 1279,
+          "max_ms": 1279
+        },
+        "stale": {
+          "count": 10,
+          "median_ms": 773,
+          "p95_ms": 1502,
+          "max_ms": 1502
+        }
+      },
+      "turns": [
+        {
+          "turn": 4,
+          "type": "day",
+          "ms": 741
+        },
+        {
+          "turn": 5,
+          "type": "question",
+          "ms": 658
+        },
+        {
+          "turn": 6,
+          "type": "later",
+          "ms": 652
+        },
+        {
+          "turn": 7,
+          "type": "stale",
+          "ms": 715
+        },
+        {
+          "turn": 8,
+          "type": "preview",
+          "ms": 689
+        },
+        {
+          "turn": 9,
+          "type": "earlier",
+          "ms": 1544
+        },
+        {
+          "turn": 10,
+          "type": "day",
+          "ms": 670
+        },
+        {
+          "turn": 11,
+          "type": "question",
+          "ms": 1279
+        },
+        {
+          "turn": 12,
+          "type": "later",
+          "ms": 617
+        },
+        {
+          "turn": 13,
+          "type": "stale",
+          "ms": 784
+        },
+        {
+          "turn": 14,
+          "type": "preview",
+          "ms": 579
+        },
+        {
+          "turn": 15,
+          "type": "earlier",
+          "ms": 608
+        },
+        {
+          "turn": 16,
+          "type": "day",
+          "ms": 988
+        },
+        {
+          "turn": 17,
+          "type": "question",
+          "ms": 625
+        },
+        {
+          "turn": 18,
+          "type": "later",
+          "ms": 686
+        },
+        {
+          "turn": 19,
+          "type": "stale",
+          "ms": 807
+        },
+        {
+          "turn": 20,
+          "type": "preview",
+          "ms": 479
+        },
+        {
+          "turn": 21,
+          "type": "earlier",
+          "ms": 705
+        },
+        {
+          "turn": 22,
+          "type": "day",
+          "ms": 476
+        },
+        {
+          "turn": 23,
+          "type": "question",
+          "ms": 807
+        },
+        {
+          "turn": 24,
+          "type": "later",
+          "ms": 613
+        },
+        {
+          "turn": 25,
+          "type": "stale",
+          "ms": 1502
+        },
+        {
+          "turn": 26,
+          "type": "preview",
+          "ms": 760
+        },
+        {
+          "turn": 27,
+          "type": "earlier",
+          "ms": 1515
+        },
+        {
+          "turn": 28,
+          "type": "day",
+          "ms": 679
+        },
+        {
+          "turn": 29,
+          "type": "question",
+          "ms": 832
+        },
+        {
+          "turn": 30,
+          "type": "later",
+          "ms": 767
+        },
+        {
+          "turn": 31,
+          "type": "stale",
+          "ms": 773
+        },
+        {
+          "turn": 32,
+          "type": "preview",
+          "ms": 483
+        },
+        {
+          "turn": 33,
+          "type": "earlier",
+          "ms": 1029
+        },
+        {
+          "turn": 34,
+          "type": "day",
+          "ms": 661
+        },
+        {
+          "turn": 35,
+          "type": "question",
+          "ms": 558
+        },
+        {
+          "turn": 36,
+          "type": "later",
+          "ms": 730
+        },
+        {
+          "turn": 37,
+          "type": "stale",
+          "ms": 810
+        },
+        {
+          "turn": 38,
+          "type": "preview",
+          "ms": 802
+        },
+        {
+          "turn": 39,
+          "type": "earlier",
+          "ms": 654
+        },
+        {
+          "turn": 40,
+          "type": "day",
+          "ms": 559
+        },
+        {
+          "turn": 41,
+          "type": "question",
+          "ms": 769
+        },
+        {
+          "turn": 42,
+          "type": "later",
+          "ms": 539
+        },
+        {
+          "turn": 43,
+          "type": "stale",
+          "ms": 592
+        },
+        {
+          "turn": 44,
+          "type": "preview",
+          "ms": 427
+        },
+        {
+          "turn": 45,
+          "type": "earlier",
+          "ms": 540
+        },
+        {
+          "turn": 46,
+          "type": "day",
+          "ms": 603
+        },
+        {
+          "turn": 47,
+          "type": "question",
+          "ms": 500
+        },
+        {
+          "turn": 48,
+          "type": "later",
+          "ms": 626
+        },
+        {
+          "turn": 49,
+          "type": "stale",
+          "ms": 452
+        },
+        {
+          "turn": 50,
+          "type": "preview",
+          "ms": 807
+        },
+        {
+          "turn": 51,
+          "type": "earlier",
+          "ms": 848
+        },
+        {
+          "turn": 52,
+          "type": "day",
+          "ms": 941
+        },
+        {
+          "turn": 53,
+          "type": "question",
+          "ms": 687
+        },
+        {
+          "turn": 54,
+          "type": "later",
+          "ms": 754
+        },
+        {
+          "turn": 55,
+          "type": "stale",
+          "ms": 1030
+        },
+        {
+          "turn": 56,
+          "type": "preview",
+          "ms": 651
+        },
+        {
+          "turn": 57,
+          "type": "earlier",
+          "ms": 529
+        },
+        {
+          "turn": 58,
+          "type": "day",
+          "ms": 1318
+        },
+        {
+          "turn": 59,
+          "type": "question",
+          "ms": 951
+        },
+        {
+          "turn": 60,
+          "type": "later",
+          "ms": 928
+        },
+        {
+          "turn": 61,
+          "type": "stale",
+          "ms": 696
+        },
+        {
+          "turn": 62,
+          "type": "preview",
+          "ms": 963
+        },
+        {
+          "turn": 63,
+          "type": "earlier",
+          "ms": 870
+        }
+      ]
+    },
+    {
+      "run": "a2858c6c",
+      "summary": {
+        "count": 60,
+        "median_ms": 243,
+        "p95_ms": 556,
+        "max_ms": 872
+      },
+      "by_turn_type": {
+        "day": {
+          "count": 10,
+          "median_ms": 300,
+          "p95_ms": 872,
+          "max_ms": 872
+        },
+        "earlier": {
+          "count": 10,
+          "median_ms": 225,
+          "p95_ms": 682,
+          "max_ms": 682
+        },
+        "later": {
+          "count": 10,
+          "median_ms": 252,
+          "p95_ms": 482,
+          "max_ms": 482
+        },
+        "preview": {
+          "count": 10,
+          "median_ms": 196,
+          "p95_ms": 514,
+          "max_ms": 514
+        },
+        "question": {
+          "count": 10,
+          "median_ms": 267,
+          "p95_ms": 531,
+          "max_ms": 531
+        },
+        "stale": {
+          "count": 10,
+          "median_ms": 207,
+          "p95_ms": 565,
+          "max_ms": 565
+        }
+      },
+      "turns": [
+        {
+          "turn": 4,
+          "type": "day",
+          "ms": 300
+        },
+        {
+          "turn": 5,
+          "type": "question",
+          "ms": 176
+        },
+        {
+          "turn": 6,
+          "type": "later",
+          "ms": 398
+        },
+        {
+          "turn": 7,
+          "type": "stale",
+          "ms": 565
+        },
+        {
+          "turn": 8,
+          "type": "preview",
+          "ms": 514
+        },
+        {
+          "turn": 9,
+          "type": "earlier",
+          "ms": 682
+        },
+        {
+          "turn": 10,
+          "type": "day",
+          "ms": 556
+        },
+        {
+          "turn": 11,
+          "type": "question",
+          "ms": 432
+        },
+        {
+          "turn": 12,
+          "type": "later",
+          "ms": 430
+        },
+        {
+          "turn": 13,
+          "type": "stale",
+          "ms": 311
+        },
+        {
+          "turn": 14,
+          "type": "preview",
+          "ms": 200
+        },
+        {
+          "turn": 15,
+          "type": "earlier",
+          "ms": 223
+        },
+        {
+          "turn": 16,
+          "type": "day",
+          "ms": 370
+        },
+        {
+          "turn": 17,
+          "type": "question",
+          "ms": 122
+        },
+        {
+          "turn": 18,
+          "type": "later",
+          "ms": 169
+        },
+        {
+          "turn": 19,
+          "type": "stale",
+          "ms": 194
+        },
+        {
+          "turn": 20,
+          "type": "preview",
+          "ms": 229
+        },
+        {
+          "turn": 21,
+          "type": "earlier",
+          "ms": 449
+        },
+        {
+          "turn": 22,
+          "type": "day",
+          "ms": 872
+        },
+        {
+          "turn": 23,
+          "type": "question",
+          "ms": 531
+        },
+        {
+          "turn": 24,
+          "type": "later",
+          "ms": 482
+        },
+        {
+          "turn": 25,
+          "type": "stale",
+          "ms": 192
+        },
+        {
+          "turn": 26,
+          "type": "preview",
+          "ms": 196
+        },
+        {
+          "turn": 27,
+          "type": "earlier",
+          "ms": 225
+        },
+        {
+          "turn": 28,
+          "type": "day",
+          "ms": 255
+        },
+        {
+          "turn": 29,
+          "type": "question",
+          "ms": 166
+        },
+        {
+          "turn": 30,
+          "type": "later",
+          "ms": 252
+        },
+        {
+          "turn": 31,
+          "type": "stale",
+          "ms": 197
+        },
+        {
+          "turn": 32,
+          "type": "preview",
+          "ms": 214
+        },
+        {
+          "turn": 33,
+          "type": "earlier",
+          "ms": 239
+        },
+        {
+          "turn": 34,
+          "type": "day",
+          "ms": 245
+        },
+        {
+          "turn": 35,
+          "type": "question",
+          "ms": 189
+        },
+        {
+          "turn": 36,
+          "type": "later",
+          "ms": 462
+        },
+        {
+          "turn": 37,
+          "type": "stale",
+          "ms": 411
+        },
+        {
+          "turn": 38,
+          "type": "preview",
+          "ms": 288
+        },
+        {
+          "turn": 39,
+          "type": "earlier",
+          "ms": 249
+        },
+        {
+          "turn": 40,
+          "type": "day",
+          "ms": 135
+        },
+        {
+          "turn": 41,
+          "type": "question",
+          "ms": 350
+        },
+        {
+          "turn": 42,
+          "type": "later",
+          "ms": 243
+        },
+        {
+          "turn": 43,
+          "type": "stale",
+          "ms": 492
+        },
+        {
+          "turn": 44,
+          "type": "preview",
+          "ms": 180
+        },
+        {
+          "turn": 45,
+          "type": "earlier",
+          "ms": 225
+        },
+        {
+          "turn": 46,
+          "type": "day",
+          "ms": 163
+        },
+        {
+          "turn": 47,
+          "type": "question",
+          "ms": 342
+        },
+        {
+          "turn": 48,
+          "type": "later",
+          "ms": 237
+        },
+        {
+          "turn": 49,
+          "type": "stale",
+          "ms": 126
+        },
+        {
+          "turn": 50,
+          "type": "preview",
+          "ms": 160
+        },
+        {
+          "turn": 51,
+          "type": "earlier",
+          "ms": 249
+        },
+        {
+          "turn": 52,
+          "type": "day",
+          "ms": 494
+        },
+        {
+          "turn": 53,
+          "type": "question",
+          "ms": 317
+        },
+        {
+          "turn": 54,
+          "type": "later",
+          "ms": 240
+        },
+        {
+          "turn": 55,
+          "type": "stale",
+          "ms": 207
+        },
+        {
+          "turn": 56,
+          "type": "preview",
+          "ms": 160
+        },
+        {
+          "turn": 57,
+          "type": "earlier",
+          "ms": 203
+        },
+        {
+          "turn": 58,
+          "type": "day",
+          "ms": 526
+        },
+        {
+          "turn": 59,
+          "type": "question",
+          "ms": 267
+        },
+        {
+          "turn": 60,
+          "type": "later",
+          "ms": 297
+        },
+        {
+          "turn": 61,
+          "type": "stale",
+          "ms": 236
+        },
+        {
+          "turn": 62,
+          "type": "preview",
+          "ms": 157
+        },
+        {
+          "turn": 63,
+          "type": "earlier",
+          "ms": 211
+        }
+      ]
+    },
+    {
+      "run": "b75b202c",
+      "summary": {
+        "count": 60,
+        "median_ms": 204,
+        "p95_ms": 439,
+        "max_ms": 851
+      },
+      "by_turn_type": {
+        "day": {
+          "count": 10,
+          "median_ms": 204,
+          "p95_ms": 540,
+          "max_ms": 540
+        },
+        "earlier": {
+          "count": 10,
+          "median_ms": 195,
+          "p95_ms": 851,
+          "max_ms": 851
+        },
+        "later": {
+          "count": 10,
+          "median_ms": 186,
+          "p95_ms": 229,
+          "max_ms": 229
+        },
+        "preview": {
+          "count": 10,
+          "median_ms": 264,
+          "p95_ms": 341,
+          "max_ms": 341
+        },
+        "question": {
+          "count": 10,
+          "median_ms": 211,
+          "p95_ms": 370,
+          "max_ms": 370
+        },
+        "stale": {
+          "count": 10,
+          "median_ms": 148,
+          "p95_ms": 403,
+          "max_ms": 403
+        }
+      },
+      "turns": [
+        {
+          "turn": 4,
+          "type": "day",
+          "ms": 111
+        },
+        {
+          "turn": 5,
+          "type": "question",
+          "ms": 222
+        },
+        {
+          "turn": 6,
+          "type": "later",
+          "ms": 146
+        },
+        {
+          "turn": 7,
+          "type": "stale",
+          "ms": 230
+        },
+        {
+          "turn": 8,
+          "type": "preview",
+          "ms": 283
+        },
+        {
+          "turn": 9,
+          "type": "earlier",
+          "ms": 851
+        },
+        {
+          "turn": 10,
+          "type": "day",
+          "ms": 540
+        },
+        {
+          "turn": 11,
+          "type": "question",
+          "ms": 370
+        },
+        {
+          "turn": 12,
+          "type": "later",
+          "ms": 194
+        },
+        {
+          "turn": 13,
+          "type": "stale",
+          "ms": 166
+        },
+        {
+          "turn": 14,
+          "type": "preview",
+          "ms": 264
+        },
+        {
+          "turn": 15,
+          "type": "earlier",
+          "ms": 184
+        },
+        {
+          "turn": 16,
+          "type": "day",
+          "ms": 317
+        },
+        {
+          "turn": 17,
+          "type": "question",
+          "ms": 150
+        },
+        {
+          "turn": 18,
+          "type": "later",
+          "ms": 123
+        },
+        {
+          "turn": 19,
+          "type": "stale",
+          "ms": 179
+        },
+        {
+          "turn": 20,
+          "type": "preview",
+          "ms": 302
+        },
+        {
+          "turn": 21,
+          "type": "earlier",
+          "ms": 284
+        },
+        {
+          "turn": 22,
+          "type": "day",
+          "ms": 247
+        },
+        {
+          "turn": 23,
+          "type": "question",
+          "ms": 212
+        },
+        {
+          "turn": 24,
+          "type": "later",
+          "ms": 147
+        },
+        {
+          "turn": 25,
+          "type": "stale",
+          "ms": 128
+        },
+        {
+          "turn": 26,
+          "type": "preview",
+          "ms": 158
+        },
+        {
+          "turn": 27,
+          "type": "earlier",
+          "ms": 178
+        },
+        {
+          "turn": 28,
+          "type": "day",
+          "ms": 204
+        },
+        {
+          "turn": 29,
+          "type": "question",
+          "ms": 211
+        },
+        {
+          "turn": 30,
+          "type": "later",
+          "ms": 193
+        },
+        {
+          "turn": 31,
+          "type": "stale",
+          "ms": 137
+        },
+        {
+          "turn": 32,
+          "type": "preview",
+          "ms": 197
+        },
+        {
+          "turn": 33,
+          "type": "earlier",
+          "ms": 176
+        },
+        {
+          "turn": 34,
+          "type": "day",
+          "ms": 210
+        },
+        {
+          "turn": 35,
+          "type": "question",
+          "ms": 183
+        },
+        {
+          "turn": 36,
+          "type": "later",
+          "ms": 229
+        },
+        {
+          "turn": 37,
+          "type": "stale",
+          "ms": 123
+        },
+        {
+          "turn": 38,
+          "type": "preview",
+          "ms": 186
+        },
+        {
+          "turn": 39,
+          "type": "earlier",
+          "ms": 195
+        },
+        {
+          "turn": 40,
+          "type": "day",
+          "ms": 140
+        },
+        {
+          "turn": 41,
+          "type": "question",
+          "ms": 148
+        },
+        {
+          "turn": 42,
+          "type": "later",
+          "ms": 186
+        },
+        {
+          "turn": 43,
+          "type": "stale",
+          "ms": 136
+        },
+        {
+          "turn": 44,
+          "type": "preview",
+          "ms": 341
+        },
+        {
+          "turn": 45,
+          "type": "earlier",
+          "ms": 179
+        },
+        {
+          "turn": 46,
+          "type": "day",
+          "ms": 173
+        },
+        {
+          "turn": 47,
+          "type": "question",
+          "ms": 213
+        },
+        {
+          "turn": 48,
+          "type": "later",
+          "ms": 156
+        },
+        {
+          "turn": 49,
+          "type": "stale",
+          "ms": 148
+        },
+        {
+          "turn": 50,
+          "type": "preview",
+          "ms": 333
+        },
+        {
+          "turn": 51,
+          "type": "earlier",
+          "ms": 211
+        },
+        {
+          "turn": 52,
+          "type": "day",
+          "ms": 190
+        },
+        {
+          "turn": 53,
+          "type": "question",
+          "ms": 238
+        },
+        {
+          "turn": 54,
+          "type": "later",
+          "ms": 209
+        },
+        {
+          "turn": 55,
+          "type": "stale",
+          "ms": 246
+        },
+        {
+          "turn": 56,
+          "type": "preview",
+          "ms": 264
+        },
+        {
+          "turn": 57,
+          "type": "earlier",
+          "ms": 439
+        },
+        {
+          "turn": 58,
+          "type": "day",
+          "ms": 483
+        },
+        {
+          "turn": 59,
+          "type": "question",
+          "ms": 206
+        },
+        {
+          "turn": 60,
+          "type": "later",
+          "ms": 216
+        },
+        {
+          "turn": 61,
+          "type": "stale",
+          "ms": 403
+        },
+        {
+          "turn": 62,
+          "type": "preview",
+          "ms": 228
+        },
+        {
+          "turn": 63,
+          "type": "earlier",
+          "ms": 244
+        }
+      ]
+    }
+  ]
+}

@@ -13,15 +13,22 @@ import logging
 import re
 import secrets
 from collections.abc import Callable, Collection, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field, replace
 from datetime import UTC, datetime
-from typing import Annotated, Final, Literal, Protocol, Self
+from typing import TYPE_CHECKING, Annotated, Final, Literal, Protocol, Self
 
 from pydantic import ConfigDict, Field, StringConstraints, model_validator
 from pydantic.config import JsonDict
 
 from platform_api.builder import asks
-from platform_api.builder.drafted_workflows import SAME_WORDS_WITHIN, DraftedWorkflows
+from platform_api.builder.booking import answer_booking, bare_calendar
+from platform_api.builder.discovery_store import DiscoveryConflict
+from platform_api.builder.drafted_workflows import (
+    KEY_PASTED,
+    PASTED_KEY,
+    SAME_WORDS_WITHIN,
+    DraftedWorkflows,
+)
 from platform_api.builder.drafted_workflows import Refused as DraftRefused
 from platform_api.builder.held_before import HeldBefore
 from platform_api.builder.models import (
@@ -76,6 +83,8 @@ from platform_api.orchestration import (
     CurrentPlan,
     Day,
     DidntFollowAnswer,
+    DiscoveryContext,
+    DiscoveryReading,
     DraftFact,
     EditAnswer,
     EditCant,
@@ -95,6 +104,7 @@ from platform_api.orchestration import (
     PlannerFacts,
     PreviousTurn,
     QuestionAnswer,
+    RecurringTicket,
     RefusedAnswer,
     RemoveSoftwareAnswer,
     ReplyForm,
@@ -106,6 +116,7 @@ from platform_api.orchestration import (
     TurnTrace,
     UnderstoodRow,
     WatchlistAnswer,
+    WatchlistScheduleFact,
     WatchPart,
     WhichSoftwareAnswer,
     WhyStoppedAnswer,
@@ -115,6 +126,9 @@ from platform_api.orchestration import (
 )
 from platform_api.shared import Principal, Role, may_change_settings
 from platform_api.wire import WireIn, WireModel
+
+if TYPE_CHECKING:
+    from platform_api.builder.discovery import Discovery
 
 log = logging.getLogger(__name__)
 
@@ -172,7 +186,49 @@ class PreviousIn(WireIn):
     )
 
 
+type PlanReference = Annotated[
+    str,
+    StringConstraints(pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$"),
+]
+
+
+class DiscoveryInput(WireIn):
+    """A user gesture against the plan the Operator last saw. Text stays on AnswerIn."""
+
+    plan_id: PlanReference | None = None
+    revision: int | None = Field(default=None, ge=1)
+    action: Literal[
+        "message",
+        "allow_notice",
+        "remove_notice",
+        "cancel",
+        "refresh",
+        "project",
+        "repository",
+        "schedule",
+        "general",
+    ] = Field(default_factory=lambda: "message")
+
+    @model_validator(mode="after")
+    def _reference(self) -> Self:
+        if (self.plan_id is None) != (self.revision is None):
+            raise ValueError("Send the plan and its revision together.")
+        if self.plan_id is None and self.action not in {"message", "general", "refresh"}:
+            raise ValueError("This choice needs an active plan.")
+        return self
+
+
+class EndorsePlan(WireIn):
+    """Only references. All draft inputs come from the reviewed plan on the server."""
+
+    chat: PlanReference
+    plan_id: PlanReference
+    revision: int = Field(ge=1)
+    review_id: PlanReference
+
+
 class AnswerIn(WireIn):
+    discovery: DiscoveryInput | None = Field(default=None, exclude_if=lambda value: value is None)
     text: (
         Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=2000)]
         | None
@@ -219,6 +275,12 @@ class AnswerIn(WireIn):
         description="Stop referring to the tentative plan after a local card edit, dismissal "
         "or switch. This can forget context, never supply a plan or select a draft.",
     )
+    answering: DraftFocus | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="The draft question visible when the person replied. A mismatch stops "
+        "the follow-up. Only the server can select a question.",
+    )
     drafted_id: str | None = Field(
         default=None,
         max_length=100,
@@ -232,10 +294,16 @@ class AnswerIn(WireIn):
     def _one_of_text_or_intent(self) -> Self:
         if (self.text is None) == (self.intent is None):
             raise ValueError("Send the text the person typed, or the intent they tapped, not both")
+        if self.discovery is not None and (
+            not self.text or not self.chat or self.answering or self.drafted_id or self.release_plan
+        ):
+            raise ValueError("Planning needs a message in a chat without an open draft.")
         if self.previous is not None and self.text is None:
             raise ValueError("The previous turn goes with typed text only")
         if self.drafted_id is not None and self.text is None:
             raise ValueError("The drafted workflow goes with typed text only")
+        if self.answering is not None and self.text is None:
+            raise ValueError("A draft question goes with typed text only")
         return self
 
 
@@ -404,7 +472,17 @@ ASK_BEFORE_WRITES_FIELD: Final = Field(
 
 
 class SetupCardReply(Reply):
-    model_config = ConfigDict(json_schema_extra=_may_be_absent("request", "constraints"))
+    model_config = ConfigDict(
+        json_schema_extra=_may_be_absent("request", "constraints", "chat_editable", "ticket")
+    )
+
+    chat_editable: bool | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="This single card was saved as the current plan for corrections in this chat.",
+    )
+
+    ticket: RecurringTicket | None = Field(default=None, exclude_if=lambda value: value is None)
 
     answer: Literal["setup_card"] = "setup_card"
     name: str
@@ -560,9 +638,16 @@ class FreeReply(Reply):
     """The Planner's own words for a message no other answer fits, checked before they are sent
     (ADR 0047). It changes nothing: a choice and an offer are sent as the next message."""
 
-    model_config = ConfigDict(json_schema_extra=_may_be_absent("request", "context"))
+    model_config = ConfigDict(
+        json_schema_extra=_may_be_absent("request", "context", "approver_help")
+    )
 
     answer: Literal["reply"] = "reply"
+    approver_help: Literal[True] | None = Field(
+        default=None,
+        description="Show a review link from the viewer’s current requests. Never a decision.",
+        exclude_if=lambda value: value is None,
+    )
     context: Literal["plan", "reset", "cancel_choice"] | None = Field(
         default=None,
         description="Keep the plan, dismiss just its pending choices, or start over.",
@@ -570,15 +655,15 @@ class FreeReply(Reply):
     )
     form: ReplyForm = Field(
         description="answer: a direct answer. clarify: one short question, with choices to tap. "
-        "cant: an honest can't, with offer as its button, or Ask the team when offer is null."
+        "cant: an honest limit, with an alternative or a way to request a feature."
     )
     text: str = Field(description="Plain words only, to draw as text.")
     choices: list[str] = Field(
         description="For clarify only, 2 to 4 replies to tap, each sent as the next message."
     )
     offer: ReplyOfferView | None = Field(
-        description="For cant only: the closest Ready capability. Null on a can't means the "
-        "button is Ask the team. Always null for someone who isn't an Operator."
+        description="For cant only. A relevant Ready capability, or null to request a feature. "
+        "Always null for someone who isn't an Operator."
     )
     looked_at: list[FactSection] = Field(
         description="The sections of the facts the reply used, as a question answer's are."
@@ -804,6 +889,62 @@ class DraftStartedReply(DraftAwareReply):
     )
 
 
+class DiscoveryFact(WireModel):
+    field: str
+    label: str
+    value: str
+    note: str | None = None
+
+
+class DiscoveryChoice(WireModel):
+    value: str
+    label: str
+
+
+class DiscoveryReply(Reply):
+    """One actionable question, or a new review after the platform checked every input."""
+
+    answer: Literal["discovery"] = "discovery"
+    plan_id: str
+    revision: int
+    review_id: str | None
+    name: str
+    message: str
+    question: str | None
+    why: str | None
+    field: str | None
+    blocked: bool
+    allow_notice: bool
+    can_pause: bool
+    similar: SimilarWorkflow | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="A current release check for this repository and Jira project. The new "
+        "draft would be separate and can have different timing or approval.",
+    )
+    facts: list[DiscoveryFact]
+    choices: list[DiscoveryChoice]
+    day: str | None
+    at: str | None
+    zone: str
+    schedule_preview: WatchlistScheduleFact | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
+class DiscoveryCreated(Reply):
+    """The built-in builder created one inactive use case from the endorsed plan."""
+
+    answer: Literal["discovery_created"] = "discovery_created"
+    use_case_id: str
+    name: str
+
+
+type DiscoveryResult = Annotated[
+    DiscoveryCreated | DraftStartedReply | DiscoveryReply, Field(discriminator="answer")
+]
+
+
 class OperatorsReply(Reply):
     """A change asked by someone who isn't an Operator. Only Operators set up and change
     workflows, so nothing is offered that changes anything (ADR 0043)."""
@@ -901,6 +1042,8 @@ type PlannerReply = Annotated[
     | RemoveSoftwareReply
     | ExplainReply
     | DraftStartedReply
+    | DiscoveryReply
+    | DiscoveryCreated
     | OperatorsReply
     | DecidedReply
     | DecideReply
@@ -908,6 +1051,14 @@ type PlannerReply = Annotated[
     | N8nReply,
     Field(discriminator="answer"),
 ]
+
+
+@dataclass(frozen=True)
+class TypedAnswer:
+    reply: PlannerReply
+    task: bool = False
+    parts: list[PartView] = field(default_factory=list[PartView])
+    discovery: DiscoveryReading | None = None
 
 
 class PartCheckFits(WireModel):
@@ -1277,6 +1428,24 @@ CARD_ONLY: Final[frozenset[ReplyReason]] = frozenset({"needs_the_rest", "own_tim
 a watch request's time of its own, which the Software watchlist can't give one software."""
 
 
+def _draft_parts(reply: PlannerReply, words: str, parts: list[PartView]) -> list[PartView]:
+    if not parts or any(p.mark != "cant" or p.reason != "cant_do" for p in parts):
+        return parts
+    if isinstance(reply, FreeReply) and reply.form == "cant" and not any(p.note for p in parts):
+        return []
+    if (
+        isinstance(reply, CantReply)
+        and reply.alternative is None
+        and len(reply.cant) == len(parts) == 1
+        and not reply.cant[0].unsupported
+        and not reply.cant[0].instead
+        and not reply.cant[0].system
+        and " ".join(words.split()).rstrip(".!?") == parts[0].text.rstrip(".!?")
+    ):
+        return []
+    return parts
+
+
 def left_out_of(parts: Sequence[PartView]) -> list[str]:
     """What a draft the Planner starts is set up without: each part it crossed, in the person's own
     words, as Set it up keeps them for a card from our blocks (plan 4.6). The Portal draws the same
@@ -1359,6 +1528,7 @@ def current_plan(
             restrictions=[c.text for c in reply.constraints],
             conflict=any(c.note for c in reply.constraints),
             ask_before_writes=reply.ask_before_writes,
+            ticket=reply.ticket if isinstance(reply, SetupCardReply) else None,
             partial=isinstance(reply, PartReply) or any(p.mark != "will_do" for p in reply.parts),
         )
     # An unrelated list, a refusal or a declined choice must not leave a stale ordinal
@@ -1411,6 +1581,7 @@ def task_state_of(
         offered=tuple(reply.offered) if isinstance(reply, FreeReply) else (),
         answer=words[:ANSWER_HELD] if words else None,
         plan=target or current_plan(reply, typed, plan),
+        started_here=target is not None and isinstance(reply, DraftStartedReply),
     )
 
 
@@ -1429,6 +1600,19 @@ def previous_of(read: TaskRead | None) -> PreviousIn | None:
     )
 
 
+def _plain_answer(text: str) -> FreeReply:
+    return FreeReply(
+        form="answer", text=text, choices=[], offer=None, looked_at=[], about=[], software=None
+    )
+
+
+def _stale_question() -> FreeReply:
+    return _plain_answer(
+        "That question is no longer open in this chat. Check the latest draft or tell me "
+        "what you’d like to do. Nothing was changed."
+    )
+
+
 class PlannerFront:
     def __init__(
         self,
@@ -1444,7 +1628,9 @@ class PlannerFront:
         ready_here: Collection[str] = (),
         task_states: TaskStates | None = None,
         approval_control: ApprovalControl | None = None,
+        discovery: Discovery | None = None,
     ) -> None:
+        self.discovery = discovery
         self._drafted = drafted
         self._task_states = task_states
         """The chats' task states, with PLANNER_TASK_STATE on (ADR 0083). None while it is off,
@@ -1478,9 +1664,23 @@ class PlannerFront:
         next state. An offline answer leaves it as it was, so Try again still follows the task
         (C10). The Portal's trace_id is still read for the typed-again flag, which is signed for
         the person, so it can flag only their own turn."""
+        if body.discovery is not None:
+            if self.discovery is None or self._task_states is None or not key:
+                raise DiscoveryConflict
+            if Role.OPERATOR not in viewer.roles:
+                return OperatorsReply()
+            if not self.discovery.offered_to(viewer):
+                raise DiscoveryConflict
+            if body.text and PASTED_KEY.search(body.text) and not body.discovery.plan_id:
+                # A correction with a pasted key stays on its previous plan. An
+                # opening with a key never reaches the interpreter or task state.
+                return _plain_answer(KEY_PASTED)
+        elif self.discovery and body.chat and body.text and Role.OPERATOR in viewer.roles:
+            await self.discovery.require_reference(viewer, body.chat)
         if (
             key is not None
             and body.text is not None
+            and body.discovery is None
             and body.drafted_id is None
             and Role.OPERATOR in viewer.roles
             and self._drafted is not None
@@ -1489,9 +1689,15 @@ class PlannerFront:
             if saved is not None:
                 # Replaying an earlier turn must not replace the chat's newer task state.
                 drafted_id, left_out = saved
+                target = None
+                if self._task_states is not None and not body.release_plan and not body.answering:
+                    original = await self._task_read(self._task_states, body, viewer)
+                    if original is not None:
+                        target = original.replay_focus(drafted_id)
                 return DraftStartedReply(
                     drafted_id=drafted_id,
                     refused=None,
+                    draft_focus=target,
                     parts=[_cross(part, "not_followed") for part in left_out],
                 )
         if body.previous is not None and body.previous.trace_id is not None:
@@ -1500,24 +1706,106 @@ class PlannerFront:
             )
             if flag is not None:
                 self._scores.send(flag)
+        if body.answering and (not body.chat or body.release_plan or self._task_states is None):
+            return _stale_question()
         if self._task_states is None:
             return await self._answer(body, viewer, body.previous, key)
         read = await self._task_read(self._task_states, body, viewer)
         focus = read.state.plan if read is not None and read.state is not None else None
         # A local edit, a closed card or a resumed card no longer matches the server's
         # tentative version. Neither the old plan nor its last clarification can apply.
-        released = body.release_plan and isinstance(focus, CurrentPlan)
+        released = body.release_plan and focus is not None
         plan = (
             focus
             if isinstance(focus, CurrentPlan) and body.drafted_id is None and not released
             else None
         )
         previous = None if released else previous_of(read)
+        following_plan = body.discovery and (
+            body.discovery.plan_id or body.discovery.action != "message"
+        )
+        if read is not None and body.text and not released and not following_plan:
+            handled = await self._follow_up(body, viewer, read, body.text, self._task_states)
+            if handled is not None:
+                return handled
+            if (
+                read.question
+                and not body.drafted_id
+                and (body.text.rstrip().endswith("?") or asks.asks_to_be_told(body.text))
+            ):
+                body = body.model_copy(update={"drafted_id": read.question.target.drafted_id})
         reply = await self._answer(body, viewer, previous, key, plan)
+        if isinstance(reply, DiscoveryReply):
+            # Discovery already saved the answer atomically with its own scoped state.
+            return reply
         if read is not None and body.text is not None and not isinstance(reply, NoSuchWorkflow):
             state = task_state_of(reply, body.text, plan)
-            if state is not None and await self._task_states.keep(read, state) is None:
-                log.info("A late Planner answer left the chat's newer task state as it was")
+            if state is not None:
+                side = (
+                    read.question is not None
+                    and not released
+                    and _operates(viewer)
+                    and isinstance(reply, QuestionReply)
+                    and reply.draft_focus == read.question.target
+                )
+                if side:
+                    state = replace(state, started_here=True)
+                saved = await self._task_states.keep(read, state, answering=side)
+                if side and saved is None:
+                    return _stale_question()
+                if saved is None:
+                    log.info("A late Planner answer left the chat's newer task state as it was")
+                if isinstance(reply, SetupCardReply):
+                    editable = (
+                        saved is not None
+                        and isinstance(state.plan, CurrentPlan)
+                        and not state.plan.partial
+                        and _operates(viewer)
+                    )
+                    return reply.model_copy(update={"chat_editable": editable})
+        return reply
+
+    async def _follow_up(
+        self, body: AnswerIn, viewer: Principal, read: TaskRead, text: str, states: TaskStates
+    ) -> PlannerReply | None:
+        question = read.question
+        if body.answering is not None and (
+            not _operates(viewer)
+            or question is None
+            or body.answering != question.target
+            or (body.drafted_id is not None and body.drafted_id != question.target.drafted_id)
+        ):
+            return _stale_question()
+        if question is None or not _operates(viewer):
+            if (
+                not body.drafted_id
+                and (
+                    read.state is None
+                    or (
+                        read.state.kind == "reply"
+                        and read.state.plan is None
+                        and not read.state.answer
+                    )
+                )
+                and (name := bare_calendar(text))
+            ):
+                return _plain_answer(f"What would you like to do with {name}?")
+            return None
+        if body.drafted_id and body.drafted_id != question.target.drafted_id:
+            return None
+        answer = answer_booking(text, question.words)
+        if answer is None:
+            return None
+        if answer.action == "close":
+            state = TaskState(request=text, kind="reply")
+            reply: PlannerReply = _plain_answer(answer.text)
+        else:
+            state = TaskState(
+                request=question.words, kind="question", plan=question.target, started_here=True
+            )
+            reply = QuestionReply(text=answer.text, looked_at=[], draft_focus=question.target)
+        if await states.keep(read, state, answering=True) is None:
+            return _stale_question()
         return reply
 
     @staticmethod
@@ -1541,6 +1829,18 @@ class PlannerFront:
             return await self._about_the_draft(
                 body.text, body.drafted_id, viewer, previous, body.chat
             )
+        if body.discovery is not None:
+            assert self.discovery and key and body.chat and body.text
+            text = body.text
+
+            async def interpret(context: DiscoveryContext) -> TypedAnswer:
+                return await self._typed(
+                    text, viewer, None if context.plan else previous, body.chat, discovery=context
+                )
+
+            return await self.discovery.turn(
+                viewer, body.chat, body.discovery, text, key, previous, interpret
+            )
         if (
             body.text is not None
             and DRAFT_WORDS.search(body.text)
@@ -1556,9 +1856,8 @@ class PlannerFront:
             return decided
         drafted: list[PartView] = []
         if body.text is not None:
-            reply, task, drafted = await self._typed(
-                body.text, viewer, previous, body.chat, plan=plan
-            )
+            typed = await self._typed(body.text, viewer, previous, body.chat, plan=plan)
+            reply, task, drafted = typed.reply, typed.task, typed.parts
         else:
             assert body.intent is not None
             reply, task = await self._intent(body.intent, body.use_case_id), False
@@ -1580,7 +1879,25 @@ class PlannerFront:
                     return WhyStoppedReply(
                         use_case_id=None, parts=[_done(text)], trace_id=reply.trace_id
                     )
+                if plan is not None and not reply.request:
+                    # The general reader sees the latest sentence alone. While a card is
+                    # active, that sentence cannot safely define another draft.
+                    return FreeReply(
+                        text=(
+                            f"I’m still working on “{plan.name}”. Which part of that plan "
+                            "should change? For a separate task, choose New chat."
+                        ),
+                        form="answer",
+                        context="plan",
+                        choices=[],
+                        offer=None,
+                        looked_at=[],
+                        about=[],
+                        software=None,
+                        trace_id=reply.trace_id,
+                    )
                 if not only_a_yes(text):
+                    drafted = _draft_parts(reply, words, drafted)
                     left_out = left_out_of(drafted)
                     started = await self._draft(words, viewer, self._drafted, left_out, key)
                     return started.model_copy(update={"trace_id": reply.trace_id, "parts": drafted})
@@ -1605,7 +1922,8 @@ class PlannerFront:
             return QuestionReply(
                 text="I can’t find that draft. Open it again from Workflows.", looked_at=[]
             )
-        reply, _, _ = await self._typed(text, viewer, previous, chat, open_draft=draft_fact(view))
+        typed = await self._typed(text, viewer, previous, chat, open_draft=draft_fact(view))
+        reply = typed.reply
         if isinstance(reply, QuestionReply) and self._task_states is not None and chat:
             target = DraftFocus(drafted_id=view.drafted_id, revision=view.revision)
             return reply.model_copy(update={"draft_focus": target})
@@ -1625,15 +1943,16 @@ class PlannerFront:
         off (ADR 0061, section 6). `left_out` is what the Planner crossed, kept with the draft."""
         if Role.OPERATOR not in viewer.roles:
             return OperatorsReply(parts=[_cross(text, "operators")])
-        match await drafted.start(
+        outcome, created = await drafted.start_once(
             viewer, text, key, same_words_within=SAME_WORDS_WITHIN, left_out=left_out
-        ):
+        )
+        match outcome:
             case DraftRefused(words=words):
                 return DraftStartedReply(drafted_id=None, refused=words)
             case started:
                 target = (
                     DraftFocus(drafted_id=started.drafted_id, revision=started.revision)
-                    if self._task_states is not None
+                    if created and self._task_states is not None
                     else None
                 )
                 return DraftStartedReply(
@@ -1645,6 +1964,19 @@ class PlannerFront:
         here answers words that ask for nothing to be built, as "Can you send emails?", because
         a task's can't went to the drafter, so it offers nothing to build."""
         if self._drafted is None or text is None or not isinstance(reply, SetupCardReply):
+            return reply
+        # A preview stays in this chat. A reminder is offered only after the person
+        # chose its contents and when it runs. No partial turn reaches the drafter.
+        if any(c.blocks_delivery for c in reply.constraints):
+            return reply
+        ticket = reply.ticket
+        if ticket and not (
+            ticket.reminder
+            and ticket.project
+            and ticket.title
+            and ticket.has_time
+            and reply.request
+        ):
             return reply
         return reply.model_copy(update={"draft_words": text})
 
@@ -1678,7 +2010,8 @@ class PlannerFront:
         chat: str | None,
         open_draft: DraftFact | None = None,
         plan: CurrentPlan | None = None,
-    ) -> tuple[PlannerReply, bool, list[PartView]]:
+        discovery: DiscoveryContext | None = None,
+    ) -> TypedAnswer:
         """The answer to typed words, whether the runtime's reading found they ask for a task
         (ADR 0057), and its parts as a draft would take them (`as_drafted`). An offline answer
         found none. With an open draft, the words are a question about it, and the answer only
@@ -1696,6 +2029,8 @@ class PlannerFront:
                 facts = await self._facts.read(viewer, text)
                 if reads_only:
                     facts = facts.model_copy(update={"open_draft": open_draft})
+                elif discovery is not None:
+                    facts = facts.model_copy(update={"discovery": discovery})
                 elif plan is not None:
                     if self._approval_control is not None:
                         mode = choice_of(await self._approval_control.state())
@@ -1711,25 +2046,23 @@ class PlannerFront:
                 )
         except TimeoutError:
             log.warning("The Planner's answer took longer than %g seconds", ANSWER_LIMIT_SECONDS)
-            return offline("too_slow"), False, []
+            return TypedAnswer(offline("too_slow"))
         match result:
             case NoModel():
-                return offline("no_model", may_change_settings(viewer.roles)), False, []
+                return TypedAnswer(offline("no_model", may_change_settings(viewer.roles)))
             case RuntimeDown(detail=detail):
                 log.warning("The Planner's answer fell back to the offline answer: %s", detail)
-                return offline("trouble"), False, []
+                return TypedAnswer(offline("trouble"))
             case ModelProblem(reason=reason):
                 log.warning("The Planner's answer fell back to the offline answer: %s", reason)
                 failing = await self._model_failing() if reason == "failed" else None
                 if failing is not None:
-                    return (
+                    return TypedAnswer(
                         model_failing(
                             failing,
                             Role.OPERATOR in viewer.roles,
                             may_change_settings(viewer.roles),
                         ),
-                        False,
-                        [],
                     )
                 why: FixedFallback = (
                     "model_refused"
@@ -1738,8 +2071,12 @@ class PlannerFront:
                     if reason == "too_slow"
                     else "trouble"
                 )
-                return offline(why, may_change_settings(viewer.roles)), False, []
+                return TypedAnswer(offline(why, may_change_settings(viewer.roles)))
             case Answered(answer=answer, parts=parts, asks_for_a_task=task, request=composed):
+                if discovery and discovery.plan and not result.discovery:
+                    # An older or unavailable interpreter cannot turn a correction
+                    # into an operation on a different workflow.
+                    answer, task = only_reads(answer), False
                 if reads_only:
                     answer, task = only_reads(answer), False
                 reply = await self._finish(answer, viewer)
@@ -1747,7 +2084,7 @@ class PlannerFront:
                 seen = reply.model_copy(
                     update={"parts": parts_seen, "trace_id": trace.id, "request": composed}
                 )
-                return seen, task, [as_drafted(p) for p in parts]
+                return TypedAnswer(seen, task, [as_drafted(p) for p in parts], result.discovery)
 
     async def _finish(self, answer: PlannerAnswer, viewer: Principal) -> PlannerReply:
         match answer:
@@ -1759,6 +2096,7 @@ class PlannerFront:
                     also=await self._rest(also, viewer),
                     ask_before_writes=ask,
                     constraints=list(answer.constraints),
+                    ticket=answer.ticket,
                 )
             case PartAnswer(name=name, rows=rows, cant=cant, ask_before_writes=ask):
                 return PartReply(
@@ -1794,6 +2132,9 @@ class PlannerFront:
                 operator = Role.OPERATOR in viewer.roles
                 return FreeReply(
                     context=answer.context,
+                    approver_help=answer.approver_help
+                    if form == "answer" and not operator and Role.APPROVER in viewer.roles
+                    else None,
                     form=form,
                     text=text,
                     choices=list(choices),

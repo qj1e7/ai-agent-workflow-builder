@@ -1634,7 +1634,7 @@ def test_builder_migration_0057_goes_back_only_while_no_attempt_was_released(
             assert "fix_rel_c1" in said and "fix_rel_d1" in said
             assert "fix_rel_c2" not in said and "fix_rel_d2" not in said
             assert conn.execute("SELECT version_num FROM builder.alembic_version").fetchone() == (
-                "0076",
+                "0078",
             )
             assert conn.execute(
                 "SELECT count(*) FROM builder.change_refinements WHERE fix_id LIKE 'fix_rel_%'"
@@ -2377,3 +2377,95 @@ def test_builder_migration_0076_preserves_existing_turns_and_only_accepts_plan_o
         finally:
             upgrade("builder", postgres.owner)
             conn.execute("DELETE FROM builder.planner_task_states WHERE chat = %s", (chat,))
+
+
+def test_planner_discovery_is_separate_from_old_chats_and_belongs_to_builder(
+    postgres: PostgresUrls,
+):
+    tables = ("planner_discovery", "planner_turns", "planner_receipts")
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            conn.execute(
+                "INSERT INTO builder.planner_task_states (person, acting_as, chat, request, kind,"
+                " version, last_message_at) VALUES ('alice', 'alice', 'legacy', 'Ask', 'question',"
+                " 1, %s)",
+                (NOW,),
+            )
+            downgrade("builder", postgres.owner, "0077")
+            for table in tables:
+                assert conn.execute("SELECT to_regclass(%s)", (f"builder.{table}",)).fetchone() == (
+                    None,
+                )
+        finally:
+            upgrade("builder", postgres.owner)
+        assert conn.execute(
+            "SELECT request FROM builder.planner_task_states WHERE chat = 'legacy'"
+        ).fetchone() == ("Ask",)
+        conn.execute("DELETE FROM builder.planner_task_states WHERE chat = 'legacy'")
+
+    for table in tables:
+        with psycopg.connect(postgres.contexts.builder) as builder:
+            assert builder.execute(f"SELECT count(*) FROM builder.{table}").fetchone() == (0,)
+        with (
+            psycopg.connect(postgres.contexts.orchestration) as other,
+            pytest.raises(psycopg.errors.InsufficientPrivilege),
+        ):
+            other.execute(f"SELECT count(*) FROM builder.{table}")
+
+
+def test_builder_migration_0077_never_opens_a_question_from_an_old_turn(postgres: PostgresUrls):
+    chat = "b9303b97-bb92-49d5-995c-5c14fb2376e6"
+    target = {"drafted_id": "dw_question", "revision": 1}
+    turn = " FROM builder.planner_task_states WHERE chat = %s"
+    draft = " FROM builder.drafted_revisions WHERE drafted_id = 'dw_question'"
+    with psycopg.connect(postgres.owner, autocommit=True) as conn:
+        try:
+            downgrade("builder", postgres.owner, "0076")
+            conn.execute(
+                "INSERT INTO builder.drafted_workflows (drafted_id, owner, created_at, use_case_id)"
+                " VALUES ('dw_question', 'alice', %s, 'uc_question')",
+                (NOW,),
+            )
+            conn.execute(
+                "INSERT INTO builder.drafted_revisions (drafted_id, revision, asked_by, words,"
+                " started_at, state) VALUES ('dw_question', 1, 'alice', 'TEST', %s, 'drafting')",
+                (NOW,),
+            )
+            conn.execute(
+                "INSERT INTO builder.planner_task_states (person, acting_as, chat, request, kind,"
+                " offered, version, last_message_at, current_plan)"
+                " VALUES ('alice', 'alice', %s, 'TEST', 'draft_started', %s, 4, %s, %s)",
+                (chat, [], NOW, Jsonb(target)),
+            )
+            upgrade("builder", postgres.owner)
+            assert conn.execute(
+                "SELECT current_plan, draft_origin_version" + turn, (chat,)
+            ).fetchone() == (target, None)
+            assert conn.execute("SELECT missing, stage, stage_sequence" + draft).fetchone() == (
+                None,
+                None,
+                0,
+            )
+            for values in (
+                ("booking_system", None, 0),
+                (None, "invented", 1),
+                (None, "preparing", 0),
+            ):
+                with pytest.raises(psycopg.errors.CheckViolation):
+                    conn.execute(
+                        "UPDATE builder.drafted_revisions"
+                        " SET missing = %s, stage = %s, stage_sequence = %s"
+                        " WHERE drafted_id = 'dw_question'",
+                        values,
+                    )
+            downgrade("builder", postgres.owner, "0076")
+            assert conn.execute("SELECT version, current_plan" + turn, (chat,)).fetchone() == (
+                4,
+                target,
+            )
+            assert conn.execute("SELECT words, revision" + draft).fetchone() == ("TEST", 1)
+        finally:
+            upgrade("builder", postgres.owner)
+            conn.execute("DELETE" + turn, (chat,))
+            conn.execute("DELETE" + draft)
+            conn.execute("DELETE FROM builder.drafted_workflows WHERE drafted_id = 'dw_question'")

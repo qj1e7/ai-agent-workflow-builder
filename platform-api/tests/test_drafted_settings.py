@@ -15,6 +15,7 @@ from platform_api.builder.drafted_settings import (
     SettingNow,
     Source,
     Unread,
+    as_read_back,
     asking,
     held_where_it_cant_run,
     never_guessed,
@@ -181,7 +182,7 @@ def test_a_block_that_can_t_run_on_this_platform_is_never_asked_for_its_settings
     assert asked is not None and asked.id == "text"
 
 
-def test_two_approvers_is_offered_only_where_an_ask_an_approver_step_can_ask_two():
+def test_without_a_per_run_step_the_card_never_asks_for_approvers():
     plan = release_check()
     asks = {b.name for b in plan.blocks if b.type == TYPE_OF["ask"]}
     unasked = plan.model_copy(
@@ -190,11 +191,11 @@ def test_two_approvers_is_offered_only_where_an_ask_an_approver_step_can_ask_two
             "wires": [w for w in plan.wires if not {w.from_block, w.to_block} & asks],
         }
     )
-    asked = by_id(settings_of(unasked, {}))[APPROVERS]
-
-    assert [c.label for c in asking(asked, FACTS).choices] == [ANY_APPROVER]
-    two = {APPROVERS: Source(TWO_APPROVERS, "chose", None)}
-    assert by_id(settings_of(unasked, two))[APPROVERS].mark == "needed", "no step to count"
+    assert APPROVERS not in by_id(settings_of(unasked, {}))
+    for who in (ANY_APPROVER, TWO_APPROVERS):
+        stale = {APPROVERS: Source(who, "chose", None)}
+        assert APPROVERS not in by_id(settings_of(unasked, stale))
+        assert as_read_back(unasked, stale) == {}
 
 
 def test_a_place_s_choices_come_from_the_team_s_own_data():

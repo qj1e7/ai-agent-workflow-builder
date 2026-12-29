@@ -18,10 +18,12 @@ from typing import Any, cast
 
 import httpx
 import pytest
+from pydantic import ValidationError
 
 from platform_api.app import create_app
 from platform_api.auth import DEV_PEOPLE
 from platform_api.builder import PlannerFront
+from platform_api.builder.planner import AnswerIn
 from platform_api.builder.task_states import LASTS, TaskOwner, TaskState, TaskStates
 from platform_api.db import Database
 from platform_api.orchestration.agents import HttpAgentRuntime
@@ -41,6 +43,17 @@ from tests.test_planner_traces import (
 )
 
 pytestmark = pytest.mark.anyio
+
+
+@pytest.mark.parametrize("size", [1999, 2000, 2001])
+def test_composer_limit_counts_code_points_after_trimming(size: int):
+    words = "A" * (size - 1) + "🛠"
+    if size <= 2000:
+        assert AnswerIn(text=f"  {words}\n").text == words
+    else:
+        with pytest.raises(ValidationError, match="at most 2000 characters"):
+            AnswerIn(text=words)
+
 
 CHAT = "5f0c2a7e-3b1d-4e8f-9a6c-2d4b7e1f0a93"
 OTHER_CHAT = "0b6f3c1e-8a2d-4f7b-9c5e-1d2a3b4c5d6e"
@@ -311,6 +324,17 @@ async def test_a_late_answer_for_an_older_version_never_overwrites_a_newer_state
         assert (kept["request"], kept["kind"], kept["version"]) == (COMPOSED, "setup_card", 2)
 
 
+async def test_only_the_current_persisted_card_offers_a_chat_correction(db: Database):
+    runtime = Runtime(answers=[CARD, CARD, CARD], waits=[0.4, 0, 0])
+    async with home(db, runtime=runtime) as h:
+        slow = asyncio.create_task(h.say(TASK))
+        while not runtime.seen:
+            await asyncio.sleep(0.01)
+        assert (await h.say(TASK))["chat_editable"] is True
+        assert (await slow)["chat_editable"] is False
+        assert not (await h.say(TASK, chat=None)).get("chat_editable")
+
+
 async def test_the_repository_keeps_an_answer_only_against_the_version_it_read(db: Database):
     states = TaskStates(db)
     owner = TaskOwner(UserId("carol"), UserId("carol"), CHAT)
@@ -387,7 +411,7 @@ async def test_reset_expiry_and_switches_never_reuse_a_plan(db: Database):
 
 async def test_no_plan_is_sent_with_the_feature_off(db: Database):
     async with home(db, on=False) as h:
-        await h.say(TASK)
+        assert not (await h.say(TASK)).get("chat_editable")
         await h.say("Which project?", previous=FORGED)
         assert all("current_plan" not in turn["facts"] for turn in h.runtime.seen)
 

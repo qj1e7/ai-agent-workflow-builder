@@ -1720,6 +1720,17 @@
       "AnswerIn": {
         "additionalProperties": false,
         "properties": {
+          "answering": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftFocus"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The draft question visible when the person replied. A mismatch stops the follow-up. Only the server can select a question."
+          },
           "chat": {
             "anyOf": [
               {
@@ -1732,6 +1743,16 @@
             ],
             "description": "The Portal's chat, a UUID it makes for each new chat. It groups the chat's turns into one session in the traces (ADR 0050). With PLANNER_TASK_STATE on, the platform keeps the chat's task state under it, for the person signed in and the person they act as, for two hours after its last message, so a new chat starts empty. Typed words sent with no chat then follow on from nothing.",
             "title": "Chat"
+          },
+          "discovery": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DiscoveryInput"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "drafted_id": {
             "anyOf": [
@@ -5960,6 +5981,11 @@
         "additionalProperties": false,
         "description": "A constraint the person stated for the task, kept on the card (ADR 0083, decision 6).",
         "properties": {
+          "blocks_delivery": {
+            "description": "This instruction keeps the unfinished report in chat without a destination.",
+            "title": "Blocks Delivery",
+            "type": "boolean"
+          },
           "note": {
             "anyOf": [
               {
@@ -7624,6 +7650,387 @@
         "title": "DidntFollowReply",
         "type": "object"
       },
+      "DiscoveryChoice": {
+        "additionalProperties": false,
+        "properties": {
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "value",
+          "label"
+        ],
+        "title": "DiscoveryChoice",
+        "type": "object"
+      },
+      "DiscoveryCreated": {
+        "additionalProperties": false,
+        "description": "The built-in builder created one inactive use case from the endorsed plan.",
+        "properties": {
+          "answer": {
+            "const": "discovery_created",
+            "default": "discovery_created",
+            "title": "Answer",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parts": {
+            "description": "Every clause of what the person typed, in order, with what happened to it (spec 6.5). None is dropped. Empty for a chip they tapped, for an answer inside another answer, and when no model read the request.",
+            "items": {
+              "$ref": "#/components/schemas/PartView"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The trace of this turn, when the runtime's answer is shown. The Portal sends it back as previous.trace_id with the next message (ADR 0050). Null for a chip, an answer the platform gives alone, the offline answer, and an answer inside another.",
+            "title": "Trace Id"
+          },
+          "use_case_id": {
+            "title": "Use Case Id",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parts",
+          "trace_id",
+          "answer",
+          "use_case_id",
+          "name"
+        ],
+        "title": "DiscoveryCreated",
+        "type": "object"
+      },
+      "DiscoveryFact": {
+        "additionalProperties": false,
+        "properties": {
+          "field": {
+            "title": "Field",
+            "type": "string"
+          },
+          "label": {
+            "title": "Label",
+            "type": "string"
+          },
+          "note": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Note"
+          },
+          "value": {
+            "title": "Value",
+            "type": "string"
+          }
+        },
+        "required": [
+          "field",
+          "label",
+          "value"
+        ],
+        "title": "DiscoveryFact",
+        "type": "object"
+      },
+      "DiscoveryInput": {
+        "additionalProperties": false,
+        "description": "A user gesture against the plan the Operator last saw. Text stays on AnswerIn.",
+        "properties": {
+          "action": {
+            "enum": [
+              "message",
+              "allow_notice",
+              "remove_notice",
+              "cancel",
+              "refresh",
+              "project",
+              "repository",
+              "schedule",
+              "general"
+            ],
+            "title": "Action",
+            "type": "string"
+          },
+          "plan_id": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/PlanReference"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "revision": {
+            "anyOf": [
+              {
+                "minimum": 1.0,
+                "type": "integer"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Revision"
+          }
+        },
+        "title": "DiscoveryInput",
+        "type": "object"
+      },
+      "DiscoveryReply": {
+        "additionalProperties": false,
+        "description": "One actionable question, or a new review after the platform checked every input.",
+        "properties": {
+          "allow_notice": {
+            "title": "Allow Notice",
+            "type": "boolean"
+          },
+          "answer": {
+            "const": "discovery",
+            "default": "discovery",
+            "title": "Answer",
+            "type": "string"
+          },
+          "at": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "At"
+          },
+          "blocked": {
+            "title": "Blocked",
+            "type": "boolean"
+          },
+          "can_pause": {
+            "title": "Can Pause",
+            "type": "boolean"
+          },
+          "choices": {
+            "items": {
+              "$ref": "#/components/schemas/DiscoveryChoice"
+            },
+            "title": "Choices",
+            "type": "array"
+          },
+          "day": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Day"
+          },
+          "facts": {
+            "items": {
+              "$ref": "#/components/schemas/DiscoveryFact"
+            },
+            "title": "Facts",
+            "type": "array"
+          },
+          "field": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Field"
+          },
+          "message": {
+            "title": "Message",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          },
+          "parts": {
+            "description": "Every clause of what the person typed, in order, with what happened to it (spec 6.5). None is dropped. Empty for a chip they tapped, for an answer inside another answer, and when no model read the request.",
+            "items": {
+              "$ref": "#/components/schemas/PartView"
+            },
+            "title": "Parts",
+            "type": "array"
+          },
+          "plan_id": {
+            "title": "Plan Id",
+            "type": "string"
+          },
+          "question": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Question"
+          },
+          "request": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The whole request the runtime composed from the task before and this follow-up, which changes one of its details, as its title or the day it runs (ADR 0083, with PLANNER_TASK_STATE on). The answer and its parts were read from it, and Build it with any n8n block drafts from it. The Portal sends it back as previous.request. Left out when the answer was read from the typed words alone.",
+            "title": "Request"
+          },
+          "review_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Review Id"
+          },
+          "revision": {
+            "title": "Revision",
+            "type": "integer"
+          },
+          "schedule_preview": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/WatchlistScheduleFact"
+              },
+              {
+                "type": "null"
+              }
+            ]
+          },
+          "similar": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/SimilarWorkflow"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A current release check for this repository and Jira project. The new draft would be separate and can have different timing or approval."
+          },
+          "trace_id": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "The trace of this turn, when the runtime's answer is shown. The Portal sends it back as previous.trace_id with the next message (ADR 0050). Null for a chip, an answer the platform gives alone, the offline answer, and an answer inside another.",
+            "title": "Trace Id"
+          },
+          "why": {
+            "anyOf": [
+              {
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Why"
+          },
+          "zone": {
+            "title": "Zone",
+            "type": "string"
+          }
+        },
+        "required": [
+          "parts",
+          "trace_id",
+          "answer",
+          "plan_id",
+          "revision",
+          "review_id",
+          "name",
+          "message",
+          "question",
+          "why",
+          "field",
+          "blocked",
+          "allow_notice",
+          "can_pause",
+          "facts",
+          "choices",
+          "day",
+          "at",
+          "zone"
+        ],
+        "title": "DiscoveryReply",
+        "type": "object"
+      },
+      "DiscoveryResult": {
+        "discriminator": {
+          "mapping": {
+            "discovery": "#/components/schemas/DiscoveryReply",
+            "discovery_created": "#/components/schemas/DiscoveryCreated",
+            "draft_started": "#/components/schemas/DraftStartedReply"
+          },
+          "propertyName": "answer"
+        },
+        "oneOf": [
+          {
+            "$ref": "#/components/schemas/DiscoveryCreated"
+          },
+          {
+            "$ref": "#/components/schemas/DraftStartedReply"
+          },
+          {
+            "$ref": "#/components/schemas/DiscoveryReply"
+          }
+        ]
+      },
       "DraftAnswerIn": {
         "additionalProperties": false,
         "properties": {
@@ -7703,6 +8110,20 @@
             ],
             "description": "For a time-only follow-up outside Ask for a change, the chat which showed this revision. Only an unambiguous hour on a single existing schedule may change.",
             "title": "From Chat"
+          },
+          "replace_approval_id": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Only for an explicit edit after reviewing a pending approval. The exact approval request the person chose to replace on this revision.",
+            "title": "Replace Approval Id"
           },
           "revision": {
             "description": "The revision the person asks to change.",
@@ -7916,6 +8337,31 @@
         "title": "DraftList",
         "type": "object"
       },
+      "DraftProgress": {
+        "additionalProperties": false,
+        "properties": {
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          },
+          "sequence": {
+            "minimum": 1.0,
+            "title": "Sequence",
+            "type": "integer"
+          },
+          "stage": {
+            "$ref": "#/components/schemas/DraftStep"
+          }
+        },
+        "required": [
+          "revision",
+          "sequence",
+          "stage"
+        ],
+        "title": "DraftProgress",
+        "type": "object"
+      },
       "DraftSettingView": {
         "additionalProperties": false,
         "description": "One setting of the newest revision, with the question that fills it. Code writes every\nword, and a string from the plan, such as its label, is a quoted segment.",
@@ -8101,6 +8547,14 @@
         "title": "DraftSimulationIn",
         "type": "object"
       },
+      "DraftStage": {
+        "enum": [
+          "reading_request",
+          "searching_catalogue",
+          "checking_plan"
+        ],
+        "type": "string"
+      },
       "DraftStartedReply": {
         "additionalProperties": false,
         "description": "The Workflow drafter started on an Operator's words, unchanged (ADR 0051): they asked for\na draft in words, as \"draft an n8n workflow that ...\", which code read before any model, or\nthey ask for a task the Planner's rules can't lay out whole with our blocks (ADR 0057). The\nPortal shows the drafted workflow's card and follows GET\n/api/v1/drafted-workflows/{drafted_id}.",
@@ -8188,6 +8642,20 @@
         ],
         "title": "DraftStartedReply",
         "type": "object"
+      },
+      "DraftStep": {
+        "anyOf": [
+          {
+            "$ref": "#/components/schemas/DraftStage"
+          },
+          {
+            "enum": [
+              "preparing",
+              "validating"
+            ],
+            "type": "string"
+          }
+        ]
       },
       "DraftTimes": {
         "additionalProperties": false,
@@ -8771,6 +9239,19 @@
             "title": "Made By",
             "type": "string"
           },
+          "missing": {
+            "anyOf": [
+              {
+                "const": "booking_system",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "A detail the drafter asked for on this revision. It grants no edit access.",
+            "title": "Missing"
+          },
           "moved_revision": {
             "anyOf": [
               {
@@ -8830,6 +9311,17 @@
             },
             "title": "Notes",
             "type": "array"
+          },
+          "progress": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/DraftProgress"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Latest step reached while drafting. Only a finished card gives the result."
           },
           "question": {
             "anyOf": [
@@ -9266,6 +9758,34 @@
           "leaves_out_days"
         ],
         "title": "EditReply",
+        "type": "object"
+      },
+      "EndorsePlan": {
+        "additionalProperties": false,
+        "description": "Only references. All draft inputs come from the reviewed plan on the server.",
+        "properties": {
+          "chat": {
+            "$ref": "#/components/schemas/PlanReference"
+          },
+          "plan_id": {
+            "$ref": "#/components/schemas/PlanReference"
+          },
+          "review_id": {
+            "$ref": "#/components/schemas/PlanReference"
+          },
+          "revision": {
+            "minimum": 1.0,
+            "title": "Revision",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chat",
+          "plan_id",
+          "revision",
+          "review_id"
+        ],
+        "title": "EndorsePlan",
         "type": "object"
       },
       "ErrorBody": {
@@ -12412,6 +12932,19 @@
             "title": "Answer",
             "type": "string"
           },
+          "approver_help": {
+            "anyOf": [
+              {
+                "const": true,
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "Show a review link from the viewer\u2019s current requests. Never a decision.",
+            "title": "Approver Help"
+          },
           "choices": {
             "description": "For clarify only, 2 to 4 replies to tap, each sent as the next message.",
             "items": {
@@ -12439,7 +12972,7 @@
           },
           "form": {
             "$ref": "#/components/schemas/ReplyForm",
-            "description": "answer: a direct answer. clarify: one short question, with choices to tap. cant: an honest can't, with offer as its button, or Ask the team when offer is null."
+            "description": "answer: a direct answer. clarify: one short question, with choices to tap. cant: an honest limit, with an alternative or a way to request a feature."
           },
           "looked_at": {
             "description": "The sections of the facts the reply used, as a question answer's are.",
@@ -12458,7 +12991,7 @@
                 "type": "null"
               }
             ],
-            "description": "For cant only: the closest Ready capability. Null on a can't means the button is Ask the team. Always null for someone who isn't an Operator."
+            "description": "For cant only. A relevant Ready capability, or null to request a feature. Always null for someone who isn't an Operator."
           },
           "offered": {
             "description": "The stable ids of the workflows the reply lists to pick from, in the order it shows them, set only by code when it asks which workflow to change, also when the Planner's model wrote the question and code found each workflow it lists by exact name. The Portal sends them back as previous.offered, so the second one means the second one shown.",
@@ -13897,6 +14430,11 @@
           "on_list": {
             "description": "False when the sign-in is good but no Admin has added this person yet.",
             "title": "On List",
+            "type": "boolean"
+          },
+          "planner_discovery": {
+            "description": "The Operator can collect and review a plan in chat before creating a draft.",
+            "title": "Planner Discovery",
             "type": "boolean"
           },
           "practice_jira": {
@@ -16411,6 +16949,10 @@
           }
         ]
       },
+      "PlanReference": {
+        "pattern": "^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",
+        "type": "string"
+      },
       "PlanSetting": {
         "additionalProperties": false,
         "properties": {
@@ -16651,6 +17193,8 @@
             "decide": "#/components/schemas/DecideReply",
             "decided": "#/components/schemas/DecidedReply",
             "didnt_follow": "#/components/schemas/DidntFollowReply",
+            "discovery": "#/components/schemas/DiscoveryReply",
+            "discovery_created": "#/components/schemas/DiscoveryCreated",
             "draft_started": "#/components/schemas/DraftStartedReply",
             "edit": "#/components/schemas/EditReply",
             "explain": "#/components/schemas/ExplainReply",
@@ -16733,6 +17277,12 @@
           },
           {
             "$ref": "#/components/schemas/DraftStartedReply"
+          },
+          {
+            "$ref": "#/components/schemas/DiscoveryReply"
+          },
+          {
+            "$ref": "#/components/schemas/DiscoveryCreated"
           },
           {
             "$ref": "#/components/schemas/OperatorsReply"
@@ -18012,6 +18562,65 @@
           "goes_on"
         ],
         "title": "RecordOut",
+        "type": "object"
+      },
+      "RecurringTicket": {
+        "additionalProperties": false,
+        "description": "A single recurring Jira ticket whose contents are still being decided.\nA reminder needs no source. A real search switches back to the usual card.",
+        "properties": {
+          "details": {
+            "anyOf": [
+              {
+                "maxLength": 200,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Details"
+          },
+          "has_time": {
+            "title": "Has Time",
+            "type": "boolean"
+          },
+          "project": {
+            "anyOf": [
+              {
+                "pattern": "^[A-Z][A-Z0-9]{1,9}$",
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Project"
+          },
+          "reminder": {
+            "title": "Reminder",
+            "type": "boolean"
+          },
+          "title": {
+            "anyOf": [
+              {
+                "maxLength": 60,
+                "minLength": 1,
+                "type": "string"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "title": "Title"
+          }
+        },
+        "required": [
+          "project",
+          "reminder",
+          "has_time"
+        ],
+        "title": "RecurringTicket",
         "type": "object"
       },
       "RefineEventIn": {
@@ -20757,6 +21366,18 @@
             "title": "Ask Before Writes",
             "type": "boolean"
           },
+          "chat_editable": {
+            "anyOf": [
+              {
+                "type": "boolean"
+              },
+              {
+                "type": "null"
+              }
+            ],
+            "description": "This single card was saved as the current plan for corrections in this chat.",
+            "title": "Chat Editable"
+          },
           "constraints": {
             "description": "The constraints the person stated for the task, in their own words, kept on the card and never crossed, as Never post to Teams (ADR 0083, decision 6). A note says what on the card needs what one rules out, as the Teams notice of an Ask an Approver step, so the person decides. Left out when there are none, as always unless PLANNER_TASK_STATE is on.",
             "items": {
@@ -20818,6 +21439,16 @@
               }
             ],
             "description": "A workflow of the team's with the same name that watches a GitHub repository, so it is the one asked for. Null when there is none."
+          },
+          "ticket": {
+            "anyOf": [
+              {
+                "$ref": "#/components/schemas/RecurringTicket"
+              },
+              {
+                "type": "null"
+              }
+            ]
           },
           "trace_id": {
             "anyOf": [
@@ -25398,6 +26029,25 @@
         "title": "WatchlistReply",
         "type": "object"
       },
+      "WatchlistScheduleFact": {
+        "additionalProperties": false,
+        "properties": {
+          "at": {
+            "pattern": "^([01][0-9]|2[0-3]):[0-5][05]$",
+            "title": "At",
+            "type": "string"
+          },
+          "day": {
+            "$ref": "#/components/schemas/Day"
+          }
+        },
+        "required": [
+          "day",
+          "at"
+        ],
+        "title": "WatchlistScheduleFact",
+        "type": "object"
+      },
       "WatchlistView": {
         "additionalProperties": false,
         "properties": {
@@ -29610,7 +30260,7 @@
     },
     "/api/v1/drafted-workflows/{drafted_id}/changes": {
       "post": {
-        "description": "A change asked for in the chat. The drafter gets the plan as it stands and these words, and its whole new plan becomes the next revision, drafting now. A setting with the same id and kind keeps its value unless the words change it. A deploy approval still waiting is replaced. Any Operator may ask for a change, and so becomes a party to its deploy. 409 when the revision named is not the newest, with the newest revision's number, when it is still drafting, or when it is being deployed or is on Workflows. A deploy that ended with nothing live leaves it a draft to change. The same Idempotency-Key from the same person on this drafted workflow answers it as it is now, with the revision that key made, and makes no other.",
+        "description": "A change asked for in the chat. The drafter gets the plan as it stands and these words, and its whole new plan becomes the next revision, drafting now. A setting with the same id and kind keeps its value unless the words change it. An edit can replace a pending deploy approval only when replace_approval_id identifies that exact request. Any Operator may ask for a change, and so becomes a party to its deploy. 409 for a question, an unclear change, a missing or stale approval confirmation, when the revision named is not the newest, with the newest revision's number, when it is still drafting, or when it is being deployed or is on Workflows. A deploy that ended with nothing live leaves it a draft to change. The same Idempotency-Key from the same person on this drafted workflow answers it as it is now, with the revision that key made, and makes no other.",
         "operationId": "change_drafted_api_v1_drafted_workflows__drafted_id__changes_post",
         "parameters": [
           {
@@ -30269,6 +30919,110 @@
           }
         ],
         "summary": "Stop Drafted In N8N",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/drafted-workflows/{drafted_id}/progress": {
+      "get": {
+        "description": "Stream the latest reached step of one draft revision. A stage event has revision, sequence and stage. A complete event only tells the caller to read the card. Reading progress never starts or retries drafting.",
+        "operationId": "draft_progress_api_v1_drafted_workflows__drafted_id__progress_get",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "drafted_id",
+            "required": true,
+            "schema": {
+              "title": "Drafted Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "revision",
+            "required": true,
+            "schema": {
+              "minimum": 1,
+              "title": "Revision",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "text/event-stream": {
+                "schema": {
+                  "type": "string"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Signed in, but not on the People list (ask an Admin to add you), or Act as was refused"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "No such drafted workflow"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Draft Progress",
         "tags": [
           "builder"
         ]
@@ -33059,7 +33813,7 @@
     },
     "/api/v1/planner/answer": {
       "post": {
-        "description": "The Planner's one answer to what a person types or taps on Home. A typed request is read by the AI model and answered as a set-up card, a part, a can't, a watchlist row, a question about software, a refusal, or one of the question kinds the Portal fills from its own routes. An intent chip never asks the model. Without a model, or after 35 seconds, or when the answer cannot be used, it answers `offline`, with the starter workflows only while the AI model itself is the trouble. Someone who isn't an Operator asks questions only (ADR 0043): they get the question kinds, `decided` for their own decisions and `decide` for an approve or decline, which goes to the request. Anything else answers `operators`, and a change beside a question is a part marked `operators`. One person may send typed words 20 times a minute; past that it answers 429 in plain words. A typed request that starts a drafted workflow is bound to its Idempotency-Key: the same key from the same person answers the drafted workflow it started, however late it comes, so a retry after a lost answer never makes a second one.",
+        "description": "The Planner's one answer to what a person types or taps on Home. A typed request with discovery and an Idempotency-Key can start or update a checked plan. A discovery reply asks one question or offers a review. Only POST /planner/drafts can create a workflow from that review. Other requests can return a set-up card, a part, a can't, a watchlist row, a question about software, a refusal, or one of the question kinds the Portal fills from its own routes. An intent chip never asks the model. Without a model, or after 35 seconds, or when the answer cannot be used, it answers `offline`, with the starter workflows only while the AI model itself is the trouble. Someone who isn't an Operator asks questions only (ADR 0043): they get the question kinds, `decided` for their own decisions and `decide` for an approve or decline, which goes to the request. Anything else answers `operators`, and a change beside a question is a part marked `operators`. One person may send typed words 20 times a minute; past that it answers 429 in plain words. A typed request that starts a drafted workflow is bound to its Idempotency-Key: the same key from the same person answers the drafted workflow it started, however late it comes, so a retry after a lost answer never makes a second one.",
         "operationId": "answer_api_v1_planner_answer_post",
         "parameters": [
           {
@@ -33132,6 +33886,16 @@
             },
             "description": "No such workflow"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The plan changed or expired. Refresh the plan before continuing."
+          },
           "422": {
             "content": {
               "application/json": {
@@ -33160,7 +33924,7 @@
                 }
               }
             },
-            "description": "Sign-in could not be checked because the identity provider's keys are unavailable"
+            "description": "The agent runtime did not answer. Try again in a minute."
           }
         },
         "security": [
@@ -33258,6 +34022,112 @@
           }
         ],
         "summary": "Check Part",
+        "tags": [
+          "builder"
+        ]
+      }
+    },
+    "/api/v1/planner/drafts": {
+      "post": {
+        "description": "Create one inactive draft from a current Operator review. Retrying the same request checks its receipt before attempting any work.",
+        "operationId": "create_reviewed_draft_api_v1_planner_drafts_post",
+        "parameters": [
+          {
+            "in": "header",
+            "name": "Idempotency-Key",
+            "required": true,
+            "schema": {
+              "maxLength": 200,
+              "minLength": 1,
+              "title": "Idempotency-Key",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/EndorsePlan"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DiscoveryResult"
+                }
+              }
+            },
+            "description": "Successful Response"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Not signed in: no valid access token, or in local mode no known X-Dev-User"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Only an Operator can do this, the person is not on the People list, or Act as was refused"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "The plan changed or expired. Refresh the plan before continuing."
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/HTTPValidationError"
+                }
+              }
+            },
+            "description": "Validation Error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "I couldn\u2019t confirm the draft. Check its status before trying again."
+          }
+        },
+        "security": [
+          {
+            "DevUser": []
+          },
+          {
+            "OidcBearer": []
+          },
+          {
+            "ActAs": []
+          }
+        ],
+        "summary": "Create Reviewed Draft",
         "tags": [
           "builder"
         ]

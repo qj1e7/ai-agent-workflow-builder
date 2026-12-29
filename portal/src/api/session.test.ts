@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
+import { createActAs, withActAs } from './actAs'
 import { createApiClient } from './client'
-import { authorizedFetch, createDevSession, SIGNED_IN, SignedOut, type Credentials, type DevUserStore, type Session } from './session'
+import { authorizedFetch, createDevSession, SessionChanged, SIGNED_IN, SignedOut, type Credentials, type DevUserStore, type Session } from './session'
 
 const ORIGIN = 'http://portal.test'
 
@@ -52,6 +53,17 @@ const blockedStore: DevUserStore = {
 }
 
 describe('authorizedFetch', () => {
+  it.each(['answer', 'drafts'])('does not send a Planner %s under a different identity after credentials resolve', async operation => {
+    const { sent, fetchImpl } = platform()
+    const actAs = createActAs(null)
+    const session = withActAs(createDevSession(null), actAs)
+    const fetchSigned = authorizedFetch(session, fetchImpl, ORIGIN)
+    const operationSent = fetchSigned(`/api/v1/planner/${operation}`, { method: 'POST' })
+    actAs.choose('carol')
+    await expect(operationSent).rejects.toThrow(SessionChanged)
+    expect(sent).toEqual([])
+  })
+
   it('sends the chosen dev user on a request the typed client builds', async () => {
     const { sent, fetchImpl } = platform()
     const session = createDevSession(null)

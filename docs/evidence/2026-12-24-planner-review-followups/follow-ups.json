@@ -1,0 +1,314 @@
+{
+  "ordinary_teams": [
+    {
+      "input": "Create a Jira ticket in MOCK. Run it manually. Ask before creating it. Never post to Teams.",
+      "answer": "setup_card",
+      "name": "MOCK ticket",
+      "schedule": "Run it manually",
+      "ask_before_writes": true
+    },
+    {
+      "input": "Will you post to Teams",
+      "answer": "reply",
+      "message": "The approval step would send a Teams notice. You asked for no Teams posts. Choose a Jira search first. Then you can decide whether to allow just that notice.",
+      "choices": [],
+      "context": "plan"
+    },
+    {
+      "input": "Will you send anything to Teams?",
+      "answer": "reply",
+      "message": "The approval step would send a Teams notice. You asked for no Teams posts. Choose a Jira search first. Then you can decide whether to allow just that notice.",
+      "choices": [],
+      "context": "plan"
+    },
+    {
+      "input": "Would you also post an update in Microsoft Teams",
+      "answer": "reply",
+      "message": "The approval step would send a Teams notice. You asked for no Teams posts. Choose a Jira search first. Then you can decide whether to allow just that notice.",
+      "choices": [],
+      "context": "plan"
+    },
+    {
+      "input": "Will it send a notice to Teams?",
+      "answer": "reply",
+      "message": "The approval step would send a Teams notice. You asked for no Teams posts. Choose a Jira search first. Then you can decide whether to allow just that notice.",
+      "choices": [],
+      "context": "plan"
+    }
+  ],
+  "ordinary_timing": [
+    {
+      "input": "Every Friday at 9am, check LangGraph for new releases and raise a Jira ticket if there's a new one",
+      "answer": "setup_card",
+      "name": "LangGraph release check",
+      "schedule": "Every Friday at 9am",
+      "ask_before_writes": true
+    },
+    {
+      "input": "Can we run this on Monday instead of Friday?",
+      "answer": "reply",
+      "message": "It would run every Monday at 9am. I haven’t changed the plan. It’s still set to run every Friday at 9am. Which would you prefer?",
+      "choices": [
+        "Every Monday at 9am",
+        "Keep the current schedule"
+      ],
+      "context": "plan"
+    },
+    {
+      "input": "The first one?",
+      "answer": "reply",
+      "message": "The plan is unchanged. Which schedule should I use?",
+      "choices": [
+        "Every Monday at 9am",
+        "Keep the current schedule"
+      ],
+      "context": "plan"
+    },
+    {
+      "input": "Use that time?!",
+      "answer": "reply",
+      "message": "The plan is unchanged. Which schedule should I use?",
+      "choices": [
+        "Every Monday at 9am",
+        "Keep the current schedule"
+      ],
+      "context": "plan"
+    },
+    {
+      "input": "Every Monday at 9am?",
+      "answer": "reply",
+      "message": "The plan is unchanged. Which schedule should I use?",
+      "choices": [
+        "Every Monday at 9am",
+        "Keep the current schedule"
+      ],
+      "context": "plan"
+    },
+    {
+      "input": "Keep the current schedule?",
+      "answer": "reply",
+      "message": "The plan is unchanged. Which schedule should I use?",
+      "choices": [
+        "Every Monday at 9am",
+        "Keep the current schedule"
+      ],
+      "context": "plan"
+    },
+    {
+      "input": "No, keep the current schedule.",
+      "answer": "reply",
+      "message": "It would run every Friday at 9am.",
+      "choices": [],
+      "context": "cancel_choice"
+    },
+    {
+      "input": "Please apply the proposed schedule.",
+      "answer": "reply",
+      "message": "Which day and time do you mean? The plan is unchanged.",
+      "choices": [],
+      "context": "plan"
+    },
+    {
+      "input": "When will it run?",
+      "answer": "reply",
+      "message": "It would run every Friday at 9am.",
+      "choices": [],
+      "context": "plan"
+    },
+    {
+      "input": "Can we run this on Monday instead of Friday?",
+      "answer": "reply",
+      "message": "It would run every Monday at 9am. I haven’t changed the plan. It’s still set to run every Friday at 9am. Which would you prefer?",
+      "choices": [
+        "Every Monday at 9am",
+        "Keep the current schedule"
+      ],
+      "context": "plan"
+    },
+    {
+      "input": "Please apply the proposed schedule.",
+      "answer": "setup_card",
+      "name": "LangGraph release check",
+      "schedule": "Every Monday at 9am",
+      "ask_before_writes": true
+    },
+    {
+      "input": "Please apply the proposed schedule.",
+      "answer": "reply",
+      "message": "Which day and time do you mean? The plan is unchanged.",
+      "choices": [],
+      "context": "plan"
+    },
+    {
+      "input": "When will it run?",
+      "answer": "reply",
+      "message": "It would run every Monday at 9am.",
+      "choices": [],
+      "context": "plan"
+    }
+  ],
+  "review_before_last_turn": {
+    "input": "Resume planning",
+    "answer": "discovery",
+    "message": "",
+    "revision": 2,
+    "day": "friday",
+    "at": "09:00",
+    "schedule_preview": null,
+    "field": "notice",
+    "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+    "allow_notice": false
+  },
+  "review": [
+    {
+      "input": "Check Kubernetes releases every Monday at 9 am. Create a Jira ticket in MOCK after approval. No Teams posts.",
+      "answer": "discovery",
+      "message": "",
+      "revision": 1,
+      "day": "monday",
+      "at": "09:00",
+      "schedule_preview": null,
+      "field": "notice",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "allow_notice": false
+    },
+    {
+      "input": "Will you post to Teams",
+      "answer": "discovery",
+      "message": "Asking an Approver sends a Teams notice. Only the notice permission in the plan can make that exception. Your restriction stays in place.",
+      "revision": 1,
+      "day": "monday",
+      "at": "09:00",
+      "schedule_preview": null,
+      "field": "notice",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "allow_notice": false
+    },
+    {
+      "input": "Will you send anything to Teams?",
+      "answer": "discovery",
+      "message": "Asking an Approver sends a Teams notice. Only the notice permission in the plan can make that exception. Your restriction stays in place.",
+      "revision": 1,
+      "day": "monday",
+      "at": "09:00",
+      "schedule_preview": null,
+      "field": "notice",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "allow_notice": false
+    },
+    {
+      "input": "Will it send a notice to Teams?",
+      "answer": "discovery",
+      "message": "Asking an Approver sends a Teams notice. Only the notice permission in the plan can make that exception. Your restriction stays in place.",
+      "revision": 1,
+      "day": "monday",
+      "at": "09:00",
+      "schedule_preview": null,
+      "field": "notice",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "allow_notice": false
+    },
+    {
+      "input": "Can we run this on Friday instead of Tuesday?",
+      "answer": "discovery",
+      "message": "The day you want to replace doesn’t match this plan. The plan is set to run every Monday at 09:00 (Asia/Singapore). I’ve left it unchanged. Tell me just the new day.",
+      "revision": 1,
+      "day": "monday",
+      "at": "09:00",
+      "schedule_preview": null,
+      "field": "notice",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "allow_notice": false
+    },
+    {
+      "input": "Can we run this on Friday instead of Monday?",
+      "answer": "discovery",
+      "message": "It would run every Friday at 09:00. Your plan still says every Monday at 09:00 (Asia/Singapore).",
+      "revision": 1,
+      "day": "monday",
+      "at": "09:00",
+      "schedule_preview": {
+        "day": "friday",
+        "at": "09:00"
+      },
+      "field": "notice",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "allow_notice": false
+    },
+    {
+      "input": "Use the proposed time?",
+      "answer": "discovery",
+      "message": "Which day and time do you mean? The plan is unchanged.",
+      "revision": 1,
+      "day": "monday",
+      "at": "09:00",
+      "schedule_preview": null,
+      "field": "notice",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "allow_notice": false
+    },
+    {
+      "input": "Please apply the proposed schedule.",
+      "answer": "discovery",
+      "message": "Which day and time do you mean? The plan is unchanged.",
+      "revision": 1,
+      "day": "monday",
+      "at": "09:00",
+      "schedule_preview": null,
+      "field": "notice",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "allow_notice": false
+    },
+    {
+      "input": "Can we run this on Friday instead of Monday?",
+      "answer": "discovery",
+      "message": "It would run every Friday at 09:00. Your plan still says every Monday at 09:00 (Asia/Singapore).",
+      "revision": 1,
+      "day": "monday",
+      "at": "09:00",
+      "schedule_preview": {
+        "day": "friday",
+        "at": "09:00"
+      },
+      "field": "notice",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "allow_notice": false
+    },
+    {
+      "input": "Please apply the proposed schedule.",
+      "answer": "discovery",
+      "message": "I’ve set the plan to run every Friday at 09:00 (Asia/Singapore).",
+      "revision": 2,
+      "day": "friday",
+      "at": "09:00",
+      "schedule_preview": null,
+      "field": "notice",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "allow_notice": false
+    },
+    {
+      "input": "Please apply the proposed schedule.",
+      "answer": "discovery",
+      "message": "Which day and time do you mean? The plan is unchanged.",
+      "revision": 2,
+      "day": "friday",
+      "at": "09:00",
+      "schedule_preview": null,
+      "field": "notice",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "allow_notice": false
+    },
+    {
+      "input": "Resume planning",
+      "answer": "discovery",
+      "message": "Every Friday at 09:00 in Asia/Singapore, the workflow would compare the latest release of kubernetes/kubernetes with tickets in MOCK. If it finds a newer release, an Approver must agree before it creates a ticket. No Teams posts.",
+      "revision": 2,
+      "day": "friday",
+      "at": "09:00",
+      "schedule_preview": null,
+      "field": "notice",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "allow_notice": false
+    }
+  ]
+}

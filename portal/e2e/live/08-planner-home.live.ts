@@ -639,6 +639,9 @@ test.describe('with the AI model on', () => {
     await ask(page, 'Watch LangGraph releases on the watchlist every Thursday at 7am')
     const answer = thread(page).locator(':scope > li').last()
     await expect(answer).toContainText('LangGraph release check', { timeout: 30_000 })
+    await expect(answer.getByRole('button', { name: 'View existing check' })).toBeVisible()
+    await expect(answer.getByRole('button', { name: 'No ticket' })).toBeVisible()
+    await answer.getByRole('button', { name: 'Continue with Jira' }).click()
     await expect(answer).toContainText('Thursday at 7:00')
     await expect(answer, 'no cross on its time').not.toContainText('I can’t give one software its own time yet')
     assertClean(watch)
@@ -659,6 +662,69 @@ test.describe('with the AI model on', () => {
     await expect(answer, 'its own time, never the watchlist’s one schedule').not.toContainText('I can’t give one software its own time yet')
     assertClean(watch)
     await context.close()
+  })
+
+  test('a release check clarifies Jira once and keeps that choice through a time correction', async ({ browser, backend }, info) => {
+    await backend.freshWatchlist('alice')
+    const context = await devContext(browser, 'alice')
+    const page = await context.newPage()
+    const watch = watchPage(page)
+    try {
+      await page.goto('/')
+      const requests: string[] = []
+      page.on('request', request => {
+        if (request.method() !== 'GET') requests.push(new URL(request.url()).pathname)
+      })
+      await ask(page, 'Check LangGraph for new releases every weekday at 9')
+      const reply = thread(page).locator(':scope > li').last()
+      await expect(reply.getByRole('button', { name: 'View existing check' })).toBeVisible({ timeout: 30_000 })
+      await expect(reply).not.toContainText(/which project|9:00 or 21:00|Set it up/)
+      expect(requests.filter(path => /\/(?:drafts|drafted-workflows|builder\/plan|agent-use-cases)(?:\/|$)/.test(path))).toEqual([])
+      await info.attach('release-choice', { body: await reply.ariaSnapshot(), contentType: 'text/plain' })
+      await reply.getByRole('button', { name: 'Continue with Jira' }).press('Enter')
+      await expect(reply).toContainText('At 9:00 or 21:00?')
+      await reply.getByRole('button', { name: '9:00', exact: true }).press('Enter')
+      await expect(reply).toContainText('Every weekday at 9:00', { timeout: 30_000 })
+      await expect(reply).toContainText('Create 1 Jira ticket')
+      await expect(reply).not.toContainText('Continue with Jira')
+      await info.attach('release-time', { body: await reply.ariaSnapshot(), contentType: 'text/plain' })
+      assertClean(watch)
+    } finally {
+      await context.close()
+    }
+  })
+
+  test('declining a release ticket in chat ends the proposal without starting a draft', async ({ browser, backend }) => {
+    await backend.freshWatchlist('alice')
+    const context = await devContext(browser, 'alice')
+    const page = await context.newPage()
+    const watch = watchPage(page)
+    try {
+      await page.goto('/')
+      const requests: string[] = []
+      page.on('request', request => {
+        if (request.method() !== 'GET') requests.push(new URL(request.url()).pathname)
+      })
+      const reply = thread(page).locator(':scope > li').last()
+      for (const task of [
+        'Check LangGraph for new releases every weekday at 9',
+        'Check langchain-ai/langgraph releases every weekday at 9',
+        'Check Redis releases every Monday at 9 in the DEV project',
+      ]) {
+        await ask(page, task)
+        await expect(reply.getByRole('button', { name: 'No ticket' })).toBeVisible({ timeout: 30_000 })
+        if (task.includes('/')) await expect(reply.getByRole('button', { name: 'View existing check' })).toBeVisible()
+        await ask(page, 'No ticket')
+        await expect(reply).toContainText('requires a Jira ticket', { timeout: 30_000 })
+        await expect(reply).not.toContainText(/Create 1 Jira ticket|Set it up|Continue with Jira/)
+      }
+      await ask(page, 'Monitor LangGraph releases without opening a Jira ticket')
+      await expect(reply).toContainText('requires a Jira ticket', { timeout: 30_000 })
+      expect(requests.filter(path => /\/(?:drafts|drafted-workflows|builder\/plan|agent-use-cases)(?:\/|$)/.test(path))).toEqual([])
+      assertClean(watch)
+    } finally {
+      await context.close()
+    }
   })
 
   test('a new answer comes into view, from its top when it is taller than the conversation', async ({ browser }, info) => {
@@ -1826,7 +1892,7 @@ test.describe('bob asks the Planner questions only', () => {
   })
 
   test('ROLE-panel and KEYS-ROLE: by keyboard bob asks, opens the request from the answer in the side panel, approves there, and his card follows', async ({ browser, backend }, info) => {
-    const { approvalId } = await backend.waitingRun('alice')
+    const { runId, approvalId } = await backend.waitingRun('alice')
     const context = await devContext(browser, 'bob', { reducedMotion: true })
     const page = await context.newPage()
     await page.setViewportSize({ width: 1280, height: 900 })
@@ -1837,27 +1903,48 @@ test.describe('bob asks the Planner questions only', () => {
     await page.keyboard.type('What is waiting for my yes?')
     await page.keyboard.press('Enter')
     await expect(newest(page)).toHaveAttribute('data-answer', 'true')
-    const opener = newest(page).locator(`[data-opens="approval:${approvalId}"]`)
-    // With one request the sketch shows it beside the chat at once, and the card hides its button. Closed, the card offers it again.
-    await expect(opener.or(panel(page)).first()).toBeVisible({ timeout: 20_000 })
-    if (await panel(page).isVisible()) await panel(page).getByRole('button', { name: 'Close' }).click()
+    const answer = newest(page)
+    const target = `[data-opens="approval:${approvalId}"]`
+    const all = answer.getByRole('button', { name: /^View all \d+ requests$/ })
+    // A single request opens automatically. A busy queue shows only the first three cards.
+    await expect(answer.locator(target).or(all).or(panel(page)).first()).toBeVisible({ timeout: 20_000 })
+    if (await panel(page).isVisible()) await panel(page).getByRole('button', { name: 'Close' }).press('Enter')
+    // The run wrapper is present while a preview card is still loading its Review and decide button.
+    const fromQueue = await all.isVisible() && !(await answer.locator(`[data-run-card="${runId}"]`).count())
+    if (fromQueue) {
+      await tabTo(page, all)
+      await page.keyboard.press('Enter')
+      await expect(panel(page).getByRole('list', { name: 'Needs you' })).toBeVisible()
+      await showEvery(panel(page), panel(page).locator('li[data-home-item]'))
+    }
+    const opener = (fromQueue ? panel(page) : answer).locator(target)
+    await expect(opener).toBeVisible()
     await tabTo(page, opener)
     const ring = await opener.evaluate((el) => { const style = getComputedStyle(el); return (style.outlineStyle !== 'none' && style.outlineWidth !== '0px') || style.boxShadow !== 'none' })
-    expect(ring, 'Review and decide shows its focus').toBe(true)
+    expect(ring, 'the request opener shows its focus').toBe(true)
     await page.keyboard.press('Enter')
     await expect(page.locator('#side-panel-h'), 'focus goes to the panel’s heading').toBeFocused()
+    await expect(panel(page).getByRole('link', { name: 'More details' })).toHaveAttribute('href', `/approvals/${approvalId}`)
     await shot(page, info, 'r16-bob-panel')
-    await panel(page).getByRole('button', { name: 'Approve', exact: true }).click()
+    const approve = panel(page).getByRole('button', { name: 'Approve', exact: true })
+    await tabTo(page, approve)
+    await page.keyboard.press('Enter')
     await expect(panel(page).getByRole('button', { name: 'Approve', exact: true }), 'the decision is made in the panel').toHaveCount(0, { timeout: 30_000 })
     await expect(panel(page), 'the panel keeps the request, with its record').toContainText(/Approved by Bob (at|on \w+ \d{1,2} \w{3} at) \d{1,2}:\d{2}\. MOCK-\d+ created\./, { timeout: 30_000 })
-    await panel(page).getByRole('button', { name: 'Close' }).click()
-    if (cards) {
-      const card = newest(page).locator('section', { has: page.locator(`[data-opens="approval:${approvalId}"]`) })
+    if (fromQueue) {
+      await panel(page).getByRole('button', { name: 'Needs you', exact: true }).press('Enter')
+      await expect(panel(page).getByRole('list', { name: 'Needs you' })).toBeVisible()
+      await showEvery(panel(page), panel(page).locator('li[data-home-item]'))
+      await expect(opener, 'the approved request leaves the full queue').toHaveCount(0, { timeout: 20_000 })
+    }
+    await panel(page).getByRole('button', { name: 'Close' }).press('Enter')
+    if (cards && !fromQueue) {
+      const card = answer.locator('section', { has: page.locator(target) })
       await expect(card, 'his card stays and says what happened').toContainText(/Approved\. MOCK-\d+ created\./, { timeout: 20_000 })
       // Other requests left waiting by earlier tests keep their own Review and decide, so only his card is checked.
       await expect(card.getByRole('button', { name: 'Review and decide' }), 'and no longer asks him to decide').toHaveCount(0)
       await expect(card.getByRole('button', { name: 'Open', exact: true }), 'it opens the request’s record instead').toBeVisible()
-    } else {
+    } else if (!fromQueue) {
       await expect(opener, 'his Needs card follows: the request he approved no longer waits for him').toHaveCount(0, { timeout: 20_000 })
     }
     await context.close()

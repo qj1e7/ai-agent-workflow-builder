@@ -35,7 +35,13 @@ from platform_api.builder.workflow_report import (
     quoted,
 )
 from platform_api.decision_card import DecisionCard
-from platform_api.orchestration import HIDDEN, KEY_SHAPE, DeployDeclineReason, DrafterFacts
+from platform_api.orchestration import (
+    HIDDEN,
+    KEY_SHAPE,
+    DeployDeclineReason,
+    DrafterFacts,
+    DraftStage,
+)
 from platform_api.shared import UserId
 from platform_api.wire import WireIn, WireModel
 
@@ -392,6 +398,15 @@ class RefinementView(WireModel):
     can_start: bool = Field(description="Whether this person can start it now.")
 
 
+type DraftStep = DraftStage | Literal["preparing", "validating"]
+
+
+class DraftProgress(WireModel):
+    revision: int = Field(ge=1)
+    sequence: int = Field(ge=1)
+    stage: DraftStep
+
+
 class DraftedWorkflowView(WireModel):
     drafted_id: str
     revision: int = Field(description="The newest revision.")
@@ -415,6 +430,16 @@ class DraftedWorkflowView(WireModel):
     )
     words: str = Field(description="The words this revision was drafted from.")
     said: str | None = Field(description="Why it wasn't drafted, in words to show.")
+    missing: Literal["booking_system"] | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="A detail the drafter asked for on this revision. It grants no edit access.",
+    )
+    progress: DraftProgress | None = Field(
+        default=None,
+        exclude_if=lambda value: value is None,
+        description="Latest step reached while drafting. Only a finished card gives the result.",
+    )
     instead: str | None = Field(
         default=None,
         description="When it wasn't drafted, a task the drafter could draft in its place, in the "
@@ -854,6 +879,13 @@ class DraftWorkflowIn(WireIn):
 
 
 class DraftChangeIn(WireIn):
+    replace_approval_id: str | None = Field(
+        default=None,
+        min_length=1,
+        max_length=200,
+        description="Only for an explicit edit after reviewing a pending approval. The exact "
+        "approval request the person chose to replace on this revision.",
+    )
     from_chat: str | None = Field(
         default=None,
         pattern=r"^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$",

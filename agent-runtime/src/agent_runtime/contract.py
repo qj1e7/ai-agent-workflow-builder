@@ -1097,6 +1097,9 @@ class DraftFact(WireModel):
     project: str | None = Field(
         default=None, max_length=100, exclude_if=lambda value: value is None
     )
+    checked_effects: str | None = Field(
+        default=None, max_length=600, exclude_if=lambda value: value is None
+    )
     what_it_does: str | None = Field(
         default=None,
         max_length=600,
@@ -1108,6 +1111,17 @@ class DraftFact(WireModel):
         description="Who approves its Deploy to live under the approval control now, and any "
         "request already waiting, as its card says it.",
     )
+
+
+class RecurringTicket(WireModel):
+    """A single recurring Jira ticket whose contents are still being decided.
+    A reminder needs no source. A real search switches back to the usual card."""
+
+    project: str | None = Field(pattern=r"^[A-Z][A-Z0-9]{1,9}$")
+    reminder: bool
+    title: str | None = Field(default=None, min_length=1, max_length=60)
+    details: str | None = Field(default=None, min_length=1, max_length=200)
+    has_time: bool
 
 
 class CurrentPlan(WireModel):
@@ -1123,6 +1137,7 @@ class CurrentPlan(WireModel):
     )
     conflict: bool = False
     ask_before_writes: bool = True
+    ticket: RecurringTicket | None = Field(default=None, exclude_if=lambda value: value is None)
     partial: bool = False
     # Only checked schedule choices. No workflow ids, model-supplied commands or approvals.
     schedule_choices: list[Annotated[str, Field(min_length=1, max_length=40)]] = Field(
@@ -1132,10 +1147,66 @@ class CurrentPlan(WireModel):
     approval: Literal["always_ask", "ask_by_risk", "off"] | None = None
 
 
+class DiscoveryPlan(WireModel):
+    """What the person asked for. Only the platform can check it and issue a review."""
+
+    kind: Literal["release", "reminder", "general"]
+    request: str = Field(min_length=1, max_length=2000)
+    subject: str | None = Field(default=None, min_length=1, max_length=200)
+    outcome: Literal["ticket", "notify", "both"] | None = None
+    project: str | None = Field(default=None, min_length=1, max_length=80)
+    title: str | None = Field(default=None, min_length=1, max_length=200)
+    details: str | None = Field(default=None, min_length=1, max_length=600)
+    day: (
+        Literal[
+            "manual",
+            "every_day",
+            "weekdays",
+            "weekly",
+            "monday",
+            "tuesday",
+            "wednesday",
+            "thursday",
+            "friday",
+            "saturday",
+            "sunday",
+        ]
+        | None
+    ) = None
+    at: str | None = Field(default=None, pattern=CLOCK_PATTERN)
+    ambiguous_time: str | None = Field(default=None, pattern=r"^(?:[1-9]|1[0-2])(?::[0-5]\d)?$")
+    ask: bool | None = None
+    no_teams: bool = False
+    no_jira: bool = False
+    team_channel: bool = False
+    after_ticket: bool = False
+    issues: dict[
+        Annotated[str, Field(min_length=1, max_length=40)],
+        Annotated[str, Field(min_length=1, max_length=600)],
+    ] = Field(default_factory=dict[str, str], max_length=16)
+
+
+class DiscoveryContext(WireModel):
+    plan: DiscoveryPlan | None = None
+    field: str | None = Field(default=None, min_length=1, max_length=40)
+    zone: str = Field(min_length=1, max_length=100)
+
+
+class DiscoveryReading(WireModel):
+    plan: DiscoveryPlan
+    message: str | None = Field(default=None, min_length=1, max_length=600)
+    side: bool = False
+    uncertain: bool = False
+    schedule_preview: WatchlistScheduleFact | None = Field(
+        default=None, exclude_if=lambda value: value is None
+    )
+
+
 class PlannerFacts(WireModel):
     """What the platform holds for the signed-in person at the moment of the question. A section
     that is None was not sent, and the answer may not claim to have looked at it."""
 
+    discovery: DiscoveryContext | None = Field(default=None, exclude_if=lambda value: value is None)
     current_plan: CurrentPlan | None = Field(default=None, exclude_if=lambda plan: plan is None)
     watchlist: list[WatchedFact] | None = Field(default=None, max_length=100)
     workflows: list[WorkflowFact] | None = Field(default=None, max_length=WORKFLOW_FACTS)
@@ -1326,6 +1397,11 @@ class Constraint(WireModel):
     decision 6), as "Never post to Teams" or "Ask before creating it"."""
 
     text: str = Field(max_length=200, description="The constraint in the person's own words.")
+    blocks_delivery: bool = Field(
+        default_factory=bool,
+        exclude_if=lambda value: not value,
+        description="This instruction keeps the unfinished report in chat without a destination.",
+    )
     note: str | None = Field(
         default=None,
         max_length=300,
@@ -1343,6 +1419,7 @@ CONSTRAINTS_FIELD_DESCRIPTION: Final = (
 
 class SetupCardAnswer(WireModel):
     kind: Literal["setup_card"] = "setup_card"
+    ticket: RecurringTicket | None = Field(default=None, exclude_if=lambda value: value is None)
     name: str = Field(
         min_length=1,
         max_length=60,
@@ -1411,7 +1488,7 @@ class CantAnswer(WireModel):
     alternative: Alternative | None = Field(
         default=None,
         description="The nearest thing the Planner can set up, with every part checked. None "
-        "when nothing comes close, so the only next step is Ask the team.",
+        "when nothing comes close. The person can request a feature from the team.",
     )
 
 
@@ -1585,6 +1662,11 @@ class FreeReplyAnswer(WireModel):
     (ADR 0047). It writes nothing: a choice or an offer is sent as the person's next message."""
 
     kind: Literal["reply"] = "reply"
+    approver_help: Literal[True] | None = Field(
+        default=None,
+        description="Show a review link from the viewer’s current requests. Never a decision.",
+        exclude_if=lambda value: value is None,
+    )
     context: Literal["plan", "reset", "cancel_choice"] | None = Field(
         default=None, exclude_if=lambda context: context is None
     )
@@ -1600,7 +1682,7 @@ class FreeReplyAnswer(WireModel):
     )
     offer: ReplyOffer | None = Field(
         default=None,
-        description="For cant only. None on a can't means the button is Ask the team.",
+        description="For cant only. With no offer, the person can request a feature from the team.",
     )
     looked_at: list[FactSection] = Field(
         default_factory=list[FactSection],
@@ -1895,7 +1977,7 @@ class RequestPart(WireModel):
 
 
 type TaskField = Literal[
-    "schedule", "by_hand", "title", "project", "destination", "look_for", "constraint"
+    "schedule", "by_hand", "title", "details", "project", "destination", "look_for", "constraint"
 ]
 """A field of the task a follow-up may change (ADR 0083), by name only."""
 
@@ -1903,6 +1985,7 @@ type TaskField = Literal[
 class Answered(WireModel):
     status: Literal["answered"] = "answered"
     answer: PlannerAnswer
+    discovery: DiscoveryReading | None = Field(default=None, exclude_if=lambda value: value is None)
     parts: list[RequestPart] = Field(
         default_factory=list[RequestPart],
         description="Every clause of the request, in order, with what happened to it. None is "
@@ -1931,7 +2014,7 @@ class Answered(WireModel):
     changed: list[TaskField] = Field(
         default_factory=list[TaskField],
         description="With request, the names of the task's fields the follow-up changed, never "
-        "their values: schedule (its day, time or time zone), by_hand, title, project, "
+        "their values: schedule (its day, time or time zone), by_hand, title, details, project, "
         "destination (the new ticket's project), look_for (what the search looks for) or "
         "constraint (ADR 0083, decision 9). The turn's trace records them. Empty, and left out, "
         "when the answer was read from the message alone.",
@@ -2591,7 +2674,8 @@ class WorkflowDrafted(WireModel):
     )
 
 
-type NotDraftedWhy = Literal["gave_up", "no_tool_call", "too_long", "failed"]
+type NotDraftedWhy = Literal["gave_up", "no_tool_call", "too_long", "failed", "needs_input"]
+type DraftStage = Literal["reading_request", "searching_catalogue", "checking_plan"]
 
 
 class WorkflowNotDrafted(WireModel):
@@ -2601,8 +2685,10 @@ class WorkflowNotDrafted(WireModel):
     why: NotDraftedWhy = Field(
         description="gave_up: no plan passed the check after it went back three times. "
         "no_tool_call: the model answered without a tool. too_long: it ran out of turns or time. "
-        "failed: the platform's own code failed while it answered a tool, so it stopped."
+        "failed: the platform's own code failed while it answered a tool, so it stopped. "
+        "needs_input: the drafter needs a missing detail before it can plan."
     )
+    missing: Literal["booking_system"] | None = None
     message: str = COULDNT_DRAFT
     instead: str | None = Field(
         default=None,

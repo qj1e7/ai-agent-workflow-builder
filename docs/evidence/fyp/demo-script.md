@@ -1,5 +1,7 @@
 # Live demo script, first presentation
 
+> **Historical draft from 14 November.** Use the [26 December rehearsal](first-presentation-rehearsal.md) for the current Planner choices, practice approval and CI/CD evidence. The setup instructions and evidence gaps below describe the earlier build.
+
 For the team lead, to edit. First presentation, 27 Nov 2026. The rubric slot is "Live demo of application, and CICD (6 to 8 min)". This script runs 6 minutes, with up to 1 minute of slack.
 
 It was written against `main` at `a7ba7673` (14 Nov 2026). Every button, card line and screen name in quotes is the app's own wording, taken from `portal/src/`, `platform-api/src/` and the browser tests in `portal/e2e/live/`. The app writes its apostrophes curly (’), so search the code with that character. A value that depends on the AI model or on GitHub is shown in braces, such as `{newest}`.

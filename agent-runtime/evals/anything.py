@@ -56,8 +56,11 @@ from agent_runtime.contract import (
     answer_result_adapter,
 )
 from agent_runtime.parts import APPROVAL_SWITCH_NOTE, OWN_WORK_NOTE
+from agent_runtime.plan_answers import ambiguous_hour, schedule_gaps
+from agent_runtime.planner import NOT_SAID
 from agent_runtime.planner_led import Led, led
 from agent_runtime.questions import OFFERS, is_fallback
+from agent_runtime.reading import CLOCK
 from agent_runtime.summary import ChatFor
 from evals.budget import cached_tokens
 from evals.checks import (
@@ -71,7 +74,7 @@ from evals.checks import (
     step_as_asked,
     themed_names,
 )
-from evals.jobs import Answer, Case, Job
+from evals.jobs import Answer, Case, Delivery, Job
 
 type Category = Literal[
     "help",
@@ -315,7 +318,8 @@ def ask_with(planner: Planner) -> Callable[[BaseChatModel, AnythingCase], Answer
             record |= {"tools": outcome.tools, "fell_back": outcome.fell_back}
             record |= {"errors": outcome.errors, "tried": outcome.tried}
         extra = outcome if isinstance(outcome, Led) else None
-        return Answer(result, json.dumps(record), usage_of(replies.messages), extra)
+        delivery = delivery_of(result, case.facts, case.changes_workflows)
+        return Answer(result, json.dumps(record), usage_of(replies.messages), extra, delivery)
 
     return ask
 
@@ -356,7 +360,7 @@ def score(case: AnythingCase, answer: Answer) -> list[Check]:
         why = result.reason if isinstance(result, ModelProblem) else "no answer"
         return [check("answered", [f"the Portal shows its offline answer ({why})"])]
     shown = result.answer
-    if case.changes_workflows and _to_the_drafter(result):
+    if draft_pending(result, case.changes_workflows):
         return _drafted(case, shown)
     found = [
         check("answered", []),
@@ -517,7 +521,7 @@ def _leading_word(text: str) -> str:
 
 ANY_BLOCK: Final = "Build it with any n8n block"
 """The Portal's quiet link on a card, which sends the words to the drafter (drafted.ts)."""
-DRAFTING: Final = "Drafting it as an n8n workflow"
+DRAFTING: Final = "Drafting your workflow"
 """The drafted workflow's card while the drafter works (DRAFTING_TITLE in drafted.ts)."""
 START_LEAD: Final = (
     "I can help you turn a task you repeat into a workflow. You’ll see a draft before it goes live."
@@ -526,7 +530,11 @@ START_LEAD: Final = (
 
 
 def words_of(
-    result: AnswerResult | None, facts: PlannerFacts = HOME_FACTS, operator: bool = False
+    result: AnswerResult | None,
+    facts: PlannerFacts = HOME_FACTS,
+    operator: bool = False,
+    *,
+    finder_match: tuple[str, str] | None = None,
 ) -> str:
     """About what the Portal shows for the answer: its card or sentence, with a state answer
     filled from the facts as the Portal fills it from the platform, then each part it crossed,
@@ -540,12 +548,12 @@ def words_of(
             f"(The Planner had no answer, so the Portal shows its offline answer: {result.message})"
         )
     shown, parts = result.answer, result.parts
-    if operator and _to_the_drafter(result):
+    if draft_pending(result, operator):
         return DRAFTING
     followed_nothing = bool(parts) and all(p.reason == "not_followed" for p in parts)
     if isinstance(shown, AbilitiesAnswer) and followed_nothing:
         return FOLLOWED_NOTHING
-    lines = _said(shown, facts, operator)
+    lines = _said(shown, facts, operator, finder_match=finder_match)
     # A free reply answers the whole message and the fallback card replaces the crosses, so the
     # Portal draws neither's (leftoverParts in parts.ts).
     whole = isinstance(shown, FreeReplyAnswer | DidntFollowAnswer)
@@ -590,12 +598,12 @@ def _watchlist_runs(part: RequestPart) -> str:
     return f"[Make the Software watchlist run {part.text.strip()}]"
 
 
-def _to_the_drafter(result: Answered) -> bool:
+def draft_pending(result: AnswerResult, operator: bool) -> bool:
     """Whether the platform hands an Operator's words to the drafter, so the Portal shows the
     drafted workflow's card in place of the answer (ADR 0057, `to_the_drafter` in platform-api):
     the reading found a task, and the answer can't lay out the whole of it with our blocks, as a
     part card, a can't or a free reply's can't."""
-    if not result.asks_for_a_task:
+    if not operator or not isinstance(result, Answered) or not result.asks_for_a_task:
         return False
     match result.answer:
         case PartAnswer() | CantAnswer() | FreeReplyAnswer(form="cant"):
@@ -604,17 +612,89 @@ def _to_the_drafter(result: Answered) -> bool:
             return False
 
 
+def delivery_of(
+    result: AnswerResult, facts: PlannerFacts, operator: bool, asked: bool | None = None
+) -> Delivery:
+    if draft_pending(result, operator):
+        return Delivery(True, asked)
+    if isinstance(result, Answered):
+        shown = result.answer
+        if isinstance(shown, ExplainAnswer) and _explanation(shown, facts, operator)[1]:
+            return Delivery(False, asked, "workflow explanation")
+        if isinstance(shown, WhyStoppedAnswer):
+            return Delivery(False, asked, "run diagnosis")
+        if any(_asks_ticket_project(card) for card in cards_of(shown)):
+            return Delivery(False, asked, "Jira project preview")
+    return Delivery(False, asked)
+
+
 def _draft_offer(shown: PlannerAnswer) -> list[str]:
     """The quiet link the platform adds for an Operator to a card from our blocks
     (`_offer_draft` in platform-api)."""
-    return [f"[{ANY_BLOCK}]"] if isinstance(shown, SetupCardAnswer) else []
+    if isinstance(shown, SetupCardAnswer) and not _release_choice(shown):
+        return [f"[{ANY_BLOCK}]"]
+    return []
+
+
+def _asks_ticket_project(card: SetupCardAnswer | PartAnswer) -> bool:
+    """A ticket action can ask for its destination separately from its search project."""
+    return any(row.kind == "where" and row.state == "missing" for row in card.rows) and any(
+        row.kind == "do"
+        and row.state == "understood"
+        and row.text.startswith(("Create one ticket", "Create 1 Jira ticket"))
+        for row in card.rows
+    )
+
+
+def _release_choice(shown: SetupCardAnswer | PartAnswer) -> str | None:
+    """ReleaseIntent in SetupCard.tsx precedes both project defaults and time choices."""
+    if not any(
+        row.kind == "do" and row.state == "changed" and row.text == "Create 1 Jira ticket"
+        for row in shown.rows
+    ):
+        return None
+    for row in shown.rows:
+        if row.kind == "look_for" and (
+            match := re.fullmatch(
+                r"(?:new\s+)?(?:releases?|versions?)\s+(?:of|for)\s+(.+?)\s*", row.text, re.I
+            )
+        ):
+            return match[1]
+    return None
+
+
+def _release_lines(
+    name: str, software: str, facts: PlannerFacts, match: tuple[str, str] | None
+) -> list[str]:
+    lines = ["A separate release check includes a Jira ticket.", name]
+    repo = match[1] if match and match[0].casefold() == software.casefold() else software
+    item = next((w for w in facts.watchlist or [] if w.repo.casefold() == repo.casefold()), None)
+    if item:
+        if (schedule := facts.watchlist_schedule) and _pill(item) != "Can’t check":
+            when = f"{DAY_WORDS[schedule.day]} at {schedule.at.removeprefix('0')}"
+            lines.append(f"Your watchlist already checks {item.name} {when}.")
+        else:
+            lines.append(f"{item.name} is on the watchlist. Open it to check its status.")
+    lines.append(
+        "Do you want a separate check that creates a Jira ticket when it finds a new release?"
+    )
+    if item:
+        lines.append("[View existing check]")
+    return lines
 
 
 def _buttons(shown: PlannerAnswer) -> list[str]:
     """The card's own buttons, as the Portal draws them (SetupCard.tsx). A software card draws
     its own (`_software_card`)."""
+    if isinstance(shown, SetupCardAnswer | PartAnswer) and _release_choice(shown):
+        return ["[No ticket] [Continue with Jira]"]
     match shown:
         case SetupCardAnswer():
+            if any(
+                row.state == "missing" or (row.kind == "schedule" and schedule_gaps(row.text))
+                for row in shown.rows
+            ):
+                return ["[Never mind]"]
             return ["[Never mind] [Set up]"]
         case PartAnswer():
             return ["[Never mind] [Set up the part I can]"]
@@ -733,11 +813,35 @@ def _how_to_start() -> list[str]:
     return ["How to start:", START_LEAD, *numbered, " ".join(f"[{text}]" for text in examples)]
 
 
-def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> list[str]:
+def _said(
+    shown: PlannerAnswer,
+    facts: PlannerFacts,
+    operator: bool = False,
+    *,
+    finder_match: tuple[str, str] | None = None,
+) -> list[str]:
     match shown:
         case SetupCardAnswer() | PartAnswer():
+            if release := _release_choice(shown):
+                return _release_lines(shown.name, release, facts, finder_match)
             lines = [f"Here’s what I understood. A workflow named “{shown.name}”:"]
-            lines += [_row(row) for row in shown.rows]
+            needs_project = _asks_ticket_project(shown)
+            lines += [
+                "- where: Create 1 Jira ticket in which project?"
+                if needs_project and row.kind == "where" and row.state == "missing"
+                else _row(row)
+                for row in shown.rows
+            ]
+            if not shown.ask_before_writes and any(
+                row.kind == "do"
+                and row.state == "understood"
+                and row.text == "Create 1 Jira ticket"
+                for row in shown.rows
+            ):
+                lines.append(
+                    "Each run would create a ticket without asking an Approver. "
+                    "Your team’s rules for going live still apply."
+                )
             return lines + (
                 [_cant_line(c) for c in shown.cant] if isinstance(shown, PartAnswer) else []
             )
@@ -749,7 +853,8 @@ def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> 
                 case WatchlistAnswer() as watch:
                     lines += _said(watch, facts, operator)
                 case None:
-                    lines.append("[Ask the team]")
+                    named = any(row.system for row in shown.cant)
+                    lines.append("[Ask the team]" if named else "[Request this feature]")
             return lines
         case WatchlistAnswer():
             lines = _software_card(shown, facts, operator)
@@ -790,11 +895,22 @@ def _said(shown: PlannerAnswer, facts: PlannerFacts, operator: bool = False) -> 
         case RemoveSoftwareAnswer():
             return _removal(shown, facts)
         case ExplainAnswer():
-            return _explained(shown, facts, operator)
+            return _explanation(shown, facts, operator)[0]
         case FreeReplyAnswer():
+            if shown.approver_help and not operator:
+                needs = facts.needs_you
+                pending = needs.approvals + needs.setups if needs else None
+                action = "Open Approvals"
+                if pending == 0:
+                    action = "Take the tour"
+                elif pending == 1:
+                    action = "Review request"
+                return [shown.text, f"[{action}]"]
             taps = [f"[{choice}]" for choice in shown.choices]
             if shown.form == "cant":
-                taps.append(f"[Try “{shown.offer.request}”]" if shown.offer else "[Ask the team]")
+                taps.append(
+                    f"[Try “{shown.offer.request}”]" if shown.offer else "[Request this feature]"
+                )
             return [shown.text, *taps]
         case DidntFollowAnswer():
             return ["I didn’t follow that. [Say it another way]"]
@@ -810,20 +926,12 @@ def _removal(shown: RemoveSoftwareAnswer, facts: PlannerFacts) -> list[str]:
     ]
 
 
-SENTENCE: Final = (
-    "[the sentence its page shows, built by code: when it runs, what it checks, and what it does "
-    "when it finds something, as creating a ticket after approval] [Open the workflow]"
-)
-"""The Portal's explain card (ADR 0051, amended 26 Nov 2026), which the judge can't open."""
-
-
-def _explained(shown: ExplainAnswer, facts: PlannerFacts, operator: bool) -> list[str]:
-    """The Portal's explain card, for each workflow whose name holds every word the answer
-    gives. Words that name none explain the only workflow, and ask which of several, as a new
-    chat with nothing in focus does. With no workflow, the platform says they have none."""
+def _explanation(
+    shown: ExplainAnswer, facts: PlannerFacts, operator: bool
+) -> tuple[list[str], bool]:
     words = shown.workflow_words
     if words is None and facts.workflows_in_all() == 0:
-        return _workflows(facts, None, operator)
+        return _workflows(facts, None, operator), False
     rows = list(facts.workflows or [])
     if words is not None:
         said = set(re.findall(r"\w+", words.casefold())) - {"the", "my", "our"}
@@ -831,10 +939,10 @@ def _explained(shown: ExplainAnswer, facts: PlannerFacts, operator: bool) -> lis
         if not rows:
             return [
                 f"I can’t find a workflow called that. I looked for “{words}”. [Check my workflows]"
-            ]
+            ], False
     if len(rows) != 1 or (words is None and facts.workflows_in_all() != 1):
-        return ["Which workflow?", " ".join(f"[Explain the {w.name}]" for w in rows)]
-    return [f"“{rows[0].name}”: {SENTENCE}"]
+        return ["Which workflow?", " ".join(f"[Explain the {w.name}]" for w in rows)], False
+    return [f"“{rows[0].name}” [Open the workflow]"], True
 
 
 def _named(facts: PlannerFacts, workflow_words: str | None) -> list[WorkflowFact]:
@@ -869,12 +977,28 @@ def _workflows(facts: PlannerFacts, workflow_words: str | None, operator: bool) 
 def _one_workflow(row: WorkflowFact) -> str:
     """The Portal's sentence about one workflow (oneWorkflowSay in answers.ts). The facts carry no
     next run, so it is left out here."""
-    life = "a draft" if row.state == "draft" else row.state
     at = row.last_run_at
     day = "" if at is None else f" {at:%a} {at.day} {at:%b}"
     last = row.last_run
     ran = "It hasn’t run yet." if last is None else f"Last run{day}, {last.lower()}."
-    return f"“{row.name}” is {life}. {ran}"
+    if row.state != "on":
+        life = {"draft": "a draft", "turned_off": "turned off"}.get(row.state, row.state)
+        if last == "Running":
+            ran = "A run that started earlier is still in progress."
+        if last == "Waiting for approval":
+            ran = "An earlier run is waiting for approval."
+        return f"This workflow is {life}. {ran}"
+    if last == "Running":
+        return "It’s running now."
+    if last == "Waiting for approval":
+        return "It’s waiting for approval."
+    if last is None:
+        lead = "It’s switched on, but it hasn’t run yet."
+    elif last == "Skipped":
+        lead = f"It’s switched on. {ran}"
+    else:
+        lead = f"It’s switched on, but it isn’t running right now. {ran}"
+    return f"{lead} I can’t confirm when it will start. Open the workflow below to check."
 
 
 NEEDS_WORDS: Final = {
@@ -907,10 +1031,43 @@ def _which(workflow_words: str | None) -> str:
     return f"“{workflow_words}”" if workflow_words else "your workflows"
 
 
+def _when_questions(when: str) -> list[str]:
+    """The Portal's open time questions, with the clock choices it actually offers."""
+    questions: list[str] = []
+    for field in schedule_gaps(when):
+        if field == "often":
+            questions.append("How often?")
+        elif field == "day":
+            questions.append("Which day?")
+        elif hour := ambiguous_hour(when):
+            am, pm = f"{hour % 12}:00", f"{hour % 12 + 12}:00"
+            questions.append(f"At {am} or {pm}? [{am}] [{pm}] [Another time]")
+        else:
+            questions.append("At what time? [8:00] [9:00] [13:00] [17:00] [Another time]")
+    return questions
+
+
 def _row(row: UnderstoodRow) -> str:
+    # missing_row adds a standard note. The Portal asks the question in its place.
+    note = None if row.state == "missing" and row.note == NOT_SAID else row.note
+    if (
+        row.kind == "schedule"
+        and (row.state == "understood" or not note)
+        and (questions := _when_questions(row.text))
+    ):
+        # A bare hour is a choice on the card, never a confirmed clock.
+        known = CLOCK.sub("", row.text).strip() if ambiguous_hour(row.text) else row.text
+        return "\n  ".join(filter(None, [f"- schedule: {known}".rstrip(), *questions, note]))
+    if row.state == "missing" and not row.text and not note:
+        if row.kind == "look_for":
+            return "- look_for: Which tickets should it find?"
+        if row.kind == "where":
+            return "- where: Where should the result go?"
+        if row.kind == "do":
+            return "- do: What should it do with them?"
     state = "" if row.state == "understood" else f" ({row.state})"
-    note = f" {row.note}" if row.note else ""
-    return f"- {row.kind}: {row.text or '(empty)'}{state}{note}"
+    detail = f" {note}" if note else ""
+    return f"- {row.kind}: {row.text or '(empty)'}{state}{detail}"
 
 
 def _cant_line(row: CantRow) -> str:

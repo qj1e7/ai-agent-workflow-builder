@@ -6,7 +6,7 @@ import { createContext, useContext } from 'react'
  */
 export type PanelItem =
   | { readonly kind: 'needs' | 'workflows' | 'watchlist'; readonly id?: undefined }
-  | { readonly kind: 'workflow' | 'run' | 'approval' | 'software' | 'connection' | 'build' | 'draft'; readonly id: string }
+  | { readonly kind: 'workflow' | 'run' | 'approval' | 'software' | 'connection' | 'build' | 'draft' | 'plan'; readonly id: string }
 
 export const panelKey = (item: PanelItem): string => `${item.kind}:${item.id ?? ''}`
 
@@ -27,6 +27,7 @@ const BACK_TITLES: Readonly<Record<PanelItem['kind'], string>> = {
   connection: 'Connection',
   build: 'Build',
   draft: 'Draft',
+  plan: 'Plan',
 }
 export const backTitle = (item: PanelItem): string => BACK_TITLES[item.kind]
 

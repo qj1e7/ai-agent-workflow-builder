@@ -61,3 +61,17 @@ export async function mockApi(page: Page, answers: Answers): Promise<MockApi> {
 
 export const homeOf = (name: 'alice' | 'bob' | 'day-one'): unknown => fixture(`builder/home.${name}.json`)
 export const NO_MODEL: unknown = fixture('settings/model.empty.json')
+
+/** Both steps and their shared project matter when a card is reused for a Jira report. */
+export function jiraReportPlan(project: string) {
+  const card = {
+    card_id: 'test', name: 'TEST - please ignore',
+    inputs: [{ name: 'Project', kind: 'jira_project', what: 'Where to look and write.', example: 'MOCK' }],
+    blocks: [
+      { tool: 'jira.search', say: 'Find the requested tickets.' },
+      { tool: 'jira.create_ticket', say: 'Propose one ticket with the results.' },
+    ],
+    approvals: [{ tool: 'jira.create_ticket', approvers: 1 }],
+  }
+  return { decision: 'use_one', reason: '', questions: [], agents: [{ card, values: { Project: project }, part: 'Write the report.', missing: [] }] }
+}

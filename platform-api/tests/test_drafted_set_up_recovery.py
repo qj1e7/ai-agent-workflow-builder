@@ -3,7 +3,8 @@ safety review, S1 to S3 and N2 to N4). The move into n8n is idempotent on the de
 move that can't finish never strands the drafted workflow, and the approval page and its route
 never take a yes the platform wouldn't deploy."""
 
-from collections.abc import Awaitable, Callable, Mapping
+from collections.abc import AsyncGenerator, Awaitable, Callable, Mapping
+from contextlib import asynccontextmanager
 from copy import deepcopy
 from datetime import timedelta
 from typing import Any
@@ -52,8 +53,14 @@ async def sent(lab: Lab) -> tuple[str, str]:
     return drafted_id, approval["approval_id"]
 
 
-async def change(lab: Lab, drafted_id: str, revision: int) -> httpx.Response:
-    body = {"words": "post at 10:00 instead", "revision": revision}
+async def change(
+    lab: Lab, drafted_id: str, revision: int, replace_approval_id: str | None = None
+) -> httpx.Response:
+    body = {
+        "words": "post at 10:00 instead",
+        "revision": revision,
+        "replace_approval_id": replace_approval_id,
+    }
     return await lab.call("alice", "POST", f"/api/v1/drafted-workflows/{drafted_id}/changes", body)
 
 
@@ -88,17 +95,21 @@ async def test_after_a_refused_move_the_draft_can_be_changed_or_deployed_again(l
     assert refused["can_deploy"] is True
     again = await lab.deploy(drafted_id, 2)
     assert (again.status_code, again.json()["state"]) == (200, "waiting")
-    assert (await change(lab, drafted_id, 2)).status_code == 202
+    assert (await change(lab, drafted_id, 2, approval_id)).status_code == 409
+    fresh = again.json()["approval"]["approval_id"]
+    assert (await lab.read(drafted_id))["approval"]["approval_id"] == fresh
+    assert (await change(lab, drafted_id, 2, fresh)).status_code == 202
 
 
 async def test_a_yes_that_lands_before_a_new_revision_replaces_it_blocks_nothing(lab: Lab):
     drafted_id, approval_id = await sent(lab)
 
-    async def too_late(drafted_id: str) -> None:
-        pass
+    @asynccontextmanager
+    async def too_late(approval_id: str, drafted_id: str, revision: int) -> AsyncGenerator[bool]:
+        yield True
 
-    lab.approvals.replace_waiting = too_late  # type: ignore[method-assign]
-    assert (await change(lab, drafted_id, 2)).status_code == 202
+    lab.approvals.replacing_request = too_late  # type: ignore[method-assign]
+    assert (await change(lab, drafted_id, 2, approval_id)).status_code == 202
     await lab.drafted.settle()
     assert (await decide(lab, approval_id)).status_code == 201
     await lab.work()

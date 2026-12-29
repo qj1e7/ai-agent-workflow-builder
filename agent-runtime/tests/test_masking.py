@@ -12,6 +12,7 @@ from agent_runtime.monitoring.masking import (
     KEY_SHAPE_SOURCES,
     KEY_SHAPES,
     MASKED,
+    MASKED_SHAPES,
     Masker,
 )
 
@@ -317,6 +318,34 @@ def test_each_shape_reads_a_long_hostile_text_in_linear_time(shape: str):
     for name, text in HOSTILE.items():
         took = min(_timed(partial(pattern.sub, MASKED, text)) for _ in range(3))
         assert took < 0.1, f"{name}: {took:.3f}s"
+
+
+@pytest.mark.parametrize("key", KEYS.values(), ids=list(KEYS))
+def test_a_shape_in_a_long_trace_matches_the_full_masking_rule(key: str):
+    text = "log line. " * 700 + key + " repeated " + key + " end"
+    expected = MASKED_SHAPES.sub(MASKED, text)
+    assert MASKED in expected
+    assert Masker().mask(text) == expected
+
+
+def test_long_traces_keep_the_order_of_overlapping_shapes_and_exact_secrets():
+    first, second = list(KEYS.values())[:2]
+    quoted = 'test-"only"\\example'
+    fixed = first + " extra"
+    masker = Masker([fixed, quoted])
+    held = masker.hold(fixed + " details")
+    text = "note " * 1200 + " ".join([fixed + " details", second, quoted, json.dumps(quoted)])
+    assert masker.mask(text) == "note " * 1200 + f'{MASKED} {MASKED} {MASKED} "{MASKED}"'
+    masker.release(held)
+    assert masker.mask(text) == "note " * 1200 + f'{MASKED} details {MASKED} {MASKED} "{MASKED}"'
+    many = " a line " * 800 + " ".join(KEYS.values())
+    assert Masker().mask(many) == MASKED_SHAPES.sub(MASKED, many)
+
+
+@pytest.mark.parametrize("name", ["key", "KeY", "Key", "secret", "ſecret", "PAT"])
+def test_long_logs_keep_case_insensitive_and_unicode_matches(name: str):
+    text = "example " * 640 + name + ": " + "ae10" * 10
+    assert Masker().mask(text) == "example " * 640 + MASKED
 
 
 def test_the_masker_reads_a_long_hostile_text_in_linear_time():

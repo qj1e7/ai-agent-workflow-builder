@@ -10,7 +10,10 @@ import { Pill } from '../../ui/Pill'
 import { Card, CardFold } from '../../ui/Card'
 import { OpenButton } from '../../ui/OpenItem'
 import { useMe, useWatchlist } from '../../api/queries'
-import { canChangeSettings } from '../../api/me'
+import { canChangeSettings, isApprover, isOperator } from '../../api/me'
+import { useHome } from '../../api/homeQueries'
+import { useStartTour } from '../../tour/TourProvider'
+import { approvalNeedsOf, openPathOf } from './home'
 import { sentenceFor, softwarePath, stateOf, upgradeTicketWords } from '../software/software'
 import { AskTheTeam } from './AskTheTeam'
 import { useAsker } from './asker'
@@ -20,23 +23,29 @@ import { asksOnCard, cantOnCard, crossesInstead, crossesOnCard, followedNothing,
 import { PartsList, type Part } from './PartsList'
 import { SetupCard, type CardStart } from './SetupCard'
 import { AskPlanner, CardLive, NewestAnswer, useMainButton } from './primary'
+import { TicketCard } from './TicketCard'
 import { AddToWatchlist, WhichSoftware } from './WatchlistCard'
 import { SoftwareActions } from './WatchlistActions'
 import { ExplainAnswer } from '../explain/ExplainAnswer'
 import { RemoveSoftwareAnswer } from './RemoveSoftware'
 import { AnyBlockLink } from '../drafted/AnyBlockLink'
+import { workflowPath } from '../workflows/workflow'
+import { usePlanner } from './ChatProvider'
+import { PlanQuestion } from './PlanView'
 import { HandsOver } from './handOver'
-import { readFailed } from './threadState'
+import { readFailed, type ReadRetry } from './threadState'
 import { DraftedCard } from '../drafted/DraftedCard'
+import { BookingEdit } from '../drafted/DraftParts'
 import partsStyles from './PartsList.module.css'
 import styles from './Planner.module.css'
 
 /** What a card can ask the page to do. Both go through the Planner or the box, so nothing here reaches a set-up on its own. */
 export interface Page {
   /** Sends words to the Planner as a new question. */
-  readonly ask: (text: string) => void
+  readonly ask: (text: string, retryRead?: ReadRetry) => void
   /** Puts words back in the box for the person to change. */
   readonly edit: (text: string) => void
+  readonly restoreRequest?: (draftedId: string) => void
   /** Puts focus back in the box, as when they back out of a card. */
   readonly box: () => void
 }
@@ -61,7 +70,12 @@ export function startOf(reply: SetupCardReply | PartReply, typed: string, offere
 
 /** A set-up card, and a part answer as one: what it can’t do is a cross on the card itself, with Ask the team. */
 export function SetupCardAnswer({ reply, typed, anyBlock }: { reply: SetupCardReply | PartReply; typed: string; anyBlock?: ReactNode }) {
-  return <SetupCard start={startOf(reply, typed)} anyBlock={anyBlock} />
+  const ask = useContext(AskPlanner)
+  const planner = usePlanner()
+  if (planner) return <AnyBlockLink words={reply.draft_words ?? reply.request ?? typed} />
+  if (reply.answer === 'setup_card' && reply.ticket && !reply.also) return <TicketCard reply={reply} />
+  const canCorrect = reply.answer === 'setup_card' && (reply.chat_editable ?? !!reply.request) && !reply.also
+  return <SetupCard start={startOf(reply, typed)} anyBlock={anyBlock} correctPlan={canCorrect ? ask : null} />
 }
 
 /**
@@ -83,10 +97,13 @@ function OneLineCant({ row, typed }: { row: CantRowView; typed: string }) {
  */
 export function CantAnswer({ reply, typed }: { reply: CantReply; typed: string }) {
   const alternative = reply.alternative
-  if (cantOnCard(reply) && alternative?.answer === 'setup_card') return <SetupCard start={startOf(withCrosses(alternative, reply, crossesOnCard), typed)} />
+  const planner = usePlanner()
+  if (!planner && cantOnCard(reply) && alternative?.answer === 'setup_card') return <SetupCard start={startOf(withCrosses(alternative, reply, crossesOnCard), typed)} />
   // A time of its own is said on the watched software's card, or above software not watched yet, so never on this card too.
   const named = reply.cant.filter((row) => row.needs !== null && !isOwnTime(reply, row))
-  const rows = cantLines(named.filter((row) => !oneLine(row)))
+  const missing = named.filter((row) => !oneLine(row))
+  const rows = cantLines(missing)
+  const system = missing.find((row) => row.system)?.system
   const card = alternative?.answer === 'setup_card' ? <SetupCard start={startOf(withCrosses(alternative, reply, crossesInstead), typed, true)} /> : null
   const watch = alternative?.answer === 'watchlist' ? <WatchlistAnswer reply={withCrosses(alternative, reply, asksOnCard)} typed={typed} ownTime={ownTimeOnCard(reply)} /> : null
   // With no can’t of its own, the card would be empty: the clauses it didn’t follow are drawn above it.
@@ -101,7 +118,8 @@ export function CantAnswer({ reply, typed }: { reply: CantReply; typed: string }
           title="What I can’t do yet"
           foot={
             <AskTheTeam
-              capability={reply.cant.find((row) => row.system && !oneLine(row))?.system ?? rows[0]?.text ?? 'something new'}
+              capability={system ?? rows[0]?.text ?? 'something new'}
+              label={system ? 'Ask the team' : featureLabel(rows.map((row) => row.note).join(' '))}
               starter={`I asked the Planner for: ${typed}\n\nIt can’t do this yet: ${rows.map((line) => line.text).join('; ')}`}
               secondary={alternative !== null}
             />
@@ -538,7 +556,7 @@ export const EDIT_FIRST = 'Change it first'
  * box, and the drafter can take the same words, so a timeout never leaves them retyping a long request (review F30). The platform
  * offers no starter then, as nothing ties one to their task (C16). When the same words failed just before, Change it first leads.
  */
-export function OfflineAnswer({ reply, typed = '', page = null, again = false }: { reply: OfflineReply; typed?: string; page?: Page | null; again?: boolean }) {
+export function OfflineAnswer({ reply, typed = '', page = null, again = false, retryRead = null }: { reply: OfflineReply; typed?: string; page?: Page | null; again?: boolean; retryRead?: ReadRetry | null }) {
   const main = useMainButton()
   const admin = canChangeSettings(useMe().data)
   const button = admin ? MODEL_BUTTON[reply.why] : undefined
@@ -547,24 +565,27 @@ export function OfflineAnswer({ reply, typed = '', page = null, again = false }:
     <>
       {retry ? (
         <>
+          {retryRead && 'planId' in retryRead ? <p>I kept “{retryRead.name}” in this chat. Try again to ask about that plan.</p> : null}
+          {retryRead && 'draftedId' in retryRead ? <p>Try again checks the same draft. It won’t make a change.</p> : null}
+          {retryRead && 'answering' in retryRead ? <p>Try again sends your reply to the same booking question.</p> : null}
           <div className={styles['buttons']}>
             {again ? (
               <>
                 <Button variant={main} onClick={() => page.edit(typed)}>
                   {EDIT_FIRST}
                 </Button>
-                <Button onClick={() => page.ask(typed)}>{TRY_AGAIN}</Button>
+                <Button onClick={() => page.ask(typed, retryRead ?? undefined)}>{TRY_AGAIN}</Button>
               </>
             ) : (
               <>
-                <Button variant={main} onClick={() => page.ask(typed)}>
+                <Button variant={main} onClick={() => page.ask(typed, retryRead ?? undefined)}>
                   {TRY_AGAIN}
                 </Button>
                 <Button onClick={() => page.edit(typed)}>{EDIT_FIRST}</Button>
               </>
             )}
           </div>
-          <AnyBlockLink words={typed} />
+          {retryRead ? null : <AnyBlockLink words={typed} />}
         </>
       ) : null}
       {reply.starters.length > 0 ? (
@@ -629,11 +650,38 @@ export function ReplyChoices({ choices, ask }: { choices: readonly string[]; ask
   )
 }
 
+const featureLabel = (text: string) => /\bask the team\b/i.test(text) ? 'Ask the team' : 'Request this feature'
+
 /** The one button under a free reply that can’t: its offer, which says the request it sends, or Ask the team when nothing is close. */
 export function ReplyCant({ reply, typed, ask, variant }: { reply: FreeReply; typed: string; ask: (text: string) => void; variant: 'primary' | 'secondary' }) {
   const offer = reply.offer
   if (offer) return <Button variant={variant} onClick={() => ask(offer.request)}>{offerLabel(offer.request)}</Button>
-  return <AskTheTeam capability={typed} starter={`I asked the Planner for: ${typed}`} secondary={variant === 'secondary'} />
+  // Only the server's checked request for this answer may add context to a follow-up.
+  const task = reply.request?.trim() || typed
+  const question = typed.trim()
+  const starter = task !== question && question
+    ? `I asked the Planner for “${task}”.\n\nI followed up with “${question}”`
+    : `I asked the Planner for: ${task}`
+  return <AskTheTeam capability={task} label={featureLabel(reply.text)} starter={starter} secondary={variant === 'secondary'} />
+}
+
+/** Only Home supplies a destination. A missing or partial list cannot pick a request. */
+function ApproverHelp() {
+  const me = useMe().data
+  const main = useMainButton()
+  const home = useHome()
+  const tour = useStartTour()
+  if (!isApprover(me) || isOperator(me)) return null
+  if (home.isSuccess) {
+    const total = home.data.approvals_total + home.data.deploy_approvals.length
+    if (total === 0 && tour) return <Button variant={main} onClick={tour}>Take the tour</Button>
+    if (total === 1) {
+      const requests = approvalNeedsOf(home.data).shown.filter(need => need.kind === 'approval' || need.kind === 'deploy')
+      const [one] = requests
+      if (one && requests.length === 1) return <ButtonLink variant={main} to={openPathOf(one)}>Review request</ButtonLink>
+    }
+  }
+  return <ButtonLink variant={main} to="/approvals">Open Approvals</ButtonLink>
 }
 
 /** What sits under a free reply’s words, one case for each form. The words themselves are drawn as the answer’s sentence, as plain text. */
@@ -643,7 +691,7 @@ function FreeReplyAnswer({ reply, typed, page }: { reply: FreeReply; typed: stri
   const looked = <LookedAt sections={reply.looked_at} />
   switch (reply.form) {
     case 'answer':
-      return looked
+      return reply.approver_help ? <div className={styles['buttons']}><ApproverHelp /></div> : looked
     case 'clarify':
       return (
         <>
@@ -679,12 +727,18 @@ interface AnswerProps {
   readonly pressed?: number | null
   /** Whether it is a second failed read in a row of the same words (failedAgain in threadState). */
   readonly again?: boolean
+  readonly retryRead?: ReadRetry | null
 }
 
 /** The body of one Planner answer, past its sentence. The state answers are in StateAnswers, and the edit card draws its own sentence. */
-export function Answer({ reply, typed, page, focus = null, pressed = null, again = false }: AnswerProps) {
+export function Answer({ reply, typed, page, focus = null, pressed = null, again = false, retryRead = null }: AnswerProps) {
   const asker = useAsker()
+  const newest = useContext(NewestAnswer)
   switch (reply.answer) {
+    case 'discovery':
+      return <PlanQuestion plan={reply} active={newest} />
+    case 'discovery_created':
+      return <div><ButtonLink to={workflowPath(reply)}>Open draft</ButtonLink></div>
     case 'setup_card':
       return (
         <HandsOver>
@@ -724,10 +778,16 @@ export function Answer({ reply, typed, page, focus = null, pressed = null, again
     case 'ideas':
       return <IdeasAnswer page={page} />
     case 'offline':
-      return asker === 'operator' ? <OfflineAnswer reply={reply} typed={typed} page={page} again={again} /> : null
+      return asker === 'operator' ? <OfflineAnswer reply={reply} typed={typed} page={page} again={again} retryRead={retryRead} /> : null
     case 'question': {
       const names = questionActions(reply, asker)
-      if (names.length === 0) return <LookedAt sections={reply.looked_at} />
+      if (names.length === 0) return (
+        <>
+          <LookedAt sections={reply.looked_at} />
+          {newest && asker === 'operator' && reply.draft_focus && page.restoreRequest
+            ? <BookingEdit id={reply.draft_focus.drafted_id} revision={reply.draft_focus.revision} edit={page.restoreRequest} /> : null}
+        </>
+      )
       return (
         <Card title={names.length === 1 ? names[0] : 'On your watchlist'}>
           <LookedAt sections={reply.looked_at} />
@@ -749,6 +809,6 @@ export function Answer({ reply, typed, page, focus = null, pressed = null, again
     case 'decide':
       return null
     case 'draft_started':
-      return reply.drafted_id === null ? null : <DraftedCard draftedId={reply.drafted_id} revision={1} pressed={pressed} />
+      return reply.drafted_id === null ? null : <DraftedCard draftedId={reply.drafted_id} revision={1} pressed={pressed} restoreRequest={page.restoreRequest} />
   }
 }

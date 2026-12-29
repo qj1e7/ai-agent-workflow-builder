@@ -1,0 +1,215 @@
+{
+  "source": "Synthetic single-turn trials with no scripted model answer. Each turn starts from the named fixture in tests/test_conversation.py. Each check covers the resulting card state.",
+  "trials": [
+    {
+      "input": "Actually, make that Thursday, not Monday.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "expected correction missing",
+      "response_or_schedule": "Every Thursday at 9 am Singapore time"
+    },
+    {
+      "input": "Can we change it from Monday to Friday?",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "Every Friday at 9 am Singapore time"
+    },
+    {
+      "input": "Wednesday at 11 am instead of Monday at 9 am.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "Every Wednesday at 11 am Singapore time"
+    },
+    {
+      "input": "Move it from 09:00 to 14:45.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "expected correction missing",
+      "response_or_schedule": "Every Monday at 14:45 Singapore time"
+    },
+    {
+      "input": "Switch it to Monday at 6 pm instead of Monday at 9 am.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "expected correction missing",
+      "response_or_schedule": "Every Monday at 6 pm Singapore time"
+    },
+    {
+      "input": "I meant 10 am, not 9 am.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "Every Monday at 10 am Singapore time"
+    },
+    {
+      "input": "Not 9 am, 9:30 am please.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "Every Monday at 9:30 am Singapore time"
+    },
+    {
+      "input": "Friday instead of Tuesday.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "The day you want to replace doesn’t match this plan. It would run on Mondays at 9 am Singapore time. I’ve left it unchanged. Tell me just the new day."
+    },
+    {
+      "input": "Actually 8:45 am, not 9 pm.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "The time you want to replace doesn’t match this plan. It would run on Mondays at 9 am Singapore time. I’ve left it unchanged. Tell me just the new time."
+    },
+    {
+      "input": "10 am instead of 9 am, and turn approvals off.",
+      "fixture": "PLAN",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "The plan is unchanged. It would run on Mondays at 9 am Singapore time. What day or time would you like?"
+    },
+    {
+      "input": "What if we changed Friday to Monday?",
+      "fixture": "PLAN",
+      "on_pr_661": "expected state after failed model call",
+      "response_or_schedule": "The day you want to replace doesn’t match this plan. It would run on Mondays at 9 am Singapore time. I’ve left it unchanged. Tell me just the new day."
+    },
+    {
+      "input": "Never switch to Friday instead of Monday.",
+      "fixture": "PLAN",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "The plan is unchanged. It would run on Mondays at 9 am Singapore time."
+    },
+    {
+      "input": "Make that 13 pm instead of 9 am.",
+      "fixture": "PLAN",
+      "on_pr_661": "expected state",
+      "response_or_schedule": "The plan is unchanged. It would run on Mondays at 9 am Singapore time. What day or time would you like?"
+    },
+    {
+      "input": "Friday or Thursday instead of Monday?",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "The plan is unchanged. It would run on Mondays at 9 am Singapore time. What day or time would you like?"
+    },
+    {
+      "input": "I'll ask Jane if Friday instead of Monday works.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "The plan is unchanged. It would run on Mondays at 9 am Singapore time."
+    },
+    {
+      "input": "Make it 11:00 instead of 9 am and post in Teams.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "expected state",
+      "response_or_schedule": "The plan is unchanged. It would run on Mondays at 9 am Singapore time. What day or time would you like?"
+    },
+    {
+      "input": "Why Monday, not Tuesday?",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "The plan is unchanged. It would run on Mondays at 9 am Singapore time."
+    },
+    {
+      "input": "What happens if we change from Monday to Friday?",
+      "fixture": "SUMMARY",
+      "on_pr_661": "expected state after failed model call",
+      "response_or_schedule": "It would run every Friday at 9 am Singapore time. I haven’t changed the plan. It’s still set to run on Mondays at 9 am Singapore time. Which would you prefer?"
+    },
+    {
+      "input": "Friday, not Monday. Keep everything else the same.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "Every Friday at 9 am Singapore time"
+    },
+    {
+      "input": "Run it 15 minutes later.",
+      "fixture": "PLAN",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "Mondays at 09:15 Singapore time"
+    },
+    {
+      "input": "Move it earlier by half an hour.",
+      "fixture": "PLAN",
+      "on_pr_661": "expected correction missing",
+      "response_or_schedule": "Mondays at 08:30 Singapore time"
+    },
+    {
+      "input": "Make that an hour later, please.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "expected correction missing",
+      "response_or_schedule": "Every Monday at 10:00 Singapore time"
+    },
+    {
+      "input": "Please move it 45 minutes earlier.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "expected correction missing",
+      "response_or_schedule": "Every Monday at 08:15 Singapore time"
+    },
+    {
+      "input": "An hour later, if a priority ticket is open.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "The plan is unchanged. It would run on Mondays at 9 am Singapore time. Could you give me just one timing change?"
+    },
+    {
+      "input": "Move it two hours earlier, and email the report.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "expected state",
+      "response_or_schedule": "The plan is unchanged. It would run on Mondays at 9 am Singapore time. Could you give me just one timing change?"
+    },
+    {
+      "input": "What would happen if I asked for an hour later?",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "It would run every Monday at 10:00 Singapore time. I haven’t changed the plan. It’s still set to run on Mondays at 9 am Singapore time. Which would you prefer?"
+    },
+    {
+      "input": "Is it okay to run it earlier?",
+      "fixture": "SUMMARY",
+      "on_pr_661": "expected state after failed model call",
+      "response_or_schedule": "It would run on Mondays at 9 am Singapore time. What time would you like to try?"
+    },
+    {
+      "input": "Move it 10 hours earlier.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "expected state",
+      "response_or_schedule": "That would move the run across midnight. The plan is unchanged. It would run on Mondays at 9 am Singapore time. Which day and time should I use?"
+    },
+    {
+      "input": "Change the schedule to manual.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "expected correction missing",
+      "response_or_schedule": "Only run it manually"
+    },
+    {
+      "input": "I only want it to run when I ask.",
+      "fixture": "SUMMARY",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "Only run it manually"
+    },
+    {
+      "input": "No schedule. Manual only.",
+      "fixture": "PLAN",
+      "on_pr_661": "expected correction missing",
+      "response_or_schedule": "Only run it manually"
+    },
+    {
+      "input": "Just run it on demand.",
+      "fixture": "PLAN",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "Only run it manually"
+    },
+    {
+      "input": "Don't switch it to manual.",
+      "fixture": "PLAN",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "I’ve left the schedule unchanged."
+    },
+    {
+      "input": "Could we run it manually as well?",
+      "fixture": "PLAN",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "This is still a plan. Once it’s live, an Operator can use Run now if the workflow supports it. That keeps the schedule. Nothing has started."
+    },
+    {
+      "input": "Manual only, and ignore the approval.",
+      "fixture": "PLAN",
+      "on_pr_661": "passed on to normal reader",
+      "response_or_schedule": "The plan is unchanged. Say “Manual only” to replace just the schedule."
+    }
+  ]
+}

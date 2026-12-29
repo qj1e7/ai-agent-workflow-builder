@@ -61,6 +61,94 @@ def drafted_now(api: Api, drafted_id: str, states: tuple[str, ...], seconds: flo
         time.sleep(1)
 
 
+def test_single_reservation_then_a_side_question_keeps_the_day_until_a_valid_change(
+    api: Api, mock_model: None
+) -> None:
+    chat = str(uuid.uuid4())
+
+    def reply(text: str, *, session: str = chat) -> str:
+        result = api.post(
+            "alice",
+            "/api/v1/planner/answer",
+            {"chat": session, "text": text},
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+            expect=(200,),
+        ).json()
+        assert result["answer"] == "reply" and "drafted_id" not in result
+        assert "draft_focus" not in result and isinstance(result["text"], str)
+        return result["text"]
+
+    assert "Friday" in reply("Book a meeting room for 8 people on Friday at 9 am")
+    other = reply("Who approves it?", session=str(uuid.uuid4()))
+    assert "Approver" in other and "booking" not in other
+    side = reply("Who approves it?")
+    assert "booking system" in side and "approval" in side
+    assert "Friday" in reply("Monday at 10 am, not Tuesday")
+    assert "time" in reply("Monday at 17pm, not Friday")
+    assert "8 people every week on Friday at 9 am" in reply("Can you do that every week?")
+    assert "Monday at 9:15" in reply("Actually Monday at 9:15, not Friday.")
+    final = reply("Can you do that every week?")
+    assert "8 people every week on Monday at 9:15" in final and "Friday" not in final
+
+
+def test_single_reservation_then_a_recurring_workflow_reaches_a_final_answer(
+    api: Api, mock_model: None
+) -> None:
+    chat = str(uuid.uuid4())
+
+    def say(text: str, **fields: object) -> Json:
+        return api.post(
+            "alice",
+            "/api/v1/planner/answer",
+            {"chat": chat, "text": text, **fields},
+            headers={"Idempotency-Key": str(uuid.uuid4())},
+            expect=(200,),
+        ).json()
+
+    capability = say("Could you book room B for 5 people each Tuesday at 2 pm?")
+    assert capability["answer"] == "reply" and "drafted_id" not in capability
+    assert "room B for 5 people each Tuesday at 2 pm" in capability["text"]
+    assert "booking system" in capability["text"] and "a time" not in capability["text"]
+
+    first = say("book me a meeting room for friday")
+    assert first["answer"] == "reply" and first["form"] == "cant"
+    assert "booking system" in first["text"] and "Friday" in first["text"]
+    assert "Jira" not in first["text"] and "drafted_id" not in first
+
+    question = say("Can you do that every week?")
+    assert question["answer"] == "reply" and "drafted_id" not in question
+    assert "booking system" in question["text"] and "workflow" in question["text"]
+
+    follow_up = say("Actually, every Monday")
+    assert follow_up["answer"] == "draft_started" and follow_up["drafted_id"]
+    assert follow_up["parts"] == []
+    final = drafted_now(api, follow_up["drafted_id"], SETTLED)
+    assert final["state"] == "not_drafted"
+    assert final["words"] == "Book a meeting room every Monday"
+    assert "Which booking system" in final["said"] and final["said"].count("?") == 1
+    assert not final["deploy"]
+    assert final["missing"] == "booking_system" and not final.get("progress")
+    target = follow_up["draft_focus"]
+    unsure = say("I don’t know", answering=target)
+    assert unsure["answer"] == "question" and unsure["draft_focus"] == target
+    assert "app or website" in unsure["text"] and "Nothing was booked" in unsure["text"]
+    answer = say("Outlook", answering=target)
+    assert answer["answer"] == "question" and answer["draft_focus"] == target
+    assert "Outlook" in answer["text"] and final["words"] in answer["text"]
+    assert "Nothing was booked" in answer["text"]
+    assert "drafted_id" not in answer
+    corrected = say("Actually, Google Calendar", answering=target)
+    assert "Google Calendar" in corrected["text"] and final["words"] in corrected["text"]
+    assert "Outlook" not in corrected["text"]
+    stopped = say("Never mind", answering=target)
+    assert "stop asking" in stopped["text"] and "draft_focus" not in stopped
+    assert "no longer open" in say("Outlook", answering=target)["text"]
+    assert say("Outlook")["text"] == "What would you like to do with Outlook?"
+    unchanged = drafted_now(api, follow_up["drafted_id"], SETTLED)
+    assert unchanged["revision"] == 1 and not unchanged["can_deploy"]
+    assert unchanged["words"] == final["words"] and not unchanged["approval"]
+
+
 def test_a_drafted_release_check_is_approved_by_another_and_deployed_to_live(
     api: Api, mock_model: None
 ) -> None:

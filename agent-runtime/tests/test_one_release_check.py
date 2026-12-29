@@ -415,3 +415,29 @@ def test_js_after_the_name_of_watched_software_is_still_the_watched_one():
         for words in ("keep track of react releases", said)
     )
     assert type(with_js) is type(plain), with_js
+
+
+@pytest.mark.parametrize(
+    ("repo", "software"),
+    [("langchain-ai/langgraph", "LangGraph"), ("redis/redis", "Redis"), ("other/tools", None)],
+)
+def test_explicit_repository_keeps_owner_when_the_reading_only_names_the_package(
+    repo: str, software: str | None
+):
+    task = f"Check {repo} releases every weekday at 9"
+    fields = read(software=software, schedule="every weekday at 9")
+    answer = answer_of(fields, task)
+    assert isinstance(answer, SetupCardAnswer), answer
+    assert rows(answer)["look_for"][:2] == (f"New releases of {repo}", "understood")
+    assert rows(answer)["do"][:2] == ("Create 1 Jira ticket", "changed")
+    assert not [part for part in parts_of(fields, task, answer) if part.mark == "cant"]
+
+
+def test_a_project_on_its_own_is_a_destination_and_never_consent_to_a_ticket():
+    task = "Check Redis releases every Monday at 9 in the DEV project"
+    fields = read(software="Redis", schedule="every Monday at 9")
+    answer = answer_of(fields, task)
+    assert isinstance(answer, SetupCardAnswer), answer
+    assert rows(answer)["where"][:2] == ("Jira project DEV", "understood")
+    assert rows(answer)["do"][:2] == ("Create 1 Jira ticket", "changed")
+    assert not [part for part in parts_of(fields, task, answer) if part.mark == "cant"]

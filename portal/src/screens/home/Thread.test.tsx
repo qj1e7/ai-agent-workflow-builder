@@ -210,11 +210,11 @@ describe('a draft the Planner started', () => {
         </ApiProvider>
       </QueryClientProvider>,
     )
-    const crosses = text(html.slice(html.indexOf('aria-label="Each part of your request"'), html.indexOf('Drafting it as an n8n workflow')))
+    const crosses = text(html.slice(html.indexOf('aria-label="Each part of your request"'), html.indexOf('Drafting your workflow')))
     expect(crosses).toContain('Can’t do: “mention VPN” I can’t search by this yet. Ask the team')
     expect(crosses).toContain('Can’t do: “Colour them by team” I didn’t follow this part.')
     expect(crosses, 'a part it does is no cross').not.toContain('Every Friday at 5pm')
-    expect(html.indexOf('Each part of your request'), 'above the card').toBeLessThan(html.indexOf('Drafting it as an n8n workflow'))
+    expect(html.indexOf('Each part of your request'), 'above the card').toBeLessThan(html.indexOf('Drafting your workflow'))
   })
 
   it.each([

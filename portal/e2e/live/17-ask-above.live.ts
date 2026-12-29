@@ -2,7 +2,7 @@ import path from 'node:path'
 import type { Browser, Locator, Page, TestInfo } from '@playwright/test'
 import { expectAccessible } from '../support/axe'
 import { assertClean, watchPage } from '../support/test'
-import { askAndWait } from './support/edit'
+import { askAndWait, newestAnswer } from './support/edit'
 import { connectMockModel, openSettings, signedInAs } from './support/settings'
 import type { Backend } from './support/stack'
 import { expect, test } from './support/test'
@@ -24,7 +24,13 @@ const stepRow = (card: Locator): Locator => card.getByRole('listitem').filter({ 
 
 async function drafted(page: Page, words: string): Promise<Locator> {
   await page.goto('/')
-  const chat = draftOf(page, await askAndWait(page, words))
+  await askAndWait(page, words)
+  const details = page.getByRole('list', { name: 'Plan details' })
+  await expect(details.getByText(words, { exact: true }), 'Carol can review her full request before drafting').toBeVisible()
+  await expect(details, 'the review explains what still needs checking').toContainText('Check the generated steps')
+  await expect(page.getByRole('main')).not.toContainText('I can’t put results in Slack')
+  await page.getByRole('button', { name: 'Create draft', exact: true }).click()
+  const chat = draftOf(page, newestAnswer(page))
   await expect(chat.locator('[data-draft-pill]')).toHaveText('Draft', { timeout: 90_000 })
   const card = await draftPane(page)
   await draftTab(card, 'Overview')
@@ -77,7 +83,7 @@ test.describe('Ask above a number', () => {
     const card = await drafted(carol, `${POSTS}, and asks an Approver only above ${RELEASES} records`)
 
     const main = carol.getByRole('main')
-    await expect(main, 'the parts the Planner crossed are left to check, since the draft has both').toContainText(/The Planner wasn’t sure about .+ Check that the steps cover (?:it|them)\./)
+    await expect(card, 'the draft keeps the reviewed Slack channel').toContainText(/Slack\W+#support\b/)
     await expect(main, 'it never says it can’t do what the draft does').not.toContainText('I can’t put results in Slack')
     const row = stepRow(card)
     await expect(row, 'a number in her words is asked about, never used by itself').toContainText('When should “Ask an Approver” ask?')

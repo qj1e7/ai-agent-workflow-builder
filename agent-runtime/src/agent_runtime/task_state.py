@@ -76,6 +76,12 @@ NEVER: Final = re.compile(
 """A rule that says never to send anything somewhere, read as a whole clause, as "Never post to
 Teams" or "Don't email anyone". The platform sends only what the card says, so it keeps the rule
 and never reads it as a request to post."""
+NO_TICKET: Final = re.compile(
+    r"(?:please )?(?:don['’]t|do not|never) (?:create|open|make|write) "
+    r"(?:any |a )?(?:new )?(?:jira )?tickets?"
+    r"(?: or (?:post|send) (?:any )?(?:messages?|notifications?|anything))?",
+    re.I,
+)
 ASK_FIRST: Final = re.compile(
     r"^(?:and\s+|but\s+)?(?:please\s+)?(?:always\s+)?"
     r"(?:ask(?:\s+(?:me|us|an\s+approver|the\s+approver|someone))?(?:\s+first)?\s+before\s+"
@@ -98,6 +104,26 @@ TITLE: Final = re.compile(
 TITLE_LIMIT: Final = 60
 _TITLE_WORDS: Final = 8
 _QUOTES: Final = "\"'“”‘’"
+
+
+def title_colons(text: str) -> set[int]:
+    """Keep punctuation in a short name. Leave a second instruction for the reader."""
+    if ":" not in text:
+        return set()
+    kept: set[int] = set()
+    for sentence in re.finditer(r"[^.,;!?()]+", text):
+        name = TITLE.fullmatch(sentence[0].strip())
+        if not name or len(name["title"]) > TITLE_LIMIT:
+            continue
+        for colon in re.finditer(r":(?=\s)", sentence[0]):
+            if not re.match(
+                r"(?i)\s+(?:never|don['’]t|do not|ask|send|post|create|deploy|delete|run|"
+                r"approve|change|set|move|make|skip|turn|stop|ignore|add|remove|then|also)\b",
+                sentence[0][colon.end() :],
+            ):
+                kept.add(sentence.start() + colon.start())
+    return kept
+
 
 type ConstraintKind = Literal["never", "ask_first"]
 
@@ -132,6 +158,8 @@ def constraints_in(text: str, clauses: list[tuple[int, int]]) -> list[SaidConstr
         if never is not None:
             place = never.group("place")
             found.append(SaidConstraint("never", (start, end), clause, _place_name(place)))
+        elif NO_TICKET.fullmatch(clause):
+            found.append(SaidConstraint("never", (start, end), clause))
         elif ASK_FIRST.match(clause) is not None:
             found.append(SaidConstraint("ask_first", (start, end), clause))
     return found
@@ -173,8 +201,8 @@ def title_in(text: str, clauses: list[tuple[int, int]]) -> Title | None:
 
 
 TEAMS_NOTICE: Final = (
-    "The Ask an Approver step sends the Approver a notice in Teams before the ticket is made. "
-    "Keep the step and let that notice go, or remove the step."
+    "The Ask an Approver step needs a notice in Teams before a ticket can be created. "
+    "Once the other details are ready, you can decide whether to allow just that notice."
 )
 """Said on the card when the person rules out Teams and the card asks an Approver, whose notice
 goes to Teams (the registry's teams.ask). The Planner drops neither."""

@@ -45,6 +45,26 @@ describe('their own requests that wait for someone else’s yes', () => {
 })
 
 describe('requests waiting for their own yes', () => {
+  it('keeps a fourth request reachable after one of the three cards is decided', () => {
+    const html = draw([ref('A'), ref('B'), ref('C')], [ref('B'), ref('C'), ref('D')], 3)
+    expect(html).toMatch(/href="\/workflows"[^>]*>1 more</)
+  })
+
+  it('counts every pending request after the displayed cards have left the queue', () => {
+    const html = draw([ref('A'), ref('B'), ref('C')], [ref('D'), ref('E')], 2)
+    expect(html).toMatch(/href="\/workflows"[^>]*>2 more</)
+  })
+
+  it('keeps a later request on the same run distinct from a decision already shown', () => {
+    const html = draw([{ approvalId: 'earlier', runId: 'A' }], [{ approvalId: 'later', runId: 'A' }], 1)
+    expect(html).toMatch(/href="\/workflows"[^>]*>1 more</)
+  })
+
+  it('uses the queue total when an earlier card may just have moved past the loaded page', () => {
+    const html = draw([ref('A'), ref('B'), ref('C')], WAITING, 14)
+    expect(html).toMatch(/href="\/workflows"[^>]*>View all 14 requests</)
+  })
+
   it('shows three, then N more, which leads to Needs you, where every one is listed', () => {
     const html = draw([], WAITING, 9)
     expect([...html.matchAll(/data-run-card="([^"]+)"/g)].map((m) => m[1])).toEqual(['B', 'C', 'D'])

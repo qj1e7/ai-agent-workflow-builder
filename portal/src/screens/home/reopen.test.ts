@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { ApiError } from '../../api/client'
-import { draftedStep, draftIsGone, type DraftedAddress } from './reopen'
+import { draftedStep, draftIsGone, draftVisit, type DraftedAddress } from './reopen'
 
 const AT: DraftedAddress = { address: 'dw_1', newest: null, shown: false, loaded: false, error: null, otherInAddress: false }
 
@@ -27,6 +27,26 @@ describe('a drafted workflow the platform could not read', () => {
 
 /** Desktop review F33: a reopened draft keeps its address while its card is the newest, so a reload or a copied link opens it again. */
 describe('the address of a drafted workflow’s card', () => {
+  it('remembers a card through a reply that beats its address, until the address clears', () => {
+    const pending = draftVisit(null, null, 'dw_1', false)
+    expect(pending).toEqual({ id: 'dw_1', arrived: false })
+    expect(draftVisit(pending, null, null, false)).toBe(pending)
+    const shown = draftVisit(pending, 'dw_1', null, false)
+    expect(shown).toEqual({ id: 'dw_1', arrived: true })
+    expect(draftVisit(shown, 'dw_1', null, false)).toBe(shown)
+    expect(draftVisit(shown, null, null, false)).toBeNull()
+    expect(draftVisit(null, 'dw_1', null, false)).toBeNull()
+  })
+
+  it('holds a fresh link until its own card appears, including a different draft or a saved form', () => {
+    expect(draftVisit(null, 'dw_2', 'dw_1', false)).toBeNull()
+    const shown = draftVisit(null, 'dw_1', 'dw_1', false)
+    expect(shown).toEqual({ id: 'dw_1', arrived: true })
+    expect(draftVisit(shown, 'dw_2', 'dw_1', false)).toBeNull()
+    expect(draftVisit(shown, null, 'dw_1', true)).toBeNull()
+    expect(draftVisit(null, null, null, false)).toBeNull()
+  })
+
   it('keeps the id while its card is the newest', () => {
     expect(draftedStep({ ...AT, newest: 'dw_1', shown: true, loaded: true })).toEqual({ do: 'nothing' })
   })

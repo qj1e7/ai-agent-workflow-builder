@@ -128,12 +128,18 @@ class MockGithubTest(unittest.TestCase):
         self.assertEqual(body["rate"]["limit"], 60)
         self.assertNotIn(server.EXPIRY_HEADER, {name.lower() for name in headers})
 
-    def test_the_rate_limit_accepts_a_good_token(self) -> None:
+    def test_the_rate_limit_accepts_both_the_good_token_and_the_compose_reader(self) -> None:
         with running() as base:
-            status, headers, body = call_with(base, "/rate_limit", token=server.GOOD_TOKEN)
-        self.assertEqual(status, 200)
-        self.assertEqual(body["rate"]["limit"], 5000)
-        self.assertNotIn(server.EXPIRY_HEADER, {name.lower() for name in headers})
+            for token in (server.GOOD_TOKEN, server.READER_TOKEN):
+                status, headers, body = call_with(base, "/rate_limit", token=token)
+                self.assertEqual(status, 200)
+                self.assertEqual(body["rate"]["limit"], 5000)
+                self.assertNotIn(server.EXPIRY_HEADER, {name.lower() for name in headers})
+
+    def test_each_release_source_keeps_its_own_repository_id(self) -> None:
+        for repo in server.RELEASES_BY_REPO:
+            self.assertEqual(server.current_repo_of(server.ID_OF[repo]), repo)
+        self.assertEqual(server.ID_OF[server.REPO], 700_005)
 
     def test_the_rate_limit_names_when_an_expiring_token_runs_out(self) -> None:
         with running() as base:

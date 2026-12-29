@@ -3,12 +3,15 @@ import type { HomeOut } from '../../api/types'
 import { cx } from '../../ui/cx'
 import { InChat } from '../../ui/fromChat'
 import { NARROW, useMediaQuery } from '../../ui/media'
+import { Segmented } from '../../ui/Segmented'
 import { focusAfterClose, isWide, OpensInPanel, panelKey, type PanelItem, type PanelOpener } from '../../ui/sidePanel'
 import type { Page } from './AnswerCards'
 import { DRAFT_NOT_SAVED, DRAFTS_FULL, useChat, type OpenPanel } from './ChatProvider'
 import { PinnedLine } from './PinnedLine'
 import { PANEL_HEADING, PANEL_ID, SidePanel } from './SidePanel'
 import { Thread } from './Thread'
+import { readyForReview } from './discovery'
+import { DiscardPlan } from './PlanView'
 import { isAnswer } from './threadState'
 import styles from './Planner.module.css'
 
@@ -127,6 +130,11 @@ export function ChatView({ home, now, page, box, toast, onNewChat }: ChatViewPro
 
   const narrow = useMediaQuery(NARROW)
   const { panel, openPanel, pushPanel, backPanel, closePanel } = chat
+  const { planner } = chat
+  const plan = planner?.plan
+  const reviewing = plan && readyForReview(plan)
+  const planTab = reviewing ? 'Review' : 'Plan'
+  const splitTab = reviewing ? 'Chat + review' : 'Chat + plan'
   const opened = useRef(false)
   const closed = useRef<{ readonly panel: OpenPanel; readonly lost: boolean } | null>(null)
 
@@ -181,9 +189,17 @@ export function ChatView({ home, now, page, box, toast, onNewChat }: ChatViewPro
       <div ref={layout} className={cx(styles['chatLayout'], panel !== null && styles['beside'], panel !== null && isWide(panel.item) && styles['wideSplit'])} data-chat>
         <div className={styles['chat']} inert={(narrow && panel !== null) || undefined}>
           <OpensInPanel.Provider value={opener}>
-            <h1 className="visually-hidden" tabIndex={-1}>
-              Planner
-            </h1>
+            {plan ? (
+              <div className={styles['planBar']}>
+                <h1 tabIndex={-1}>{plan.name}</h1>
+                <Segmented
+                  label="Planner view"
+                  value={panel?.item.kind === 'plan' ? 'plan' : 'chat'}
+                  options={[{ value: 'chat', label: 'Chat' }, { value: 'plan', label: narrow ? planTab : splitTab }]}
+                  onChange={value => value === 'chat' ? close() : openPanel({ kind: 'plan', id: plan.plan_id }, null)}
+                />
+              </div>
+            ) : <h1 className="visually-hidden" tabIndex={-1}>Planner</h1>}
             <PinnedLine home={home} now={now} />
             {/* While the conversation overflows, its region takes a Tab stop, so the keyboard can scroll it (axe: scrollable-region-focusable). */}
             {/* eslint-disable-next-line jsx-a11y/no-noninteractive-tabindex */}
@@ -198,6 +214,7 @@ export function ChatView({ home, now, page, box, toast, onNewChat }: ChatViewPro
               {toast}
               {box}
               <div className={styles['dockRow']}>
+                {plan && planner && !chat.busy && !planner.review ? <DiscardPlan planner={planner} /> : null}
                 <button type="button" className={styles['linkButton']} onClick={onNewChat} disabled={chat.savingDrafts}>
                   {chat.savingDrafts ? 'Saving drafts…' : 'New chat'}
                 </button>

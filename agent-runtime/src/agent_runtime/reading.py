@@ -14,7 +14,7 @@ from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache, wraps
-from typing import Concatenate, Final, Literal, cast
+from typing import Concatenate, Final, Literal, Protocol, cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
@@ -39,7 +39,14 @@ from agent_runtime.planner import (
     said_in,
     visible_words,
 )
-from agent_runtime.task_state import BY_HAND_ROW, MANUAL, TEAM_ZONE, task_state_on, title_in
+from agent_runtime.task_state import (
+    BY_HAND_ROW,
+    MANUAL,
+    TEAM_ZONE,
+    task_state_on,
+    title_colons,
+    title_in,
+)
 
 
 def _per_task_state[**P, R](read: Callable[P, R]) -> Callable[P, R]:
@@ -245,6 +252,11 @@ class TaskRead(BaseModel):
     name: str | None = Field(
         default=None, description="For a task: 2 to 5 plain words that say what it does."
     )
+    immediate_action: str | None = Field(
+        default=None,
+        description="For a personal action the person wants performed once in this chat, "
+        "quote the action and object exactly. Null for a workflow, trigger or recurring task.",
+    )
     schedule: str | None = Field(
         default=None,
         description="When the task runs, in the request's own words, such as \"Every weekday "
@@ -260,6 +272,17 @@ class TaskRead(BaseModel):
     place: PlaceRead | None = Field(
         default=None, description="Where the new ticket goes. Null when the request does not say."
     )
+
+
+class ReadTrial(Protocol):
+    """Only paired evals supply this for the original request's uncertain read."""
+
+    shape: type[TaskRead]
+    fixed_fallback: bool
+
+    def system(self, prompt: str) -> str: ...
+
+    def observe(self, words: str, reading: TaskRead) -> None: ...
 
 
 # The words each structure explains. Every list here can only make the platform claim less:
@@ -662,6 +685,9 @@ SHOWS_VOCAB: Final[dict[Detail, frozenset[str]]] = {
 "finished" is not a detail word: "finished by this Friday" is a due date, which no structure
 holds, so it must come back."""
 PLACE_VOCAB: Final = words("jira project projects board in into to put puts goes go file")
+JIRA_TICKET: Final = "Create 1 Jira ticket"
+"""A ticket request that specifies no list, count or summary."""
+
 CREATE_PHRASE: Final = re.compile(
     r"\b(?:(?:create|creates|make|makes|raise|raises|file|files|log|logs|open|opens|draft|"
     r"drafts|propose|proposes|submit|submits|add|adds|generate|generates|write|writes|put|"
@@ -1797,7 +1823,9 @@ def schedule_unheld(schedule: str | None, text: str) -> tuple[int, int] | None:
     less a clause of it that holds only what a schedule holds, as "Daily at 9am" before "except
     weekends and holidays"; else a day the words leave out anywhere, as "skip Fridays"."""
     run = _schedule_run(text, _schedule_span(text, " ".join(_kept(schedule)).strip(" ,")))
-    if run is None or not _unheld(text[run[0] : run[1]], text):
+    # A manual trigger like "on demand" keeps only "on" as a schedule word.
+    # Its prefix in "one ticket" cannot give that ticket a frequency.
+    if run is None or not _unheld(text[run[0] : run[1]], text) or _by_hand(schedule, text):
         return next(iter(own_left_out(text)), None)
     parts = [
         trim(text, max(a, run[0]), min(b, run[1]))
@@ -3022,7 +3050,8 @@ def _clause_ends(text: str) -> list[tuple[int, int]]:
         (m.start(), m.end()) for m in JOIN.finditer(text) if not _schedule_token(m.group("next"))
     ]
     left = [m.span() for m in LEFT_OUT.finditer(text)]
-    ends = [(m.start(), m.end()) for m in CLAUSE_END.finditer(text)] + joins
+    title_marks = title_colons(text)
+    ends = [m.span() for m in CLAUSE_END.finditer(text) if m.start() not in title_marks] + joins
     return sorted(end for end in ends if not any(a < end[0] < b for a, b in left))
 
 

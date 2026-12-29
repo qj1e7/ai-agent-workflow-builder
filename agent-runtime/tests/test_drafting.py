@@ -63,6 +63,28 @@ def test_the_draft_prompt_lists_the_four_tools_and_the_rules():
     assert "Do not say who approves" in DRAFT_SYSTEM
 
 
+def test_a_card_draft_asks_for_the_actual_steps_and_rejects_an_inputs_only_answer():
+    """The Jira summary returned a name and inputs without the required blocks."""
+    request = draft_request().model_copy(
+        update={
+            "task": "Find open bug tickets in MOCK. Create one ticket that sums them up. "
+            "Where it goes: Jira project MOCK."
+        }
+    )
+    fields = {
+        "can_do": True,
+        "name": "Bug summary",
+        "purpose": "Report open bugs.",
+        "inputs": [{"kind": "jira_project", "name": "Project", "what": "Key", "example": "MOCK"}],
+    }
+    chat = ScriptedChat(structured=[unread(AIMessage(content=json.dumps(fields)))])
+    result = draft_card(request, lambda _: chat)
+    assert isinstance(result, ModelProblem) and result.reason == "unusable_answer"
+    system, _ = chat.calls[0]
+    assert "fill blocks with the ordered steps" in str(system)
+    assert "instructions in say and the tool id in tool" in str(system)
+
+
 def test_the_draft_prompt_says_a_write_waits_only_at_the_workflows_ask_an_approver_step():
     """ADR 0061: code never adds an approval on each run. A write waits for an Approver only
     where the workflow the agent runs in has an Ask an Approver step before it."""

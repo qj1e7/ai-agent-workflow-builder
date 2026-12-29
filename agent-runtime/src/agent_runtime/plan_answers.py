@@ -5,14 +5,16 @@ from typing import Literal
 
 from agent_runtime.composed import (
     BOTH_STEPS,
+    DAY,
     KEY,
+    delivery_blocked,
     different_projects,
     source_project,
     summary_pending,
 )
 from agent_runtime.contract import CurrentPlan, RowKind
-from agent_runtime.reading import CLOCK, FILLED_IN
-from agent_runtime.task_state import BY_HAND_ROW
+from agent_runtime.reading import BY_HAND, CLOCK, FILLED_IN, JIRA_TICKET, said_schedule
+from agent_runtime.task_state import MANUAL
 
 type Topic = Literal[
     "approval",
@@ -30,6 +32,33 @@ type Topic = Literal[
 ]
 
 
+TEAMS_QUESTION = re.compile(
+    r"(?:will|would|do|does) (?:you|it|this|the plan) (?:also )?"
+    r"(?:post(?: (?:it|anything|an update))?|send (?:it|anything|an update|a message|a notice)) "
+    r"(?:to|in|on) (?:microsoft )?teams",
+    re.I,
+)
+LOOKING_BACK = re.compile(
+    r"(?:what did (?:we|i) (?:just )?(?:call|name|title) (?:it|this|that|the (?:workflow|plan))|"
+    r"what (?:was|is) (?:the|our) (?:plan|workflow) (?:called|named)|"
+    r"(?:(?:(?:can|could|would) you (?:please )?)?remind me (?:of )?)?"
+    r"what we (?:agreed(?: on)?|decided(?: on)?|settled on)(?: so far| again)?|"
+    r"what (?:did we settle|have we settled) on(?: so far)?|"
+    r"what were we (?:doing|working on|talking about)|"
+    r"what (?:(?:have|had) we (?:agreed|decided)|did we (?:agree|decide))(?: on)?(?: so far)?|"
+    r"(?:remind me (?:of )?)?what (?:did (?:i|we) (?:originally )?(?:ask for|ask you to do|want)|"
+    r"(?:i|we) (?:originally )?(?:asked for|asked you to do|wanted))(?: again)?|"
+    r"what was (?:the|our) plan|where (?:were we|did we leave off))",
+    re.I,
+)
+
+HERE_NOTE = (
+    "I can explain this plan here. Scheduled delivery to this chat isn’t available. "
+    "Nothing has been sent."
+)
+_NOTICE_CONFLICT = "The approval step would send a Teams notice. You asked for no Teams posts."
+
+
 def _row(plan: CurrentPlan, kind: RowKind) -> str | None:
     values = [
         row.text
@@ -39,23 +68,76 @@ def _row(plan: CurrentPlan, kind: RowKind) -> str | None:
     return " and ".join(values) or None
 
 
-def bare_hour(plan: CurrentPlan) -> int | None:
+def ambiguous_hour(when: str) -> int | None:
     """Only the one unresolved 'at 9' on this card, just as in the Portal's bareHour."""
-    clocks = list(CLOCK.finditer(_row(plan, "schedule") or ""))
+    clocks = list(CLOCK.finditer(when))
     if len(clocks) != 1 or not clocks[0]["bare"] or not clocks[0][0].lower().startswith("at "):
         return None
     hour = int(clocks[0]["bare"])
     return hour if 1 <= hour <= 12 else None
 
 
+def bare_hour(plan: CurrentPlan) -> int | None:
+    return ambiguous_hour(_row(plan, "schedule") or "")
+
+
+type ScheduleField = Literal["often", "day", "at"]
+
+
+def _by_hand(when: str) -> bool:
+    return bool(BY_HAND.fullmatch(when) or MANUAL.fullmatch(when))
+
+
+def off_step(when: str) -> str | None:
+    """The card accepts five-minute steps. Never round the requested time or change its day."""
+    if not re.search(r"\d[:.]\d[1-46-9]", when):
+        return None
+    _, at = said_schedule(when)
+    if not at or ":" not in at:
+        return None
+    hour, minute = map(int, at.split(":"))
+    if not minute % 5:
+        return None
+    before = hour * 60 + minute - minute % 5
+    nearby = [f"{n // 60:02}:{n % 60:02}" for n in (before, before + 5) if n < 24 * 60]
+    return f"{at} isn’t on a five-minute interval. Try {' or '.join(nearby)}."
+
+
+def schedule_gaps(when: str) -> list[ScheduleField]:
+    """Fields the Portal still asks for on a single schedule. A checked phrase may
+    give a day without a time, or a weekly time without the day."""
+    if _by_hand(when):
+        return []
+    gaps: list[ScheduleField] = []
+    frequency = DAY.search(when)
+    if not frequency:
+        gaps.append("often")
+    elif re.fullmatch(r"weekly|(?:every|each)\s+week", frequency[0], re.I):
+        gaps.append("day")
+    if not CLOCK.search(when) or ambiguous_hour(when) or off_step(when):
+        gaps.append("at")
+    return gaps
+
+
 def timing(plan: CurrentPlan) -> str:
     when = _row(plan, "schedule")
     if when is None:
         return "We haven’t picked when it should run yet."
-    if when == BY_HAND_ROW:
+    if _by_hand(when):
         return "It would run only when you start it."
-    if hour := bare_hour(plan):
+    if hour := ambiguous_hour(when):
         return f"You said “{when}”. Did you mean {hour} am or {hour} pm?"
+    if problem := off_step(when):
+        return f"You said “{when}”. {problem} Which time should I use?"
+    gaps = schedule_gaps(when)
+    if "often" in gaps:
+        return f"You said “{when}”. How often should it run?"
+    if "day" in gaps:
+        if "at" in gaps:
+            return "It would run weekly. Which day and time should I use?"
+        return f"{run_time(when)} Which day?"
+    if "at" in gaps:
+        return f"{run_time(when)} What time should I use?"
     return run_time(when)
 
 
@@ -77,6 +159,27 @@ def _project_question(plan: CurrentPlan) -> str | None:
     )
 
 
+def _ticket_destination(plan: CurrentPlan) -> str | None:
+    if (_row(plan, "do") or "").startswith("Create ") and (key := source_project(plan)):
+        return (
+            "Which Jira project should the new ticket go in? "
+            f"You can say “same project” to use {key}."
+        )
+    return None
+
+
+def needs_ticket_search(plan: CurrentPlan) -> bool:
+    return (
+        not plan.ticket
+        and not plan.partial
+        and any(row.kind == "look_for" and row.state == "missing" for row in plan.rows)
+        and any(
+            row.kind == "do" and row.text == JIRA_TICKET and row.state == "understood"
+            for row in plan.rows
+        )
+    )
+
+
 def next_step(plan: CurrentPlan) -> str:
     if question := _project_question(plan):
         return question
@@ -84,9 +187,19 @@ def next_step(plan: CurrentPlan) -> str:
         return "There are parts this card can’t cover. Review those before continuing."
     if bare_hour(plan):
         return timing(plan)
+    if ticket := plan.ticket:
+        if not ticket.project:
+            return "Which Jira project should the reminder go in?"
+        if not ticket.has_time:
+            return timing(plan)
+        if not ticket.reminder:
+            return "Do you want one reminder ticket or a summary of existing tickets?"
+        if not ticket.title:
+            return "What title should I use for the reminder ticket?"
+        return "You can add details or prepare a reminder draft to review."
     needed: dict[RowKind, str] = {
         "look_for": "Which tickets should it look for?"
-        if "jira" in plan.request.lower()
+        if "jira" in plan.request.lower() or _row(plan, "do") == JIRA_TICKET
         else "What should it look for?",
         "schedule": "When should it run, or would you prefer to start it yourself?",
         "where": "Where should the result go?",
@@ -94,15 +207,12 @@ def next_step(plan: CurrentPlan) -> str:
     }
     for row in plan.rows:
         if row.state == "missing":
-            if (
-                row.kind == "where"
-                and (_row(plan, "do") or "").startswith("Create ")
-                and (key := source_project(plan))
-            ):
-                return (
-                    "Which Jira project should the new ticket go in? "
-                    f"You can say “same project” to use {key}."
-                )
+            if row.kind == "look_for" and needs_ticket_search(plan):
+                return "This card needs a Jira search. Which tickets should it use?"
+            if row.kind == "where" and (question := _ticket_destination(plan)):
+                return question
+            if row.kind == "where" and summary_pending(plan) and delivery_blocked(plan):
+                return HERE_NOTE
             if row.kind == "where" and summary_pending(plan):
                 return (
                     "Where should the summary go? If you want a new Jira ticket, "
@@ -111,6 +221,8 @@ def next_step(plan: CurrentPlan) -> str:
             if row.kind == "where" and _suggested_ticket(plan):
                 return "Check the repository and the Jira project on the card before continuing."
             return needed[row.kind]
+    if (when := _row(plan, "schedule")) and schedule_gaps(when):
+        return timing(plan)
     if plan.conflict:
         return (
             "You asked for no Teams posts. Choose on the card whether to allow "
@@ -159,10 +271,14 @@ def explain_approval(plan: CurrentPlan) -> str:
 
 def _notice(plan: CurrentPlan) -> str:
     if plan.conflict:
-        return (
-            "The approval step would send a Teams notice. You asked for no Teams posts. "
-            "You can decide on the card whether to allow that notice."
-        )
+        # The checkbox only exists once the Portal can show the approval step.
+        # Its value belongs to the visible card. Chat cannot set or read it.
+        if needs_ticket_search(plan):
+            return (
+                f"{_NOTICE_CONFLICT} Choose a Jira search first. "
+                "Then you can decide whether to allow just that notice."
+            )
+        return f"{_NOTICE_CONFLICT} The Teams checkbox on the final card covers just that notice."
     if summary_pending(plan):
         return (
             "This summary has no notification step yet. A request to go live is separate. "
@@ -195,13 +311,15 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
             place = _row(plan, "where")
             if not place:
                 if summary_pending(plan):
+                    if delivery_blocked(plan):
+                        return HERE_NOTE
                     return "We haven’t chosen a destination for the summary yet."
                 if _suggested_ticket(plan):
                     return (
                         "We haven’t confirmed a Jira project here. "
                         "Check the project on the card, which may show your team’s default."
                     )
-                return "Where should the result go?"
+                return _ticket_destination(plan) or "Where should the result go?"
             if place.startswith("Jira project "):
                 return f"The new ticket would go {_to(place)}."
             return f"It would go {_to(place)}."
@@ -218,6 +336,12 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
                 else "There are no extra restrictions on this card."
             )
         case "source":
+            if plan.ticket:
+                if plan.ticket.reminder:
+                    return "It would use your title and details directly, without a ticket search."
+                return (
+                    "A reminder needs no search. You can also choose to summarise existing tickets."
+                )
             source = _row(plan, "look_for")
             return (
                 f"It would look for {_subject(source)}."
@@ -239,6 +363,10 @@ def _piece(plan: CurrentPlan, topic: Topic) -> str:
                 return f"The card says “{action}”. Asking about it here doesn’t run that step."
             return "We haven’t decided what to do with the results yet."
         case "empty":
+            if plan.ticket and plan.ticket.reminder:
+                return (
+                    "There’s no search to match. Each scheduled run would propose one new ticket."
+                )
             # This is the practice expectation, never a claim about a saved or live run.
             source = _row(plan, "look_for")
             if not source or plan.partial:
@@ -271,11 +399,33 @@ def _to(place: str) -> str:
 
 
 def _preview(plan: CurrentPlan) -> str:
+    if ticket := plan.ticket:
+        title = f" called “{ticket.title}”" if ticket.title else ""
+        action = "one reminder ticket" if ticket.reminder else "one ticket"
+        destination = f" in Jira project {ticket.project}" if ticket.project else ""
+        words = [
+            f"The plan would create {action}{title}{destination}.",
+            _approval(plan),
+        ]
+        if ticket.reminder:
+            words.append("There’s no ticket search.")
+        if ticket.has_time:
+            words.append(timing(plan))
+        words.append(next_step(plan))
+        return " ".join(words)
     source = _row(plan, "look_for")
     action, place = _row(plan, "do"), _row(plan, "where")
     words = [f"“{plan.name}” is still a plan."]
-    if not bare_hour(plan):
+    when = _row(plan, "schedule")
+    gaps = schedule_gaps(when) if when else []
+    missing = any(row.state == "missing" for row in plan.rows)
+    if not gaps:
         words.append(timing(plan))
+    elif missing and not bare_hour(plan):
+        # Mention the unfinished schedule, then ask just one question at the end.
+        labels = {"often": "how often it runs", "day": "the day", "at": "the time"}
+        left = " and ".join(labels[field] for field in gaps)
+        words.append(f"You chose “{when}”. We still need {left}.")
     if source:
         words.append(f"It would look for {_subject(source)}.")
     if action:
@@ -291,10 +441,10 @@ def _preview(plan: CurrentPlan) -> str:
     if plan.partial:
         words.append("Some parts are still unsupported.")
     if plan.conflict:
-        words.append(_notice(plan))
+        words.append(_NOTICE_CONFLICT if gaps or missing else _notice(plan))
     elif plan.ask_before_writes and action and not summary_pending(plan):
         words.append("An Approver would need to agree before it makes changes.")
-    if bare_hour(plan) or any(r.state == "missing" for r in plan.rows):
+    if gaps or missing:
         words.append(next_step(plan))
     return " ".join(words)
 

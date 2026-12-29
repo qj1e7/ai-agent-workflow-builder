@@ -63,7 +63,7 @@ STAYS_STRAIGHT: dict[str, str] = {
     "contracts.py::card_finished": QUOTES_TYPED,
     "contracts.py::scenario_explain_request": SCENARIO_WORDS,
     "drafting.py::library_text": PROMPT,
-    "monitoring/masking.py::KEY_SHAPE_SOURCES": CODE_TEXT,
+    "monitoring/masking.py::_SHAPES": CODE_TEXT,
     "plan_settings.py::settle": TOOL,
     "reading.py::FILLED_IN_FROM": QUOTES_TYPED,
     "reading.py::READ_FROM": QUOTES_TYPED,

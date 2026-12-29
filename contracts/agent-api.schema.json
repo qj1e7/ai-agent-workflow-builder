@@ -620,12 +620,23 @@
           "type": "boolean"
         },
         "changed": {
-          "description": "With request, the names of the task's fields the follow-up changed, never their values: schedule (its day, time or time zone), by_hand, title, project, destination (the new ticket's project), look_for (what the search looks for) or constraint (ADR 0083, decision 9). The turn's trace records them. Empty, and left out, when the answer was read from the message alone.",
+          "description": "With request, the names of the task's fields the follow-up changed, never their values: schedule (its day, time or time zone), by_hand, title, details, project, destination (the new ticket's project), look_for (what the search looks for) or constraint (ADR 0083, decision 9). The turn's trace records them. Empty, and left out, when the answer was read from the message alone.",
           "items": {
             "$ref": "#/$defs/TaskField"
           },
           "title": "Changed",
           "type": "array"
+        },
+        "discovery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiscoveryReading"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         },
         "parts": {
           "description": "Every clause of the request, in order, with what happened to it. None is dropped. Thanks and please get no part.",
@@ -696,7 +707,7 @@
             }
           ],
           "default": null,
-          "description": "The nearest thing the Planner can set up, with every part checked. None when nothing comes close, so the only next step is Ask the team."
+          "description": "The nearest thing the Planner can set up, with every part checked. None when nothing comes close. The person can request a feature from the team."
         },
         "cant": {
           "description": "Each part the platform can't do.",
@@ -1745,6 +1756,11 @@
       "additionalProperties": false,
       "description": "A constraint the person stated for the task, kept on the card and never crossed (ADR 0083,\ndecision 6), as \"Never post to Teams\" or \"Ask before creating it\".",
       "properties": {
+        "blocks_delivery": {
+          "description": "This instruction keeps the unfinished report in chat without a destination.",
+          "title": "Blocks Delivery",
+          "type": "boolean"
+        },
         "note": {
           "anyOf": [
             {
@@ -1866,6 +1882,17 @@
           "maxItems": 4,
           "title": "Schedule Choices",
           "type": "array"
+        },
+        "ticket": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecurringTicket"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -1888,6 +1915,292 @@
         }
       },
       "title": "DidntFollowAnswer",
+      "type": "object"
+    },
+    "DiscoveryContext": {
+      "additionalProperties": false,
+      "properties": {
+        "field": {
+          "anyOf": [
+            {
+              "maxLength": 40,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Field"
+        },
+        "plan": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiscoveryPlan"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "zone": {
+          "maxLength": 100,
+          "minLength": 1,
+          "title": "Zone",
+          "type": "string"
+        }
+      },
+      "required": [
+        "zone"
+      ],
+      "title": "DiscoveryContext",
+      "type": "object"
+    },
+    "DiscoveryPlan": {
+      "additionalProperties": false,
+      "description": "What the person asked for. Only the platform can check it and issue a review.",
+      "properties": {
+        "after_ticket": {
+          "default": false,
+          "title": "After Ticket",
+          "type": "boolean"
+        },
+        "ambiguous_time": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[1-9]|1[0-2])(?::[0-5]\\d)?$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ambiguous Time"
+        },
+        "ask": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Ask"
+        },
+        "at": {
+          "anyOf": [
+            {
+              "pattern": "^(?:[01]\\d|2[0-3]):[0-5]\\d$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "At"
+        },
+        "day": {
+          "anyOf": [
+            {
+              "enum": [
+                "manual",
+                "every_day",
+                "weekdays",
+                "weekly",
+                "monday",
+                "tuesday",
+                "wednesday",
+                "thursday",
+                "friday",
+                "saturday",
+                "sunday"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Day"
+        },
+        "details": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Details"
+        },
+        "issues": {
+          "additionalProperties": {
+            "maxLength": 600,
+            "minLength": 1,
+            "type": "string"
+          },
+          "maxProperties": 16,
+          "propertyNames": {
+            "maxLength": 40,
+            "minLength": 1
+          },
+          "title": "Issues",
+          "type": "object"
+        },
+        "kind": {
+          "enum": [
+            "release",
+            "reminder",
+            "general"
+          ],
+          "title": "Kind",
+          "type": "string"
+        },
+        "no_jira": {
+          "default": false,
+          "title": "No Jira",
+          "type": "boolean"
+        },
+        "no_teams": {
+          "default": false,
+          "title": "No Teams",
+          "type": "boolean"
+        },
+        "outcome": {
+          "anyOf": [
+            {
+              "enum": [
+                "ticket",
+                "notify",
+                "both"
+              ],
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Outcome"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "maxLength": 80,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Project"
+        },
+        "request": {
+          "maxLength": 2000,
+          "minLength": 1,
+          "title": "Request",
+          "type": "string"
+        },
+        "subject": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Subject"
+        },
+        "team_channel": {
+          "default": false,
+          "title": "Team Channel",
+          "type": "boolean"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        }
+      },
+      "required": [
+        "kind",
+        "request"
+      ],
+      "title": "DiscoveryPlan",
+      "type": "object"
+    },
+    "DiscoveryReading": {
+      "additionalProperties": false,
+      "properties": {
+        "message": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Message"
+        },
+        "plan": {
+          "$ref": "#/$defs/DiscoveryPlan"
+        },
+        "schedule_preview": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WatchlistScheduleFact"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
+        "side": {
+          "default": false,
+          "title": "Side",
+          "type": "boolean"
+        },
+        "uncertain": {
+          "default": false,
+          "title": "Uncertain",
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "plan"
+      ],
+      "title": "DiscoveryReading",
       "type": "object"
     },
     "DraftApproval": {
@@ -1949,6 +2262,19 @@
           "maxLength": 600,
           "title": "Approval",
           "type": "string"
+        },
+        "checked_effects": {
+          "anyOf": [
+            {
+              "maxLength": 600,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Checked Effects"
         },
         "live": {
           "description": "Whether it is deployed to live. A draft never runs on its schedule, and nothing it does happens until Deploy to live puts it live.",
@@ -2833,6 +3159,20 @@
           "title": "About",
           "type": "array"
         },
+        "approver_help": {
+          "anyOf": [
+            {
+              "const": true,
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "description": "Show a review link from the viewer\u2019s current requests. Never a decision.",
+          "title": "Approver Help"
+        },
         "choices": {
           "description": "For clarify only, 2 to 4 replies to tap. Each is sent as the next message.",
           "items": {
@@ -2890,7 +3230,7 @@
             }
           ],
           "default": null,
-          "description": "For cant only. None on a can't means the button is Ask the team."
+          "description": "For cant only. With no offer, the person can request a feature from the team."
         },
         "offered": {
           "description": "The stable ids of the workflows the reply lists to pick from, in the order it shows them. Only code sets them, for a reply that asks which workflow to change: its own, or, with PLANNER_TASK_STATE on, one the model wrote whose every listed name is the exact name of one workflow in the facts. The Portal sends them back as previous.offered, so the second one means the second one shown, whatever order the facts list them in next. Left out when the reply lists none.",
@@ -3393,7 +3733,8 @@
         "gave_up",
         "no_tool_call",
         "too_long",
-        "failed"
+        "failed",
+        "needs_input"
       ],
       "type": "string"
     },
@@ -3883,6 +4224,17 @@
           ],
           "default": null
         },
+        "discovery": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/DiscoveryContext"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
+        },
         "left_out_workflows": {
           "anyOf": [
             {
@@ -4190,6 +4542,67 @@
         "looked_at"
       ],
       "title": "QuestionAnswer",
+      "type": "object"
+    },
+    "RecurringTicket": {
+      "additionalProperties": false,
+      "description": "A single recurring Jira ticket whose contents are still being decided.\nA reminder needs no source. A real search switches back to the usual card.",
+      "properties": {
+        "details": {
+          "anyOf": [
+            {
+              "maxLength": 200,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Details"
+        },
+        "has_time": {
+          "title": "Has Time",
+          "type": "boolean"
+        },
+        "project": {
+          "anyOf": [
+            {
+              "pattern": "^[A-Z][A-Z0-9]{1,9}$",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "title": "Project"
+        },
+        "reminder": {
+          "title": "Reminder",
+          "type": "boolean"
+        },
+        "title": {
+          "anyOf": [
+            {
+              "maxLength": 60,
+              "minLength": 1,
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Title"
+        }
+      },
+      "required": [
+        "project",
+        "reminder",
+        "has_time"
+      ],
+      "title": "RecurringTicket",
       "type": "object"
     },
     "RefusedAnswer": {
@@ -5050,6 +5463,17 @@
           "minItems": 4,
           "title": "Rows",
           "type": "array"
+        },
+        "ticket": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/RecurringTicket"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null
         }
       },
       "required": [
@@ -5414,6 +5838,7 @@
         "schedule",
         "by_hand",
         "title",
+        "details",
         "project",
         "destination",
         "look_for",
@@ -6364,6 +6789,19 @@
           "title": "Message",
           "type": "string"
         },
+        "missing": {
+          "anyOf": [
+            {
+              "const": "booking_system",
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "default": null,
+          "title": "Missing"
+        },
         "sent_back": {
           "items": {
             "$ref": "#/$defs/SentBack"
@@ -6384,7 +6822,7 @@
         },
         "why": {
           "$ref": "#/$defs/NotDraftedWhy",
-          "description": "gave_up: no plan passed the check after it went back three times. no_tool_call: the model answered without a tool. too_long: it ran out of turns or time. failed: the platform's own code failed while it answered a tool, so it stopped."
+          "description": "gave_up: no plan passed the check after it went back three times. no_tool_call: the model answered without a tool. too_long: it ran out of turns or time. failed: the platform's own code failed while it answered a tool, so it stopped. needs_input: the drafter needs a missing detail before it can plan."
         }
       },
       "required": [

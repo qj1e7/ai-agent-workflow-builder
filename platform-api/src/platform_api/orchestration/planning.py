@@ -20,6 +20,7 @@ from platform_api.orchestration.agents import (
     ChooseResult,
     CodeWording,
     DrafterFacts,
+    DraftReporter,
     DraftRequest,
     DraftResult,
     ExplainWordingRequest,
@@ -170,14 +171,20 @@ class WorkflowDrafting:
         self._agents = agents
 
     async def draft(
-        self, words: str, facts: DrafterFacts, current: WorkflowPlan | None
+        self,
+        words: str,
+        facts: DrafterFacts,
+        current: WorkflowPlan | None,
+        *,
+        report: DraftReporter | None = None,
     ) -> WorkflowDraftResult | NoModel | RuntimeDown:
         async with self._db.transaction("orchestration") as uow:
             model = await self._models.access(uow)
         if model is None:
             return NoModel()
         reply = await self._agents.draft_workflow(
-            WorkflowDraftRequest(words=words, facts=facts, current=current, model=model)
+            WorkflowDraftRequest(words=words, facts=facts, current=current, model=model),
+            report=report,
         )
         if isinstance(reply, AgentUnavailable | AgentRejected):
             return RuntimeDown(reply.detail)

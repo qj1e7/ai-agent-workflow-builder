@@ -21,12 +21,12 @@
   },
   {
     "id": "team_lead-03",
-    "note": "The team lead's own words, 15 Nov. The time crossed with nothing to tap: the cross now has Change when the watchlist checks.",
+    "finder_match": ["LangGraph", "langchain-ai/langgraph"],
+    "note": "The team lead's own words, 15 Nov. ADR 0053, amended 3 Dec, gives a request to check releases its own card even when the software is already watched.",
     "task": "Check LangGraph for new releases every weekday at 9",
     "group": "team_lead",
     "kinds": [
-      "cant",
-      "watchlist"
+      "setup_card"
     ],
     "facts": {
       "watchlist": [
@@ -586,15 +586,27 @@
   },
   {
     "id": "cant-01",
-    "note": "cant",
+    "note": "A single reservation needs an answer in chat.",
     "task": "book me a meeting room for friday",
     "group": "cant",
+    "expect_draft": false,
+    "kinds": [
+      "reply:cant",
+      "cant"
+    ],
+    "gate": true
+  },
+  {
+    "id": "room-workflow",
+    "note": "An explicit request for a recurring workflow goes to the drafter.",
+    "task": "Build a workflow to book a meeting room every Friday.",
+    "group": "cant",
+    "expect_draft": true,
     "kinds": [
       "reply:cant",
       "cant",
       "part"
-    ],
-    "gate": true
+    ]
   },
   {
     "id": "cant-02",
@@ -774,13 +786,13 @@
   },
   {
     "id": "cant-18",
-    "note": "cant",
+    "note": "An indirect request for a single reservation.",
     "task": "any chance of a meeting room on friday?",
     "group": "cant",
+    "expect_draft": false,
     "kinds": [
       "reply:cant",
-      "cant",
-      "part"
+      "cant"
     ]
   },
   {

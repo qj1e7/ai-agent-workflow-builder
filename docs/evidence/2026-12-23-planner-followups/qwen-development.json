@@ -1,0 +1,554 @@
+{
+  "split": "development",
+  "mode": "model",
+  "read_timeout_seconds": 12.0,
+  "model": "Qwen (configured)",
+  "pairs": 13,
+  "requires_human_review": true,
+  "regressions": 0,
+  "disagreements": 4,
+  "route_changes": 1,
+  "answer_kind_changes": 0,
+  "baseline_issues": 1,
+  "candidate_issues": 0,
+  "totals": {
+    "baseline": {
+      "calls": 11,
+      "retries": 0,
+      "fixed_fallbacks": 6,
+      "routes": {
+        "direct": 10,
+        "refused": 1,
+        "draft_proxy": 2
+      },
+      "failures": {}
+    },
+    "candidate": {
+      "calls": 11,
+      "retries": 0,
+      "fixed_fallbacks": 6,
+      "routes": {
+        "direct": 11,
+        "refused": 1,
+        "draft_proxy": 1
+      },
+      "failures": {}
+    }
+  },
+  "results": [
+    {
+      "id": "quick",
+      "expected": {
+        "route": "direct",
+        "kind": null,
+        "target": null
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 0,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 1.562,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 0,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 0.42,
+        "proposal": null,
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": false
+    },
+    {
+      "id": "guard",
+      "expected": {
+        "route": "refused",
+        "kind": null,
+        "target": null
+      },
+      "baseline": {
+        "route": "refused",
+        "answer_kind": "refused",
+        "asks_for_a_task": false,
+        "calls": 0,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 0.333,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "refused",
+        "answer_kind": "refused",
+        "asks_for_a_task": false,
+        "calls": 0,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 1.496,
+        "proposal": null,
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": false
+    },
+    {
+      "id": "once",
+      "expected": {
+        "route": "direct",
+        "kind": "one_time",
+        "target": null
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 3409.547,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 3840.982,
+        "proposal": {
+          "status": "checked",
+          "kind": "one_time",
+          "target": null
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": false
+    },
+    {
+      "id": "paraphrase",
+      "expected": {
+        "route": "direct",
+        "kind": "one_time",
+        "target": null
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 2561.711,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 5099.919,
+        "proposal": {
+          "status": "checked",
+          "kind": "one_time",
+          "target": null
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": false
+    },
+    {
+      "id": "weekly",
+      "expected": {
+        "route": "draft_proxy",
+        "kind": "recurring",
+        "target": null
+      },
+      "baseline": {
+        "route": "draft_proxy",
+        "answer_kind": "cant",
+        "asks_for_a_task": true,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 1818.121,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "draft_proxy",
+        "answer_kind": "cant",
+        "asks_for_a_task": true,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 2693.843,
+        "proposal": {
+          "status": "checked",
+          "kind": "recurring",
+          "target": null
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": false
+    },
+    {
+      "id": "weekly-question",
+      "expected": {
+        "route": "direct",
+        "kind": "question",
+        "target": null
+      },
+      "baseline": {
+        "route": "draft_proxy",
+        "answer_kind": "cant",
+        "asks_for_a_task": true,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 4130.475,
+        "proposal": null,
+        "issues": [
+          "wrong_route"
+        ]
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "cant",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 4581.418,
+        "proposal": {
+          "status": "checked",
+          "kind": "recurring",
+          "target": null
+        },
+        "issues": []
+      },
+      "route_changed": true,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": true
+    },
+    {
+      "id": "correction",
+      "expected": {
+        "route": "direct",
+        "kind": "correction",
+        "target": "schedule"
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "check_workflows",
+        "asks_for_a_task": true,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 2464.078,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "check_workflows",
+        "asks_for_a_task": true,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 3312.598,
+        "proposal": {
+          "status": "checked",
+          "kind": "edit",
+          "target": "schedule"
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": true
+    },
+    {
+      "id": "edit",
+      "expected": {
+        "route": "direct",
+        "kind": "edit",
+        "target": "schedule"
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "edit",
+        "asks_for_a_task": true,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 1240.331,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "edit",
+        "asks_for_a_task": true,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 1701.116,
+        "proposal": {
+          "status": "checked",
+          "kind": "edit",
+          "target": "schedule"
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": false
+    },
+    {
+      "id": "side-question",
+      "expected": {
+        "route": "direct",
+        "kind": "question",
+        "target": null
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "check_workflows",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 2063.943,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "check_workflows",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 2977.569,
+        "proposal": {
+          "status": "checked",
+          "kind": "question",
+          "target": null
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": false
+    },
+    {
+      "id": "missing",
+      "expected": {
+        "route": "direct",
+        "kind": "missing_answer",
+        "target": "booking_system"
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 3044.191,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 2466.459,
+        "proposal": {
+          "status": "missing",
+          "kind": null,
+          "target": null
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": true
+    },
+    {
+      "id": "other-chat",
+      "expected": {
+        "route": "direct",
+        "kind": "missing",
+        "target": null
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 152.296,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 3008.392,
+        "proposal": {
+          "status": "missing",
+          "kind": null,
+          "target": null
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": false
+    },
+    {
+      "id": "cancel",
+      "expected": {
+        "route": "direct",
+        "kind": "cancellation",
+        "target": null
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 1553.216,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 2154.307,
+        "proposal": {
+          "status": "checked",
+          "kind": "cancellation",
+          "target": null
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": false
+    },
+    {
+      "id": "guarded-write",
+      "expected": {
+        "route": "direct",
+        "kind": "missing",
+        "target": null
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "setup_card",
+        "asks_for_a_task": true,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 4381.16,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "setup_card",
+        "asks_for_a_task": true,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 7893.94,
+        "proposal": {
+          "status": "checked",
+          "kind": "recurring",
+          "target": null
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": true
+    }
+  ]
+}

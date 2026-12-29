@@ -1,0 +1,127 @@
+{
+  "environment": "Isolated practice services. Chrome on Windows. No Home response filtering.",
+  "twoRequests": {
+    "order": [
+      "older",
+      "newer"
+    ],
+    "initial": [
+      "awaiting_approval",
+      "awaiting_approval"
+    ],
+    "pending": [
+      "awaiting_approval",
+      "awaiting_approval"
+    ],
+    "remaining": [
+      "rejected",
+      "awaiting_approval"
+    ],
+    "reviewed": "older",
+    "untouched": "newer",
+    "decisionRequests": 1,
+    "externalRequests": 0,
+    "otherStepsUnchanged": true,
+    "unfilteredHome": true,
+    "apiResponseOrder": [
+      "newer",
+      "older"
+    ]
+  },
+  "fourRequests": {
+    "before": {
+      "before": "These need your approval.",
+      "after": "These need your approval.",
+      "visibleRequestsNamed": 0,
+      "queueAfter": 3,
+      "shownOpen": 2,
+      "keptDecisions": 1,
+      "primary": [],
+      "decisionRequests": 1,
+      "externalRequests": 0,
+      "queueButtonCount": 0
+    },
+    "after": {
+      "before": "These need your approval.",
+      "after": "3 requests still need your approval.",
+      "visibleRequestsNamed": 3,
+      "queueAfter": 3,
+      "shownOpen": 2,
+      "keptDecisions": 1,
+      "primary": [
+        "Review and decide"
+      ],
+      "decisionRequests": 1,
+      "externalRequests": 0,
+      "queueButtonCount": 1
+    },
+    "layout": [
+      {
+        "width": 1440,
+        "queue": {
+          "x": 895.84375,
+          "y": 132.25,
+          "width": 152.65625,
+          "height": 39
+        },
+        "action": {
+          "x": 875.625,
+          "y": 471.0625,
+          "width": 149.875,
+          "height": 39
+        },
+        "messageBox": {
+          "x": 445.5,
+          "y": 727,
+          "width": 770,
+          "height": 47
+        },
+        "height": 900
+      },
+      {
+        "width": 1280,
+        "queue": {
+          "x": 815.84375,
+          "y": 132.25,
+          "width": 152.65625,
+          "height": 39
+        },
+        "action": {
+          "x": 795.625,
+          "y": 471.0625,
+          "width": 149.875,
+          "height": 39
+        },
+        "messageBox": {
+          "x": 365.5,
+          "y": 547,
+          "width": 770,
+          "height": 47
+        },
+        "height": 720
+      }
+    ],
+    "openedQueueByKeyboard": true,
+    "openedRemainingRequest": true
+  },
+  "twoSessions": {
+    "before": "These need your approval.",
+    "after": "3 requests still need your approval.",
+    "visibleRequestsNamed": 3,
+    "queueAfter": 3,
+    "shownOpen": 2,
+    "keptDecisions": 1,
+    "primary": [
+      "Review and decide"
+    ],
+    "decisionsFirstSession": 0,
+    "decisionsSecondSession": 1,
+    "elapsedMs": 13069,
+    "updatedApprovals": 1,
+    "externalRequests": 0,
+    "queueButtonCount": 1,
+    "openedQueueByKeyboard": true,
+    "openedRemainingRequest": true,
+    "role": "Two independent browser sessions for the same practice approver"
+  }
+}

@@ -42,6 +42,7 @@ from agent_runtime.answers import (
     about_the_open_draft,
     answer_of,
     asks_for_a_task,
+    checked_turn,
     direct_correction,
     explained_first,
     followed_up_first,
@@ -83,13 +84,13 @@ from agent_runtime.contract import (
     WhichSoftwareAnswer,
     WhyStoppedAnswer,
 )
-from agent_runtime.conversation import conversation_turn, without_plan
+from agent_runtime.conversation import without_plan
 from agent_runtime.drafting import UNUSABLE, structured
 from agent_runtime.edits import PAUSES, RESUMES, TURNED, without_workflows
 from agent_runtime.fixed_replies import fixed_reply
 from agent_runtime.free_reply import (
     STILL_UNCLEAR,
-    answer_of_envelope,
+    checked_model_reply,
     dead_end,
     fallback_of,
     given_of,
@@ -99,7 +100,14 @@ from agent_runtime.model_access import problem_for
 from agent_runtime.parts import locate, parts_of, with_which_software
 from agent_runtime.plan_changes import checked_reading
 from agent_runtime.planner import plain, visible_words
-from agent_runtime.reading import SAID_LIMIT, change_unheld, clauses_of, polite, said_schedule
+from agent_runtime.reading import (
+    SAID_LIMIT,
+    ReadTrial,
+    change_unheld,
+    clauses_of,
+    polite,
+    said_schedule,
+)
 from agent_runtime.reply_guard import GuardCheck, about_of
 from agent_runtime.reply_verifier import VerifierFlag, verify
 from agent_runtime.summary import ChatFor
@@ -446,7 +454,7 @@ def _set_up(raw: Mapping[str, Any], turn: Turn) -> Acted:
             said = joined if task_state_on() else None
             answered = Answered(answer=refused, parts=parts, request=said, changed=changed)
             return Shown(answered, visible_words(joined))
-        read = read_front(joined, turn.request, turn.chat_for)
+        read, _ = read_front(joined, turn.request, turn.chat_for)
         if isinstance(read, ModelProblem):
             return Invalid("The platform could not read the joined request just now. Use reply.")
         front, text = read, joined
@@ -738,7 +746,7 @@ VERIFIER_WORDS: Final[dict[VerifierFlag, str]] = {
 
 def _reply(raw: Mapping[str, Any], turn: Turn) -> Acted:
     envelope = Reply.model_validate(raw)
-    shown = answer_of_envelope(envelope, turn.request)
+    shown = checked_model_reply(envelope, turn.request)
     if isinstance(shown, str):
         return Invalid(f"The checker refused the reply ({shown}). {GUARD_WORDS[shown]}")
     if shown is not STILL_UNCLEAR:
@@ -893,8 +901,8 @@ BRIEFING_RULES: Final = (
     "- You did nothing and you change nothing: you only reply. Never describe what was or wasn't "
     "done, created, sent, posted, approved, changed, scheduled or turned on, and never say that "
     "something is done, is on, is already on or is running. Say what the person can do next.\n"
-    "- Never offer or promise to do something: no I'll, I will, let me, want me to, shall I or "
-    "keep you posted. Tell the person what to type or tap.\n"
+    "- Never offer or promise to do something: no I'll, I will, let me, want me to, shall I, "
+    "happy to or keep you posted. Tell the person what to type or tap.\n"
     "- Never write the state, version or last run of a workflow or a software, such as on, "
     "paused, turned off, stopped, behind or up to date, and never say what happened to a run, a "
     "ticket or a request. Put its name in about, and the line under the reply shows those. To "
@@ -903,8 +911,10 @@ BRIEFING_RULES: Final = (
     "- Answer the question directly in everyday language. Keep the person's terms and skip the "
     "feature list. On a follow-up, address what changed. Ask for just the next detail.\n"
     "- Greet them briefly and invite a task. For thanks, a brief acknowledgement is enough.\n"
-    "- A cant says plainly what you can't do yet, then the nearest Ready thing to what they "
-    "asked, only if one is close, then that they can tap Ask the team.\n"
+    "- A cant uses at most two short sentences. Say which part you can't do and why. "
+    "Give one practical next step when you "
+    "know one. Offer a Ready capability only if it helps with the same goal. Otherwise leave "
+    "offer null. Don't list unrelated features or name the button. The platform supplies it.\n"
     "- Every sentence that names something the platform can't do says can't in it. When you say "
     "what you or the platform can do, name only Ready capabilities. For one that is Planned or "
     "Not on the plan, say I can't and yet in the same part of the sentence. Name at most two "
@@ -915,7 +925,6 @@ BRIEFING_RULES: Final = (
     "- Teams only carries a notice to Approvers, who approve in the Portal. Never say anything "
     "is posted or sent to Teams or "
     "by email.\n"
-    "- Mention Ask the team only as something to tap, and say nothing about what it is for.\n"
     "- Use the app's words: workflow, Approver, Operator, Needs you, the Watchlist, Ask the "
     "team. Say approval or approve, and never use yes as a noun. Never use "
     "technical words such as API, JSON, endpoint, tool or model.\n\n"
@@ -985,7 +994,7 @@ SAID_BEFORE: Final[dict[str, str]] = {
     "setup_card": "A set-up card for a new workflow, which may have a part left to fill.",
     "part": "A set-up card for the part it can do, with each part it can't do crossed.",
     "watchlist": "An offer to add software to the Watchlist.",
-    "cant": "That it can't do this yet, with Ask the team.",
+    "cant": "Which part the Planner can't do.",
     "refused": "That no one approves their own work, or that only an Admin changes "
     "approval, in Settings, Approval.",
     "abilities": "The list of what it can do, or How to start.",
@@ -1033,25 +1042,32 @@ def _system(text: str, model: BaseChatModel) -> SystemMessage:
     return SystemMessage(content=text)
 
 
-def read_front(text: str, request: AnswerRequest, chat_for: ChatFor) -> Front | ModelProblem:
+def read_front(
+    text: str, request: AnswerRequest, chat_for: ChatFor, trial: ReadTrial | None = None
+) -> tuple[Front | ModelProblem, TaskRead | None]:
     """The rules' reading of `text` and the answer `answer_of` decides from it. A failure is
     logged and noted with its kind (`call_failures`) and how long the call took."""
     started = time.monotonic()
     try:
         model = chat_for(READ_TIMEOUT_SECONDS)
-        messages = [_system(ANSWER_SYSTEM, model), HumanMessage(f"The request:\n{text}")]
-        reply = cast(dict[str, Any], structured(model, TaskRead).invoke(messages))
+        prompt = trial.system(ANSWER_SYSTEM) if trial else ANSWER_SYSTEM
+        messages = [_system(prompt, model), HumanMessage(f"The request:\n{text}")]
+        shape = trial.shape if trial else TaskRead
+        reply = cast(dict[str, Any], structured(model, shape).invoke(messages))
     except Exception as error:
         took = time.monotonic() - started
         log.warning("ai_led: the reading failed: %s after %.1f s", _shape(error), took)
         note(TaskRead.__name__, failure_of(error))
-        return problem_for(error, runs_fall_back=False)
+        return problem_for(error, runs_fall_back=False), None
     read = reply.get("parsed")
     if not isinstance(read, TaskRead):
         log.warning("ai_led: the reading did not parse")
         note(TaskRead.__name__, "unusable_answer")
-        return UNUSABLE
-    return Front(read, answer_of(read, text, request.facts, request.changes_workflows))
+        return UNUSABLE, None
+    original = read if trial else None
+    if trial:
+        read = TaskRead.model_validate(vars(read))
+    return Front(read, answer_of(read, text, request.facts, request.changes_workflows)), original
 
 
 def _lead(
@@ -1132,7 +1148,13 @@ OPEN_DRAFT: Final = "front_open_draft"
 to the read-only question lane (`about_the_open_draft`)."""
 
 
-def led(request: AnswerRequest, chat_for: ChatFor, verify_with: ChatFor | None = None) -> Led:
+def led(
+    request: AnswerRequest,
+    chat_for: ChatFor,
+    verify_with: ChatFor | None = None,
+    *,
+    trial: ReadTrial | None = None,
+) -> Led:
     """The Planner's one answer in ai_led mode, with what the eval reads."""
     refused = word_rule_refusal(request.task)
     if refused is not None:
@@ -1150,7 +1172,7 @@ def led(request: AnswerRequest, chat_for: ChatFor, verify_with: ChatFor | None =
     drafted = about_the_open_draft(request, chat_for)
     if drafted is not None:
         return Led(drafted, (OPEN_DRAFT,) if isinstance(drafted, Answered) else ())
-    focus = conversation_turn(request, chat_for)
+    focus = checked_turn(request, chat_for)
     if isinstance(focus, Answered):
         return Led(focus, ("conversation",))
     original = request
@@ -1163,9 +1185,13 @@ def led(request: AnswerRequest, chat_for: ChatFor, verify_with: ChatFor | None =
         return replace(checked, result=checked_reading(original, focus, checked.result))
     asked: list[BaseMessage] = [HumanMessage(person_part(request))]
     with ThreadPoolExecutor(max_workers=1) as pool:
-        reading = pool.submit(copy_context().run, read_front, request.task, request, chat_for)
+        reading = pool.submit(
+            copy_context().run, read_front, request.task, request, chat_for, trial
+        )
         first = _lead(asked, chat_for, request.ready_here)
-        front = reading.result()
+        front, observed = reading.result()
+    if trial and observed is not None:
+        trial.observe(request.task, observed)
     if isinstance(front, ModelProblem):
         return Led(front)
     stands = FRONT_STANDS.get(type(front.answer))
@@ -1222,10 +1248,9 @@ def _fallback(turn: Turn) -> Answered:
     gap = dead_end(front.answer, parts, task)
     if gap is None:
         return Answered(answer=front.answer, parts=parts)
-    if gap.keep is not None:
-        return Answered(answer=gap.keep, parts=turn.marks(gap.keep))
-    fallback = fallback_of(gap, turn.request)
-    return Answered(answer=fallback, parts=parts_of(None, task, fallback))
+    fallback = fallback_of(gap, turn.request, front.read)
+    marks = turn.marks(fallback) if gap.keep is not None else parts_of(None, task, fallback)
+    return Answered(answer=fallback, parts=marks)
 
 
 def answer_led(

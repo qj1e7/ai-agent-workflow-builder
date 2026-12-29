@@ -20,6 +20,7 @@ import setupCard from '../../../../contracts/fixtures/planner/answer.setup_card.
 import setupNoStep from '../../../../contracts/fixtures/planner/answer.setup_card.no_step.json'
 import setupClash from '../../../../contracts/fixtures/planner/answer.setup_card.clash.json'
 import setupCross from '../../../../contracts/fixtures/planner/answer.setup_card.cross.json'
+import aliceHome from '../../../../contracts/fixtures/builder/home.alice.json'
 import bobHome from '../../../../contracts/fixtures/builder/home.bob.json'
 import stoppedUseCase from '../../../../contracts/fixtures/builder/use-case.stopped.json'
 import decisionsOfBob from '../../../../contracts/fixtures/approvals/decisions.bob.json'
@@ -140,6 +141,11 @@ describe('the Planner’s short answers, as the chat-first sketch draws them', (
     expect(buttons(html)).toEqual(['Ask the team'])
   })
 
+  it('labels the request for a missing feature when the system is unknown', () => {
+    const room = cantOf({ ...TEAMS, text: 'Book a room', note: 'I can’t reserve rooms.', instead: null, system: null })
+    expect(buttons(draw(room))).toEqual(['Request this feature'])
+  })
+
   it('says a pause or a resume in one plain line, and when nothing changed', () => {
     expect(sayOf(pauseReply as PauseReply)).toBe('Paused React release check. It won’t start a new run until you resume it.')
     expect(sayOf(resumeReply as ResumeReply)).toBe('React release check is on again.')
@@ -211,7 +217,7 @@ describe('a set-up card', () => {
   it('never guesses a time: with no time said, the time is asked in the When row, with choices and Another time', () => {
     const html = draw(SETUP)
     expect(html.match(/data-mark="ask"/g)).toHaveLength(1)
-    expect(text(html)).toContain('Question: When At what time?')
+    expect(text(html)).toContain('Question: When Every Friday, Singapore time At what time?')
     expect(buttons(html)).toEqual(expect.arrayContaining(['8:00', '9:00', '13:00', '17:00', 'Another time']))
     expect(text(html)).toMatch(/Pick \d more to finish/)
   })
@@ -311,7 +317,8 @@ describe('PartsList on a set-up card', () => {
 
   it('asks which of two days, never picking the first, with the clash marked as a cross', () => {
     const html = draw(setupClash as SetupCardReply, { typed: 'Every Monday and Friday at 9am, sum up the closed tickets in MOCK' })
-    expect(text(html)).toContain('Question: When Monday or Friday?')
+    expect(text(html)).toContain('Question: When Every week at 9:00, Singapore time Monday or Friday?')
+    expect(text(html)).not.toMatch(/Every (Monday|Friday) at 9:00/)
     expect(buttons(html)).toEqual(expect.arrayContaining(['Monday', 'Friday']))
     expect(buttons(html)).not.toContain('Another time')
     expect(text(html)).toContain('Can’t do: Monday and Friday. I can only set one day.')
@@ -773,6 +780,34 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
 
   const answerOf = (html: string) => text(/<li[^>]*data-answer="true"[^>]*>([\s\S]*)<\/li>/.exec(html)?.[1] ?? '').replace(/^Planner ?:? /, '')
 
+  const guide: PlannerReply = {
+    answer: 'reply', form: 'answer', text: 'As an Approver, you review proposed changes.', approver_help: true,
+    choices: [], offer: null, looked_at: ['needs_you'], about: [], offered: [], software: null, trace_id: null, parts: [],
+  }
+
+  it('opens just the one pending review even when other work also needs attention', () => {
+    const html = ask(guide)
+    expect(html).toContain('href="/approvals/apr_01JB8"')
+    expect(answerOf(html)).toContain('Review request')
+    expect(html).not.toContain('href="/workflows"')
+    expect(buttons(html)).toEqual(['Review request'])
+    const home = { ...(bobHome as HomeOut), approvals: [], approvals_total: 0 }
+    expect(ask(guide, { home })).toContain('href="/deploy-approvals/apr_01JDRAFTRELEASE"')
+  })
+
+  it('opens Approvals when the list is partial or multiple requests are pending', () => {
+    for (const home of [bobHome as HomeOut, { ...HOME, approvals_total: 2 }, { ...HOME, approvals: [] }]) {
+      const html = ask(guide, { home })
+      expect(html).toContain('href="/approvals"')
+      expect(answerOf(html)).toContain('Open Approvals')
+      expect(html).not.toContain('href="/approvals/apr_01JB8"')
+    }
+  })
+
+  it('never infers a navigation action from the text of a free reply', () => {
+    expect(ask({ ...guide, approver_help: null })).not.toContain('Review request')
+  })
+
   it('answers a change with who makes changes, naming the Operators, and nothing to press (ROLE-refuse)', () => {
     const html = ask(operatorsReply as PlannerReply)
     expect(answerOf(html)).toBe(OPS)
@@ -807,9 +842,10 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
     const [request] = HOME.approvals
     const many = { ...HOME, approvals: Array.from({ length: 10 }, (_, n) => ({ ...request!, approval_id: `apr_${String(n)}`, run_id: `run_${String(n)}` })), approvals_total: 25, confirmations: [] }
     const html = ask({ trace_id: null, answer: 'needs_me', parts: [] }, { home: many })
-    expect(answerOf(html)).toMatch(/^These need your approval\. Create 1 Jira ticket Needs your approval Upgrade LangGraph from 1\.2\.14 to 1\.2\.16 Review and decide/)
+    expect(answerOf(html)).toMatch(/^These need your approval\. View all 25 requests Create 1 Jira ticket Needs your approval Upgrade LangGraph from 1\.2\.14 to 1\.2\.16 Software watchlist · Requested by Alice Review and decide/)
     expect(buttons(html).filter((name) => name === 'Review and decide')).toHaveLength(3)
-    expect(html).toMatch(/<a[^>]*href="\/workflows"[^>]*>22 more<\/a>/)
+    expect(html).toMatch(/<a[^>]*href="\/workflows"[^>]*>View all 25 requests<\/a>/)
+    expect(html.indexOf('View all 25 requests')).toBeLessThan(html.indexOf('data-run-card'))
   })
 
   it('keeps the card on its request after Bob declines, which takes it off Home’s list, and says what happened (Bob declines)', () => {
@@ -824,6 +860,7 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
     const after = { ...HOME, approvals: [], approvals_total: 0, confirmations: [] }
     for (const reply of [{ answer: 'needs_me', parts: [] }, decideReply] as PlannerReply[]) {
       const html = ask(reply, { home: after, memory, approval: declined })
+      expect(answerOf(html)).toMatch(/^This request no longer needs your approval\./)
       expect(answerOf(html)).toMatch(/Create 1 Jira ticket Declined Upgrade LangGraph from 1\.2\.14 to 1\.2\.16 Declined\. Nothing was written\. Open$/)
       expect(answerOf(html)).not.toMatch(/Nothing (waits|is waiting) for your yes/)
       expect(buttons(html)).not.toContain('Review and decide')
@@ -844,14 +881,38 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
       why_not: 'not_open',
       steps: [{ index: 0, label: 'Team approver', status: 'approved', decided_by: 'bob', decided_at: '2026-11-13T01:04:00Z', reason: null, post: 'sent' }],
     }
-    const stillOpen = { ...(bobApproval as ApprovalView), approval_id: 'apr_open', run_id: 'run_open' }
+    const stillOpen = { ...(bobApproval as ApprovalView), approval_id: 'apr_open', run_id: 'run_open', requester: 'carol', use_case_name: 'Release check' }
     const home = { ...HOME, approvals: [{ ...HOME.approvals[0]!, approval_id: 'apr_open', run_id: 'run_open' }], approvals_total: 1, confirmations: [] }
     const html = ask({ trace_id: null, answer: 'needs_me', parts: [] }, { home, memory, approval: approved, extra: [stillOpen] })
     const cards = [...html.matchAll(/<section[^>]*>([\s\S]*?)<\/section>/g)].map((match) => text(match[1] ?? ''))
     expect(cards).toEqual([
-      'Create 1 Jira ticket Approved Upgrade LangGraph from 1.2.14 to 1.2.16 Approved. Open',
-      'Create 1 Jira ticket Needs your approval Upgrade LangGraph from 1.2.14 to 1.2.16 Review and decide',
+      'Create 1 Jira ticket Approved Upgrade LangGraph from 1.2.14 to 1.2.16 Software watchlist · Requested by Alice Approved. Open',
+      'Create 1 Jira ticket Needs your approval Upgrade LangGraph from 1.2.14 to 1.2.16 Release check · Requested by Carol Review and decide',
     ])
+    expect(answerOf(html)).toMatch(/^1 request still needs your approval\./)
+    expect(html.match(/class="[^"]*_primary_[^"]*"/g) ?? []).toHaveLength(1)
+    expect(html).toMatch(/<a[^>]*class="[^"]*_primary_[^"]*"[^>]*>Review and decide<\/a>/)
+    const labels = [...html.matchAll(/<a[^>]*aria-describedby="([^"]+)"[^>]*>(?:Open|Review and decide)<\/a>/g)].map((m) => m[1])
+    expect(new Set(labels).size).toBe(2)
+    for (const id of labels) expect(html).toContain(`id="${id}"`)
+  })
+
+  it('keeps the result but stops saying my request is waiting after its decision', () => {
+    const memory = newCardMemory()
+    memory.approvals.keep([{ approvalId: null, runId: 'run_before' }])
+    const home = { ...HOME, approvals: [], approvals_total: 0, waiting_on_others: [], waiting_on_others_total: 0 }
+    const html = ask(decideReply as PlannerReply, { home, memory })
+    expect(answerOf(html)).toMatch(/^This request is no longer waiting for approval\./)
+    expect(html).toContain('data-run-card="run_before"')
+  })
+
+  it('doesn’t name the old Approver when a different request is waiting now', () => {
+    const memory = newCardMemory()
+    memory.approvals.keep([{ approvalId: null, runId: 'run_before' }])
+    const home = { ...HOME, approvals: [], approvals_total: 0, waiting_on_others: (aliceHome as HomeOut).waiting_on_others, waiting_on_others_total: 1 }
+    const html = ask(decideReply as PlannerReply, { home, memory })
+    expect(answerOf(html)).toMatch(/^One of your requests is waiting for approval\./)
+    expect(buttons(html)).toContain('Show more')
   })
 
   it('leads one request with the sketch’s line', () => {
@@ -926,7 +987,9 @@ describe('an Approver’s answers in the chat (spec 5.3)', () => {
 
   it('answers about the one workflow there is: live or paused, and how its last run went, in its row’s words', () => {
     const stopped = stoppedUseCase as UseCaseView
-    expect(answerOf(ask({ trace_id: null, answer: 'check_workflows', use_case_id: null, parts: [] }, { useCases: [stopped] }))).toMatch(/^“LangGraph release check” is live\. Last run .+\./)
+    const said = answerOf(ask({ trace_id: null, answer: 'check_workflows', use_case_id: null, parts: [] }, { useCases: [stopped] }))
+    expect(said).toMatch(/^It’s switched on\. Last run .+\./)
+    expect(said).toContain(stopped.name)
   })
 })
 

@@ -77,7 +77,7 @@ export function crossParts(parts: readonly PartView[], context: CrossContext = {
 export function Leftovers({ reply, ask, typed }: { reply: PlannerReply; ask?: (text: string) => void; typed?: string }) {
   // The drafted card's own read, shared through the cache: a draft the drafter couldn't make draws no crosses.
   const drafted = useDrafted(reply.answer === 'draft_started' ? (reply.drafted_id ?? '') : '')
-  const parts = leftoverParts(reply, drafted.data?.state)
+  const parts = leftoverParts(reply, drafted.data?.state, drafted.data?.words || typed)
   const watchlist = useWatchlist({ enabled: parts.some((part) => part.reason === 'own_time') })
   const operators = useOperatorsSay()
   const operator = useAsker() === 'operator'

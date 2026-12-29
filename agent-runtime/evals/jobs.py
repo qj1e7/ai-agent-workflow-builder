@@ -2,7 +2,7 @@ import json
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import Any, cast
+from typing import Any, Literal, cast
 
 from langchain_core.language_models import BaseChatModel
 from langchain_core.messages import BaseMessage
@@ -22,11 +22,23 @@ class Case(BaseModel):
 
 
 @dataclass(frozen=True)
+class Delivery:
+    """The Planner's handoff is observable now. The drafter's final card is not."""
+
+    draft_pending: bool
+    free_reply_asked: bool | None = None
+    awaiting_view: (
+        Literal["workflow explanation", "Jira project preview", "run diagnosis"] | None
+    ) = None
+
+
+@dataclass(frozen=True)
 class Answer:
     value: object | None
     text: str
     raw: BaseMessage | None
     extra: object | None = None
+    delivery: Delivery | None = None
 
 
 @dataclass(frozen=True)
@@ -50,6 +62,8 @@ class Job[C: Case]:
     judge_runs: int = 1
     """How many times the judge scores each answer. The score is their median, so one noisy run
     can't move it."""
+    before_model: Callable[[C], Answer | None] | None = None
+    """A code-only answer before a structured reading. Product calls include their own."""
 
     def cases(self) -> list[C]:
         rows = json.loads((CASES / f"{self.name}.json").read_text())
@@ -58,6 +72,8 @@ class Job[C: Case]:
     def ask(self, model: BaseChatModel, case: C, marker: str = "") -> Answer:
         if self.product_call is not None:
             return self.product_call(model, case)
+        if self.before_model is not None and (direct := self.before_model(case)) is not None:
+            return direct
         prompt = marked(self.prompt(case), marker)
         if self.schema is None:
             raw = model.invoke(prompt)

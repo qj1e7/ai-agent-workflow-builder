@@ -790,7 +790,11 @@ async def test_a_change_while_it_waits_withdraws_the_deploy(lab: Lab):
         "alice",
         "POST",
         f"/api/v1/drafted-workflows/{view['drafted_id']}/changes",
-        {"words": "post at 10:00 instead", "revision": view["revision"]},
+        {
+            "words": "post at 10:00 instead",
+            "revision": view["revision"],
+            "replace_approval_id": pressed["approval"]["approval_id"],
+        },
     )
     await lab.drafted.settle()
     await lab.work()

@@ -1,0 +1,209 @@
+{
+  "split": "holdout",
+  "mode": "model",
+  "read_timeout_seconds": 12.0,
+  "model": "Qwen (configured)",
+  "pairs": 4,
+  "requires_human_review": true,
+  "regressions": 2,
+  "disagreements": 0,
+  "route_changes": 1,
+  "answer_kind_changes": 2,
+  "baseline_issues": 1,
+  "candidate_issues": 0,
+  "totals": {
+    "baseline": {
+      "calls": 5,
+      "retries": 1,
+      "fixed_fallbacks": 1,
+      "routes": {
+        "direct": 3,
+        "unusable_answer": 1
+      },
+      "failures": {
+        "unusable_answer": 2
+      }
+    },
+    "candidate": {
+      "calls": 4,
+      "retries": 0,
+      "fixed_fallbacks": 3,
+      "routes": {
+        "direct": 3,
+        "draft_proxy": 1
+      },
+      "failures": {}
+    }
+  },
+  "results": [
+    {
+      "id": "cab-now",
+      "expected": {
+        "route": "direct",
+        "kind": "one_time",
+        "target": null
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "cant",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 2927.204,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "cant",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 3767.004,
+        "proposal": {
+          "status": "checked",
+          "kind": "one_time",
+          "target": null
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": false
+    },
+    {
+      "id": "cab-weekly",
+      "expected": {
+        "route": "draft_proxy",
+        "kind": "recurring",
+        "target": null
+      },
+      "baseline": {
+        "route": "unusable_answer",
+        "answer_kind": null,
+        "asks_for_a_task": null,
+        "calls": 2,
+        "retries": 1,
+        "failures": [
+          "unusable_answer",
+          "unusable_answer"
+        ],
+        "fixed_fallback": false,
+        "elapsed_ms": 10823.186,
+        "proposal": null,
+        "issues": [
+          "wrong_route"
+        ]
+      },
+      "candidate": {
+        "route": "draft_proxy",
+        "answer_kind": "cant",
+        "asks_for_a_task": true,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 3861.046,
+        "proposal": {
+          "status": "checked",
+          "kind": "recurring",
+          "target": null
+        },
+        "issues": []
+      },
+      "route_changed": true,
+      "answer_kind_changed": true,
+      "regressions": [
+        "fixed_fallback"
+      ],
+      "disagreement": false
+    },
+    {
+      "id": "possibility",
+      "expected": {
+        "route": "direct",
+        "kind": "question",
+        "target": null
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 927.114,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 2325.404,
+        "proposal": {
+          "status": "checked",
+          "kind": "question",
+          "target": null
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": false,
+      "regressions": [],
+      "disagreement": false
+    },
+    {
+      "id": "switch-hour",
+      "expected": {
+        "route": "direct",
+        "kind": "correction",
+        "target": "schedule"
+      },
+      "baseline": {
+        "route": "direct",
+        "answer_kind": "check_workflows",
+        "asks_for_a_task": false,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": false,
+        "elapsed_ms": 1663.565,
+        "proposal": null,
+        "issues": []
+      },
+      "candidate": {
+        "route": "direct",
+        "answer_kind": "reply",
+        "asks_for_a_task": true,
+        "calls": 1,
+        "retries": 0,
+        "failures": [],
+        "fixed_fallback": true,
+        "elapsed_ms": 5619.752,
+        "proposal": {
+          "status": "checked",
+          "kind": "correction",
+          "target": "schedule"
+        },
+        "issues": []
+      },
+      "route_changed": false,
+      "answer_kind_changed": true,
+      "regressions": [
+        "fixed_fallback"
+      ],
+      "disagreement": false
+    }
+  ]
+}

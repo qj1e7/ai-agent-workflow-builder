@@ -1,0 +1,45 @@
+[
+  {
+    "id": "timeout",
+    "task": "Call a taxi for me after lunch.",
+    "route": "too_slow",
+    "expect": null,
+    "fault": "timeout"
+  },
+  {
+    "id": "unavailable",
+    "task": "Call a taxi for me after lunch.",
+    "route": "unreachable",
+    "expect": null,
+    "fault": "unavailable"
+  },
+  {
+    "id": "recovered",
+    "task": "Call a taxi for me after lunch.",
+    "route": "direct",
+    "expect": "one_time",
+    "fault": "recover",
+    "script": {
+      "immediate_action": "Call a taxi",
+      "proposal": {"kind": "one_time", "evidence": "Call a taxi for me"}
+    }
+  },
+  {
+    "id": "bad-proposal",
+    "task": "Actually Monday at 9:15, not Friday.",
+    "route": "direct",
+    "fields": ["schedule"],
+    "expect": "invalid",
+    "script": {
+      "asks_about": "change",
+      "proposal": {"kind": "correction", "target": "schedule", "evidence": "Friday"}
+    }
+  },
+  {
+    "id": "no-proposal",
+    "task": "Call a taxi for me after lunch.",
+    "route": "direct",
+    "expect": "missing",
+    "script": {"immediate_action": "Call a taxi"}
+  }
+]

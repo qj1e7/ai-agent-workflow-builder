@@ -1,0 +1,69 @@
+{
+  "terminal": "draft",
+  "finalMs": 19636,
+  "posts": 1,
+  "streams": 1,
+  "stages": [
+    {
+      "label": "Preparing the draft",
+      "ms": 626
+    },
+    {
+      "label": "Reading your request",
+      "ms": 1076
+    },
+    {
+      "label": "Looking for available steps",
+      "ms": 8213
+    },
+    {
+      "label": "Checking the workflow",
+      "ms": 18041
+    }
+  ],
+  "frames": [
+    {
+      "event": "stage",
+      "ms": 665,
+      "data": {
+        "revision": 1,
+        "sequence": 1,
+        "stage": "preparing"
+      }
+    },
+    {
+      "event": "stage",
+      "ms": 1417,
+      "data": {
+        "revision": 1,
+        "sequence": 2,
+        "stage": "reading_request"
+      }
+    },
+    {
+      "event": "stage",
+      "ms": 8187,
+      "data": {
+        "revision": 1,
+        "sequence": 3,
+        "stage": "searching_catalogue"
+      }
+    },
+    {
+      "event": "stage",
+      "ms": 18023,
+      "data": {
+        "revision": 1,
+        "sequence": 5,
+        "stage": "validating"
+      }
+    },
+    {
+      "event": "complete",
+      "ms": 18751,
+      "data": {
+        "revision": 1
+      }
+    }
+  ]
+}

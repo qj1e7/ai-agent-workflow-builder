@@ -1,0 +1,135 @@
+{
+  "measurement": "Offline paired replays. Both arms produced the same results on the seven context cases. Only the replay harness and fixtures were copied into the main snapshot.",
+  "context_on_pr_661": {
+    "direct_and_correct": 4,
+    "reader_calls": 3,
+    "cases": [
+      {
+        "id": "report-question",
+        "answer": "reply",
+        "calls": 0,
+        "issues": []
+      },
+      {
+        "id": "replace-day",
+        "answer": "reply",
+        "calls": 1,
+        "issues": [
+          "expected_card"
+        ]
+      },
+      {
+        "id": "replace-time",
+        "answer": "cant",
+        "calls": 1,
+        "issues": [
+          "expected_card"
+        ]
+      },
+      {
+        "id": "stale-time",
+        "answer": "cant",
+        "calls": 1,
+        "issues": [
+          "expected_reply"
+        ]
+      },
+      {
+        "id": "guarded-time",
+        "answer": "setup_card",
+        "calls": 0,
+        "issues": []
+      },
+      {
+        "id": "manual-rules",
+        "answer": "reply",
+        "calls": 0,
+        "issues": []
+      },
+      {
+        "id": "manual-trigger",
+        "answer": "reply",
+        "calls": 0,
+        "issues": []
+      }
+    ]
+  },
+  "context_after_changes": {
+    "direct_and_correct": 7,
+    "reader_calls": 0,
+    "cases": [
+      {
+        "id": "report-question",
+        "answer": "reply",
+        "calls": 0,
+        "issues": []
+      },
+      {
+        "id": "replace-day",
+        "answer": "setup_card",
+        "calls": 0,
+        "issues": []
+      },
+      {
+        "id": "replace-time",
+        "answer": "setup_card",
+        "calls": 0,
+        "issues": []
+      },
+      {
+        "id": "stale-time",
+        "answer": "reply",
+        "calls": 0,
+        "issues": []
+      },
+      {
+        "id": "guarded-time",
+        "answer": "setup_card",
+        "calls": 0,
+        "issues": []
+      },
+      {
+        "id": "manual-rules",
+        "answer": "reply",
+        "calls": 0,
+        "issues": []
+      },
+      {
+        "id": "manual-trigger",
+        "answer": "reply",
+        "calls": 0,
+        "issues": []
+      }
+    ]
+  },
+  "all_pairs_after_changes": {
+    "development": {
+      "pairs": 14,
+      "regressions": 0,
+      "disagreements": 0,
+      "baseline_issues": 0,
+      "candidate_issues": 0
+    },
+    "faults": {
+      "pairs": 5,
+      "regressions": 0,
+      "disagreements": 0,
+      "baseline_issues": 0,
+      "candidate_issues": 0
+    },
+    "holdout": {
+      "pairs": 4,
+      "regressions": 0,
+      "disagreements": 0,
+      "baseline_issues": 0,
+      "candidate_issues": 0
+    },
+    "context": {
+      "pairs": 7,
+      "regressions": 0,
+      "disagreements": 0,
+      "baseline_issues": 0,
+      "candidate_issues": 0
+    }
+  }
+}

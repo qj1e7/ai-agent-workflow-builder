@@ -1,0 +1,23 @@
+{
+  "input": "Check Kubernetes releases every Monday at 9 am. Create a Jira ticket in MOCK after approval. No Teams posts.",
+  "attempts": [
+    {
+      "http": 200,
+      "answer": "offline",
+      "message": "The Planner couldn’t read your task just now. Nothing was saved, started or sent. Try again sends the same words."
+    },
+    {
+      "action": "Try again",
+      "http": 200,
+      "answer": "discovery",
+      "question": "Approvals send a Teams notice. Can I allow just that notice for this plan?",
+      "field": "notice",
+      "day": "monday",
+      "at": "09:00",
+      "revision": 1,
+      "allow_notice": false
+    }
+  ],
+  "same_chat": true,
+  "same_input": true
+}

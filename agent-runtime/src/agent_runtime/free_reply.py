@@ -16,6 +16,7 @@ from agent_runtime.abilities import (
     CAPABILITIES,
     OFFER_REQUESTS,
     as_prompted,
+    can_sentence,
     capabilities_here,
     names_no_ability,
     other_systems,
@@ -40,7 +41,10 @@ from agent_runtime.contract import (
 from agent_runtime.drafting import ask_model
 from agent_runtime.fixed_replies import clarified_before, didnt_follow
 from agent_runtime.how_to import HOW_TO
+from agent_runtime.intent import immediate_request
+from agent_runtime.planner import visible_words
 from agent_runtime.questions import is_fallback, sent_sections
+from agent_runtime.reading import TaskRead
 from agent_runtime.reply_guard import NOT_READY, Given, GuardCheck, guarded
 from agent_runtime.reply_verifier import VerifierFlag, verify
 from agent_runtime.summary import ChatFor
@@ -83,6 +87,21 @@ def _crosses_only(parts: list[RequestPart]) -> bool:
     return bool(parts) and all(p.mark == "cant" and p.reason in DEAD_END_CROSSES for p in parts)
 
 
+def _recovery(answer: CantAnswer) -> CantAnswer:
+    inventory = f" {can_sentence()}"
+    rows = [
+        row.model_copy(
+            update={
+                "note": row.note.removesuffix(inventory)
+                if row.system
+                else "In your request, include the app you use and the result you need."
+            }
+        )
+        for row in answer.cant
+    ]
+    return answer.model_copy(update={"cant": rows})
+
+
 CATCH_ALL: Final = (
     "No ready-made answer fits: the rules found no task to set up, and no question about the "
     "person's own data."
@@ -119,7 +138,9 @@ def dead_end(answer: PlannerAnswer, parts: list[RequestPart], message: str) -> D
             and not any(p.mark == "will_do" for p in parts)
         ):
             quoted = "; ".join(dict.fromkeys(f"“{row.text}”" for row in answer.cant))
-            return DeadEnd((NAMED_NO_ABILITY.format(parts=quoted), *_found_in(message)), answer)
+            return DeadEnd(
+                (NAMED_NO_ABILITY.format(parts=quoted), *_found_in(message)), _recovery(answer)
+            )
         case _:
             return None
 
@@ -173,7 +194,7 @@ SYSTEM: Final = (
     "wasn't done, created, sent, posted, approved, changed, scheduled or turned on, and never "
     "say that something is done, is on or is running. Say what the person can do next.\n"
     "- Never offer or promise to do something. Do not write I'll, I will, let me, want me to, "
-    "shall I or keep you posted. Tell the person what to type or tap instead.\n"
+    "shall I, happy to or keep you posted. Tell the person what to type or tap instead.\n"
     "- Never say what happened to a run, a ticket or a request in the facts, such as stopped, "
     'failed, waiting or created. Name the page that shows it instead, such as "Open Needs you '
     'to see them."\n'
@@ -188,12 +209,12 @@ SYSTEM: Final = (
     "- When you use the guide, keep close to its own words. Never name the day or time a "
     "workflow or the Watchlist runs or checks, and never say where results show.\n"
     "- Never repeat words that say something was done, even to say you won't say them.\n"
-    "- Every sentence that names something the platform can't do says can't in it, even one "
-    "that sends the person to Ask the team.\n"
-    "- Mention Ask the team only as: tap Ask the team. Don't say what it is for.\n"
-    "- For a cant, say plainly what you can't do. If a Ready capability is close, name it as what "
-    "they can type instead, then say they can tap Ask the team. If none is close, stop there: "
-    "the platform adds what it is for, what it can do and the Ask the team button.\n"
+    "- Every sentence that names something the platform can't do says can't in it.\n"
+    "- For a cant use at most two short sentences. Say which part you can't do and why. "
+    "Give one practical next step when available, then stop. Offer a Ready capability only "
+    "if it helps with this same goal. Otherwise leave offer null. Don't add a tour of Home, "
+    "an invitation to try other tasks or instructions to press a button. The platform "
+    "supplies the button.\n"
     "- When you say what you or the platform can do, name only Ready capabilities. When you "
     "name one that is Planned or Not on the plan, or a system the platform doesn't reach, say "
     "in the same part of the sentence \"I can't ... yet\". Name at most two things you can't do "
@@ -266,21 +287,39 @@ def given_of(request: AnswerRequest) -> Given:
         sent=tuple(sent_sections(facts)) if facts is not None else (),
         sets_up=request.changes_workflows,
         clarified_before=clarified_before(request),
+        not_ready_here=frozenset(request.not_ready_here),
     )
 
 
 STILL_UNCLEAR: Final = FreeReplyAnswer(
     form="cant",
-    text="I still can’t tell what you’d like. Tap Ask the team, or say it another way in the box.",
+    text="I still can’t tell what you need. Try describing the result in one sentence.",
 )
 """What a second clarifying question in a row becomes, so choices can't lead to choices."""
 
 
-def fallback_of(gap: DeadEnd, request: AnswerRequest) -> PlannerAnswer:
+def fallback_of(
+    gap: DeadEnd, request: AnswerRequest, read: TaskRead | None = None
+) -> PlannerAnswer:
     """What a dead end shows when the free reply fails or is off: the honest answer it kept,
     else a question back with next steps to tap (`didnt_follow`)."""
-    if gap.keep is not None:
-        return gap.keep
+    kept = gap.keep
+    if isinstance(kept, CantAnswer) and read is not None and len(kept.cant) == 1:
+        row = kept.cant[0]
+        task = visible_words(request.task)
+        if (
+            row.kind == "do"
+            and not (row.system or row.instead or row.unsupported or kept.alternative)
+            and row.text.casefold().rstrip(".!?") == task.casefold().rstrip(".!?")
+            and immediate_request(read, task)
+        ):
+            return FreeReplyAnswer(
+                form="cant",
+                text="I can’t do that from this chat. Try the app you normally use or "
+                "contact the service directly.",
+            )
+    if kept is not None:
+        return kept
     given = given_of(request)
     return didnt_follow(given.sets_up, given.clarified_before)
 
@@ -294,6 +333,28 @@ def answer_of_envelope(
     if given.clarified_before and envelope.form == "clarify":
         return STILL_UNCLEAR
     return guarded(envelope, given)
+
+
+_COURTESY = re.compile(
+    r"^\s*(?:i(?:['’]m| am) )?happy to (?:help(?: with that)?|point you in the right direction)"
+    r"[.!]\s+(?=(?:what|which|who|where|when|how|do|would|is|are|can)\b)",
+    re.IGNORECASE,
+)
+
+
+def checked_model_reply(
+    envelope: ReplyEnvelope, request: AnswerRequest
+) -> FreeReplyAnswer | GuardCheck:
+    """If an offer blocked a clarification, try the question alone once. Check the entire
+    new reply, including every choice. The caller still verifies the words to be shown."""
+    shown = answer_of_envelope(envelope, request)
+    if shown != "offers_to_act" or envelope.form != "clarify":
+        return shown
+    intro = _COURTESY.match(envelope.text)
+    if not intro:
+        return shown
+    question = envelope.model_copy(update={"text": envelope.text[intro.end() :]})
+    return answer_of_envelope(question, request)
 
 
 def reply_to(
@@ -312,7 +373,7 @@ def reply_to(
     if isinstance(envelope, ModelProblem):
         log.warning("Free reply %s fell back: call", reply_id, extra={"fell_back": "call"})
         return DidntFollowAnswer()
-    shown = answer_of_envelope(envelope, request)
+    shown = checked_model_reply(envelope, request)
     if isinstance(shown, str):
         failed: GuardCheck | VerifierFlag | None = shown
     elif shown is STILL_UNCLEAR:
