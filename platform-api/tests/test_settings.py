@@ -129,11 +129,13 @@ def test_first_people_requires_operator_and_approvers_together(env: dict[str, st
 )
 def test_first_people_requires_two_different_approvers(approvers: str):
     with pytest.raises(ConfigError, match="FIRST_APPROVERS must name two different people"):
-        settings_from_env({
-            **LOCAL_ENV,
-            "FIRST_OPERATOR": "jo@ncs.example",
-            "FIRST_APPROVERS": approvers,
-        })
+        settings_from_env(
+            {
+                **LOCAL_ENV,
+                "FIRST_OPERATOR": "jo@ncs.example",
+                "FIRST_APPROVERS": approvers,
+            }
+        )
 
 
 @pytest.mark.parametrize(
