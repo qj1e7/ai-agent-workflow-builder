@@ -79,3 +79,43 @@ jobs:
           name: container-scan-reports
           path: reports
           if-no-files-found: ignore
+
+  # The daily run tells the team through one GitHub issue when critical or high findings that a
+  # newer package fixes appear or change, and closes it when none are left (scripts/scan_alert.py).
+  # Its own job, so only the daily and manual runs get to write issues, never a pull request's.
+  alert:
+    needs: container-scan
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    concurrency:
+      group: container-scan-alert
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      issues: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: container-scan-reports
+          path: reports
+
+      - name: Test the alert
+        run: python3 -I -B -m unittest discover -s scripts -p test_scan_alert.py
+
+      # SCAN_ALERT_MENTIONS is a repository variable an Admin sets, such as "@alice @bob". Without it
+      # the issue still opens, and GitHub tells whoever watches the repository.
+      - name: Open, update or close the container scan issue
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+          MENTIONS: ${{ vars.SCAN_ALERT_MENTIONS }}
+        run: |
+          python3 -I -B scripts/scan_alert.py \
+            reports/platform-api.json reports/agent-runtime.json reports/portal.json \
+            reports/n8n.json reports/n8n-runners.json reports/postgres.json

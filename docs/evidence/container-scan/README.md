@@ -73,7 +73,20 @@ An Admin of the repository sets two things first:
    - `portal`, `n8n-node-pack`, `simulation`, `simulation-link`, `service-health`
    - `scans`, `container-scan`
 
+`.github/workflows/auto-merge-guard.yml` keeps it that way. Once the repository allows auto-merge, anyone with write access can turn it on for any pull request. The guard turns it back off, with a comment saying why, when it is turned on for a pull request Dependabot didn't open, or when someone else pushes to a Dependabot pull request. `@dependabot recreate` puts back Dependabot's change alone. The guard runs from `main` and never runs a pull request's code. `scripts/test_auto_merge_guard.py` tests its decisions.
+
 The end to end tests, the browser tests, DAST and the load test run only after a push to `main`, so they test a bump after it merges. If one fails, the run on `main` turns red and the bump can be reverted. Deploying stays a person's step, so nothing reaches Azure by itself.
+
+### Telling the team
+
+The daily run's `alert` job keeps one GitHub issue, labelled `container-scan`, about critical and high findings that a newer package fixes. GitHub emails the people it mentions and whoever watches the repository.
+
+- The first time there are any, it opens the issue with the table and a link to the run.
+- When they change, it updates the issue and comments, so the people mentioned hear again.
+- While they stay the same, it stays quiet, so nobody gets the same alert every day.
+- When none are left, it comments and closes the issue.
+
+An Admin names who to mention in the repository variable `SCAN_ALERT_MENTIONS` (Settings, Secrets and variables, Actions, Variables), such as `@alice @bob`. Without it, the issue still opens. Only the daily and manual runs can write issues, never a pull request's run. `scripts/test_scan_alert.py` tests it.
 
 ## What is left
 

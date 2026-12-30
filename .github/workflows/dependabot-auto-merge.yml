@@ -3,7 +3,8 @@ name: dependabot-auto-merge
 # Dependabot's small bumps merge by themselves once the tests pass (AGENTS.md, "Branches and pull
 # requests"). This workflow only turns on GitHub's auto-merge. GitHub then squash-merges the pull
 # request once every required check on main has passed, the container scan included, and never
-# before. A major version, or any pull request a person opened, waits for a person as before.
+# before. A major version, any pull request a person opened, and a Dependabot pull request someone
+# else pushed to wait for a person. auto-merge-guard.yml turns auto-merge off for those.
 #
 # Two repository settings, which an Admin of the repository sets, make it work:
 # - "Allow auto-merge" in Settings, General.
@@ -17,7 +18,12 @@ permissions:
 
 jobs:
   auto-merge:
-    if: github.event.pull_request.user.login == 'dependabot[bot]' && github.repository == 'qj1e7/ai-agent-workflow-builder'
+    # Dependabot's pull request, and Dependabot's own push. When someone else pushes to it,
+    # auto-merge-guard.yml turns auto-merge off, and this stays out of the way.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.sender.login == 'dependabot[bot]' &&
+      github.repository == 'qj1e7/ai-agent-workflow-builder'
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
