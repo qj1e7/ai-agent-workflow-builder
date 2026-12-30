@@ -122,6 +122,7 @@ Our additions to pstack's playbooks are in `.agents/playbooks/`. Claude Code, Co
 - Start the description with `Closes #<issue>` when the PR closes an issue.
 - Verification names real commands or runs and what they showed. "It compiles" is not verification.
 - Agents never approve PRs. A PR merges (squash) only when a human asks for the merge.
+- One exception: Dependabot's patch and minor bumps, and its new builds of the same image tag, merge by themselves once every required check on `main` has passed. A major version, and any PR a person opened, still waits for a human. `.github/workflows/dependabot-auto-merge.yml` does this.
 
 ### Decisions and names
 
@@ -144,6 +145,6 @@ Our additions to pstack's playbooks are in `.agents/playbooks/`. Claude Code, Co
 
 ## What always needs a human
 
-- Merging to `main`, deploying, and changing cloud resources or repository settings.
+- Merging to `main`, except Dependabot's small bumps once the tests pass, deploying, and changing cloud resources or repository settings.
 - Any message to the sponsor or the professor.
 - Deleting data, or force-pushing a shared branch.

@@ -60,6 +60,21 @@ What changed:
 - n8n's images and `n8n-workflow` stay where they are, since moving n8n is its own change. Major versions of PostgreSQL and Python wait for a person.
 - Security updates, which don't wait for Monday, need "Dependabot security updates" turned on in the repository's settings. A person does that.
 
+### Merging by themselves
+
+`.github/workflows/dependabot-auto-merge.yml` turns on GitHub's auto-merge for Dependabot's patch and minor bumps, and for its new builds of the same image tag. GitHub squash-merges each one once every required check on `main` has passed. A major version, and any pull request a person opened, waits for a person. AGENTS.md records the exception.
+
+An Admin of the repository sets two things first:
+
+1. Settings, General: turn on "Allow auto-merge".
+2. Settings, Rules (or Branches): on `main`, require these checks to pass before merging. Without required checks, GitHub would merge at once, before any test ran.
+   - `checks (platform-api)`, `checks (agent-runtime)`, `checks (e2e)`
+   - `platform-api tests (1/4)` to `platform-api tests (4/4)`
+   - `portal`, `n8n-node-pack`, `simulation`, `simulation-link`, `service-health`
+   - `scans`, `container-scan`
+
+The end to end tests, the browser tests, DAST and the load test run only after a push to `main`, so they test a bump after it merges. If one fails, the run on `main` turns red and the bump can be reverted. Deploying stays a person's step, so nothing reaches Azure by itself.
+
 ## What is left
 
 - **The findings that have no fix yet.** platform-api and agent-runtime still have findings in Debian 12 packages, such as zlib and SQLite, and agent-runtime in orjson, that no newer package fixes yet. They show in the table and drop out once a fix exists and the base image is rebuilt.
