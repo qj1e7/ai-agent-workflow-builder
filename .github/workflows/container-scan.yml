@@ -39,8 +39,11 @@ jobs:
         with:
           persist-credentials: false
 
-      - name: Test the scan summary
-        run: python3 -I -B -m unittest discover -s scripts -p test_container_scan.py
+      # The alert only runs on main, so its tests run here too, before a change to it merges.
+      - name: Test the scan summary and the alert
+        run: |
+          python3 -I -B -m unittest discover -s scripts -p test_container_scan.py
+          python3 -I -B -m unittest discover -s scripts -p test_scan_alert.py
 
       - name: Build our images, and pull the public ones deploy.yml copies
         run: |
