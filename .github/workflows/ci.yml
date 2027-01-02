@@ -526,6 +526,10 @@ jobs:
         if: ${{ !cancelled() }}
         run: python3 -I -B -m unittest discover -s scripts -p test_scan_commits.py
 
+      - name: Test the auto-merge guard
+        if: ${{ !cancelled() }}
+        run: python3 -I -B -m unittest discover -s scripts -p test_auto_merge_guard.py
+
       # The main check of the commits. It reads every added line of every commit in the range,
       # a merge's own lines included, against the agent runtime's key shapes.
       - name: Key shapes in every commit in the range

@@ -1,5 +1,6 @@
 # Dependabot opens a pull request when a pinned image, library or action has a newer version. CI,
-# the container scan included, runs on each one, and a person merges it (AGENTS.md).
+# the container scan included, runs on each one. Small bumps then merge by themselves, and a person
+# merges the rest (dependabot-auto-merge.yml).
 #
 # - Version updates come once a week, grouped, so they don't flood the pull requests.
 # - A new release waits 7 days first, so a hijacked release (as Trivy's in March 2026) has time to be

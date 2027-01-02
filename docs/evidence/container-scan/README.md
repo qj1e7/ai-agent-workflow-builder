@@ -54,7 +54,7 @@ What changed:
 
 ## Keeping the fixes coming
 
-`.github/dependabot.yml` has Dependabot open a pull request when a pinned base image, Python library (`uv.lock`), npm package or GitHub Action has a newer version. It checks each Monday. The container scan runs on each one, so its table shows what the bump fixes, and a person merges it.
+`.github/dependabot.yml` has Dependabot open a pull request when a pinned base image, Python library (`uv.lock`), npm package or GitHub Action has a newer version. It checks each Monday. The container scan runs on each one, so its table shows what the bump fixes.
 
 - A new release waits 7 days before Dependabot proposes it, so a hijacked release has time to be found. Docker's official images (python, nginx and node) don't wait. Docker's own team builds them from public sources, and GitHub has no security advisories for images, so waiting would only hold back their fixes. A new build of one is proposed at the next Monday's check.
 - Dependabot leaves alone whatever has to move with a file it doesn't change, and a person moves it:
@@ -66,6 +66,25 @@ What changed:
 - A major version comes in a pull request of its own, so it never holds back the small fixes grouped with it. New minor versions of Python and nginx aren't proposed: a Python minor is a new language version, and nginx's odd minor versions are its mainline, not its stable line.
 - The Portal's nginx checks read the nginx image from `portal/Dockerfile`, so a new pin there is the one they test.
 - Security updates for libraries, which don't wait for Monday or the 7 days, need "Dependabot security updates" turned on in the repository's settings. A person does that.
+
+### Merging by themselves
+
+`.github/workflows/dependabot-auto-merge.yml` turns on GitHub's auto-merge for Dependabot's patch and minor bumps, and for its new builds of the same image tag. GitHub squash-merges each one once every required check on `main` has passed. A major version, and any pull request a person opened, waits for a person. AGENTS.md records the exception.
+
+It uses GitHub's `enablePullRequestAutoMerge`, which never merges by itself. Until both settings below are in place GitHub refuses it, the job says so, and a person merges.
+
+An Admin of the repository sets two things, in this order:
+
+1. Settings, Rules, Rulesets: on `main`, require these 15 checks to pass before merging.
+   - `checks (platform-api)`, `checks (agent-runtime)`, `checks (e2e)`
+   - `platform-api tests (1/4)` to `platform-api tests (4/4)`
+   - `portal`, `n8n-node-pack`, `simulation`, `simulation-link`, `service-health`
+   - `scans`, `pstack-playbooks`, `container-scan`
+2. Settings, General: turn on "Allow auto-merge".
+
+`.github/workflows/auto-merge-guard.yml` keeps it to Dependabot. Once the repository allows auto-merge, anyone with write access can turn it on for any pull request. The guard turns it back off, with a comment saying why, when it is turned on for a pull request Dependabot didn't open, or when someone else pushes to a Dependabot pull request. `@dependabot recreate` puts back Dependabot's change alone. The guard runs from `main` and never runs a pull request's code. `scripts/test_auto_merge_guard.py` tests its decisions.
+
+The end to end tests, the browser tests, DAST and the load test run after the merge. GitHub starts no run for a merge a workflow's token makes, so `.github/workflows/test-merged-bumps.yml` starts the full tests each day at 10:00 Singapore time when the newest commit on `main` has had none. A bad bump can sit on `main` for up to a day before they find it. Deploying stays a person's step, so nothing reaches Azure by itself.
 
 ### Telling the team
 
