@@ -81,7 +81,8 @@ def plan(found: dict[str, tuple[int, int]], table: str, issue: dict | None, run_
     body = (
         f"{who}The daily container scan found critical or high vulnerabilities that a newer package fixes.\n\n"
         f"{lines(found)}\n\n"
-        "Dependabot proposes most fixes each Monday. Anything it can't move, such as n8n, needs a person. "
+        "Dependabot proposes most fixes by itself: official base images the next morning, and others after a 7-day wait. "
+        "Anything it can't move, such as n8n, needs a person. "
         "docs/evidence/container-scan/README.md says what each image needs.\n\n"
         f"[The scan that found them]({run_url}), with every report under its artifacts.\n\n"
         f"{table}\n{mark}\n"
