@@ -3,12 +3,22 @@
 #
 # - Version updates come once a week, grouped, so they don't flood the pull requests.
 # - A new release waits 7 days first, so a hijacked release (as Trivy's in March 2026) has time to be
-#   found. Docker's official images (python, nginx, node, postgres) don't wait, so a new build of one
-#   comes at the next Monday's check: Docker's own team builds them from public sources, and GitHub
-#   has no security advisories for images, so waiting would only hold back their fixes. Security updates for libraries don't wait either. They need
-#   "Dependabot security updates" turned on in the repository's settings, which a person does.
-# - n8n stays where it is. Its version is also in infra/public-images.json, the block catalogue and the
-#   node pack, so moving it is its own change. Major versions of PostgreSQL and Python wait for a person too.
+#   found. Docker's official images (python, nginx, node) don't wait, so a new build of one comes at
+#   the next Monday's check: Docker's own team builds them from public sources, and GitHub has no
+#   security advisories for images, so waiting would only hold back their fixes. Security updates for
+#   libraries don't wait either. They need "Dependabot security updates" turned on in the repository's
+#   settings, which a person does.
+# - What has to move with a file Dependabot doesn't change stays where it is, and a person moves it:
+#   - n8n: its version is also in infra/public-images.json, the block catalogue and the node pack.
+#   - PostgreSQL: deploy.yml copies it from infra/public-images.json, and CI, the checks and the tests pin
+#     the same digest.
+#   - Langfuse, ClickHouse and Valkey: the Langfuse VM's template must match deploy/compose.yaml
+#     (infra/scripts/check-langfuse-images.sh).
+#   - n8n-mcp: deploy/n8n-mcp/Dockerfile fetches schema.sql from the commit of its pinned release.
+#   - Playwright: the npm package, its playwright-core override and the runner image move together.
+# - A major version comes in a pull request of its own, so it never holds back the small fixes grouped
+#   with it. New minor versions of Python and nginx aren't proposed: a Python minor is a new language
+#   version, and nginx's odd minor versions are its mainline, not its stable line.
 version: 2
 
 updates:
@@ -34,16 +44,19 @@ updates:
       timezone: Asia/Singapore
     cooldown:
       default-days: 7
-      exclude: [python, nginx, node, postgres]
+      exclude: [python, nginx, node]
     ignore:
       - dependency-name: n8nio/*
+      - dependency-name: ghcr.io/czlonkowski/n8n-mcp
+      - dependency-name: mcr.microsoft.com/playwright
       - dependency-name: python
         update-types: [version-update:semver-major, version-update:semver-minor]
-      - dependency-name: postgres
-        update-types: [version-update:semver-major]
+      - dependency-name: nginx
+        update-types: [version-update:semver-major, version-update:semver-minor]
     groups:
       images:
         patterns: ["*"]
+        update-types: [minor, patch]
     commit-message:
       prefix: chore(infra)
 
@@ -58,14 +71,19 @@ updates:
       timezone: Asia/Singapore
     cooldown:
       default-days: 7
-      exclude: [python, nginx, node, postgres]
+      exclude: [python, nginx, node]
     ignore:
       - dependency-name: n8nio/*
       - dependency-name: postgres
-        update-types: [version-update:semver-major]
+      - dependency-name: langfuse/*
+      - dependency-name: clickhouse/*
+      - dependency-name: valkey/*
+      - dependency-name: nginx
+        update-types: [version-update:semver-major, version-update:semver-minor]
     groups:
       compose-images:
         patterns: ["*"]
+        update-types: [minor, patch]
     commit-message:
       prefix: chore(infra)
 
@@ -102,6 +120,9 @@ updates:
     ignore:
       # The node pack builds against the n8n it runs in, so it moves with n8n.
       - dependency-name: n8n-workflow
+      # The runner image pins the same Playwright, so a person moves all three.
+      - dependency-name: "@playwright/test"
+      - dependency-name: playwright-core
     groups:
       npm:
         patterns: ["*"]
@@ -121,5 +142,6 @@ updates:
     groups:
       actions:
         patterns: ["*"]
+        update-types: [minor, patch]
     commit-message:
       prefix: chore(ci)

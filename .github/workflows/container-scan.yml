@@ -20,14 +20,17 @@ env:
   # by digest. Docker Hub and ghcr.io serve the same digest, and cosign checks that Aqua's release
   # workflow signed it: docs/evidence/container-scan/README.md says how.
   TRIVY_IMAGE: aquasec/trivy:0.77.0@sha256:6c905f47039ccead7e05e9c452b9a880e02d5a410d7eb6b70fa71fd9f7f54a36
+  # Every image deploy.yml builds or copies.
+  IMAGES: platform-api agent-runtime portal n8n prometheus grafana n8n-runners postgres
 
 jobs:
   # Every image we ship, as deploy.yml builds or copies it, scanned for known vulnerabilities. It only
   # reports: a finding never fails the run, but an image that can't be built, saved or scanned does.
   # Trivy reads each image from a saved file, so it gets no Docker socket and no secret.
   container-scan:
+    # The daily run has its own group, so a merge to main never cancels it and loses that day's alert.
     concurrency:
-      group: container-scan-${{ github.ref }}
+      group: container-scan-${{ github.event_name }}-${{ github.ref }}
       cancel-in-progress: true
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -45,6 +48,10 @@ jobs:
           docker build --quiet --target runtime --build-context contracts=contracts --tag wab/agent-runtime:scan agent-runtime
           docker build --quiet --file portal/Dockerfile --tag wab/portal:scan .
           docker build --quiet --file deploy/n8n/Dockerfile --tag wab/n8n:scan .
+          # deploy.yml builds these two when service health is on.
+          for image in prometheus grafana; do
+            docker build --quiet --file "deploy/service-health/$image/Dockerfile" --tag "wab/$image:scan" deploy/service-health
+          done
           # n8n is not copied: our n8n image above builds on its pin.
           jq -r 'to_entries[] | select(.key != "n8n") | "\(.key) docker.io/\(.value.repository)@\(.value.digest)"' infra/public-images.json |
             while read -r name ref; do
@@ -53,9 +60,11 @@ jobs:
             done
 
       - name: Scan each image
+        shell: bash
         run: |
           mkdir -p "$RUNNER_TEMP/images" reports
-          for image in platform-api agent-runtime portal n8n n8n-runners postgres; do
+          read -r -a images <<<"$IMAGES"
+          for image in "${images[@]}"; do
             docker save --output "$RUNNER_TEMP/images/$image.tar" "wab/$image:scan"
             docker run --rm --network bridge \
               --volume "$RUNNER_TEMP/images:/images:ro" --volume "$PWD/reports:/reports" \
@@ -66,11 +75,13 @@ jobs:
             echo "Scanned $image"
           done
 
+      # bash, so pipefail keeps the script's exit code through tee, and an unreadable report fails.
       - name: Sum up the findings
+        shell: bash
         run: |
-          python3 -I -B scripts/container_scan.py \
-            reports/platform-api.json reports/agent-runtime.json reports/portal.json \
-            reports/n8n.json reports/n8n-runners.json reports/postgres.json | tee -a "$GITHUB_STEP_SUMMARY"
+          read -r -a images <<<"$IMAGES"
+          reports=("${images[@]/#/reports/}")
+          python3 -I -B scripts/container_scan.py "${reports[@]/%/.json}" | tee -a "$GITHUB_STEP_SUMMARY"
 
       - name: Keep the Trivy reports
         if: ${{ !cancelled() }}
@@ -82,10 +93,11 @@ jobs:
 
   # The daily run tells the team through one GitHub issue when critical or high findings that a
   # newer package fixes appear or change, and closes it when none are left (scripts/scan_alert.py).
-  # Its own job, so only the daily and manual runs get to write issues, never a pull request's.
+  # Its own job, so only the daily and manual runs on main get to write issues, never a pull request's
+  # or another branch's.
   alert:
     needs: container-scan
-    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    if: (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch') && github.ref == 'refs/heads/main'
     concurrency:
       group: container-scan-alert
       cancel-in-progress: false
@@ -115,7 +127,8 @@ jobs:
           GH_REPO: ${{ github.repository }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
           MENTIONS: ${{ vars.SCAN_ALERT_MENTIONS }}
+        shell: bash
         run: |
-          python3 -I -B scripts/scan_alert.py \
-            reports/platform-api.json reports/agent-runtime.json reports/portal.json \
-            reports/n8n.json reports/n8n-runners.json reports/postgres.json
+          read -r -a images <<<"$IMAGES"
+          reports=("${images[@]/#/reports/}")
+          python3 -I -B scripts/scan_alert.py "${reports[@]/%/.json}"

@@ -2,7 +2,9 @@
 set -eu
 
 here=$(cd "$(dirname "$0")" && pwd)
-image='nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce'
+# The nginx the Portal ships, read from its Dockerfile, so a new pin there is the one tested here.
+image=$(sed -n 's/^FROM \(nginx:[^ ]*\) AS serve$/\1/p' "$here/../Dockerfile")
+[ -n "$image" ] || { echo "FAIL  no nginx image in portal/Dockerfile" >&2; exit 1; }
 prefix="${RENDER_CONTAINER_PREFIX:-portal-render}"
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT

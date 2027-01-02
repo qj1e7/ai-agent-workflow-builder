@@ -2,7 +2,8 @@
 package fixes, through one GitHub issue, so GitHub emails the people it mentions and its watchers.
 
 - The first time there are any, it opens the issue, labelled container-scan.
-- When they change, it updates the issue and comments, so the people mentioned hear of it again.
+- When they change, it updates the issue and comments, so the people mentioned hear of it again. A
+  change is any vulnerability or package that comes or goes, also when the counts stay the same.
 - While they stay the same, it does nothing, so nobody gets the same alert every day.
 - When none are left, it comments and closes the issue.
 
@@ -26,7 +27,20 @@ from container_scan import counts, summary  # noqa: E402
 
 LABEL = "container-scan"
 TITLE = "Container scan: vulnerabilities with a fix"
-MARK = "<!-- container-scan {digest} -->"
+# The hidden mark says which issue is ours and what it last reported, so an issue a person opened
+# with the same label is never edited or closed.
+MARK_START = "<!-- container-scan "
+MARK = MARK_START + "{digest} -->"
+
+
+@dataclass(frozen=True)
+class Image:
+    """One image's critical and high findings that have a fix."""
+
+    critical: int
+    high: int
+    # Each finding as "vulnerability package", for telling a changed finding from the same counts.
+    ids: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -52,25 +66,40 @@ class Quiet:
     pass
 
 
-def flagged(reports: list[Path]) -> dict[str, tuple[int, int]]:
-    """Each image with critical or high findings that have a fix, as (critical, high)."""
-    found: dict[str, tuple[int, int]] = {}
+def flagged(reports: list[Path]) -> dict[str, Image]:
+    """Each image with critical or high findings that have a fix."""
+    found: dict[str, Image] = {}
     for path in reports:
-        _, fixable = counts(json.loads(path.read_text(encoding="utf-8")))
+        report = json.loads(path.read_text(encoding="utf-8"))
+        _, fixable = counts(report)
         if fixable["CRITICAL"] or fixable["HIGH"]:
-            found[path.stem] = (fixable["CRITICAL"], fixable["HIGH"])
+            ids = sorted(
+                f"{finding.get('VulnerabilityID')} {finding.get('PkgName')}"
+                for result in report.get("Results") or []
+                for finding in result.get("Vulnerabilities") or []
+                if finding.get("Severity") in ("CRITICAL", "HIGH") and finding.get("FixedVersion")
+            )
+            found[path.stem] = Image(fixable["CRITICAL"], fixable["HIGH"], tuple(ids))
     return found
 
 
-def digest(found: dict[str, tuple[int, int]]) -> str:
-    return hashlib.sha256(json.dumps(sorted(found.items())).encode()).hexdigest()[:16]
+def digest(found: dict[str, Image]) -> str:
+    items = sorted((name, image.ids) for name, image in found.items())
+    return hashlib.sha256(json.dumps(items).encode()).hexdigest()[:16]
 
 
-def lines(found: dict[str, tuple[int, int]]) -> str:
-    return "\n".join(f"- **{image}**: {c} critical and {h} high with a fix" for image, (c, h) in sorted(found.items()))
+def lines(found: dict[str, Image]) -> str:
+    return "\n".join(
+        f"- **{name}**: {image.critical} critical and {image.high} high with a fix" for name, image in sorted(found.items())
+    )
 
 
-def plan(found: dict[str, tuple[int, int]], table: str, issue: dict | None, run_url: str, mentions: str) -> Open | Update | Close | Quiet:
+def ours(issues: list[dict]) -> dict | None:
+    """The open issue this script keeps, known by its hidden mark, if there is one."""
+    return next((issue for issue in issues if MARK_START in (issue.get("body") or "")), None)
+
+
+def plan(found: dict[str, Image], table: str, issue: dict | None, run_url: str, mentions: str) -> Open | Update | Close | Quiet:
     """What to do with the issue, given today's findings and the open issue, if there is one."""
     who = f"{mentions.strip()} " if mentions.strip() else ""
     if not found:
@@ -104,8 +133,7 @@ def main(argv: list[str]) -> int:
         return 2
     reports = [Path(a) for a in argv]
     found = flagged(reports)
-    issues = json.loads(gh("issue", "list", "--label", LABEL, "--state", "open", "--json", "number,body", "--limit", "1"))
-    issue = issues[0] if issues else None
+    issue = ours(json.loads(gh("issue", "list", "--label", LABEL, "--state", "open", "--json", "number,body", "--limit", "100")))
     step = plan(found, summary(reports), issue, os.environ["RUN_URL"], os.environ.get("MENTIONS", ""))
     match step:
         case Open(body=body):

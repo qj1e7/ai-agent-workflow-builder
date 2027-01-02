@@ -2,7 +2,7 @@
 
 **Date.** 23 Dec 2026 (Singapore time).
 **Code.** Branch `ci/container-scan`, from `main` at `57771d63`.
-**What runs.** `.github/workflows/container-scan.yml`, on every pull request, every push to `main` and every day at 09:00 Singapore time, since new vulnerabilities are published while the code stands still. It builds the four images `deploy.yml` builds (platform-api, agent-runtime, portal and n8n), pulls the two public images `deploy.yml` copies (n8n's task runner and PostgreSQL, from `infra/public-images.json`), and scans each one with Trivy.
+**What runs.** `.github/workflows/container-scan.yml`, on every pull request, every push to `main` and every day at 09:00 Singapore time, since new vulnerabilities are published while the code stands still. It builds the images `deploy.yml` builds (platform-api, agent-runtime, portal and n8n, and Prometheus and Grafana when service health is on), pulls the two public images `deploy.yml` copies (n8n's task runner and PostgreSQL, from `infra/public-images.json`), and scans each one with Trivy.
 **Result.** Our three own images have no critical or high finding that a newer package fixes. n8n's findings stay until we move to a newer n8n release.
 
 ## How the scan works
@@ -56,26 +56,16 @@ What changed:
 
 `.github/dependabot.yml` has Dependabot open a pull request when a pinned base image, Python library (`uv.lock`), npm package or GitHub Action has a newer version. It checks each Monday. The container scan runs on each one, so its table shows what the bump fixes, and a person merges it.
 
-- A new release waits 7 days before Dependabot proposes it, so a hijacked release has time to be found. Docker's official images (python, nginx, node and postgres) don't wait. Docker's own team builds them from public sources, and GitHub has no security advisories for images, so waiting would only hold back their fixes. A new build of one is proposed at the next Monday's check.
-- n8n's images and `n8n-workflow` stay where they are, since moving n8n is its own change. Major versions of PostgreSQL and Python wait for a person.
+- A new release waits 7 days before Dependabot proposes it, so a hijacked release has time to be found. Docker's official images (python, nginx and node) don't wait. Docker's own team builds them from public sources, and GitHub has no security advisories for images, so waiting would only hold back their fixes. A new build of one is proposed at the next Monday's check.
+- Dependabot leaves alone whatever has to move with a file it doesn't change, and a person moves it:
+  - n8n's images and `n8n-workflow`: n8n's version is also in `infra/public-images.json`, the block catalogue and the node pack.
+  - PostgreSQL: `deploy.yml` copies it from `infra/public-images.json`, and CI, the checks and the tests pin the same digest.
+  - Langfuse, ClickHouse and Valkey: the Langfuse VM's template must match `deploy/compose.yaml` (`infra/scripts/check-langfuse-images.sh`).
+  - n8n-mcp: its Dockerfile fetches `schema.sql` from the commit of its pinned release.
+  - Playwright: the npm package, its `playwright-core` override and the runner image move together.
+- A major version comes in a pull request of its own, so it never holds back the small fixes grouped with it. New minor versions of Python and nginx aren't proposed: a Python minor is a new language version, and nginx's odd minor versions are its mainline, not its stable line.
+- The Portal's nginx checks read the nginx image from `portal/Dockerfile`, so a new pin there is the one they test.
 - Security updates for libraries, which don't wait for Monday or the 7 days, need "Dependabot security updates" turned on in the repository's settings. A person does that.
-
-### Merging by themselves
-
-`.github/workflows/dependabot-auto-merge.yml` turns on GitHub's auto-merge for Dependabot's patch and minor bumps, and for its new builds of the same image tag. GitHub squash-merges each one once every required check on `main` has passed. A major version, and any pull request a person opened, waits for a person. AGENTS.md records the exception.
-
-An Admin of the repository sets two things first:
-
-1. Settings, General: turn on "Allow auto-merge".
-2. Settings, Rules (or Branches): on `main`, require these checks to pass before merging. Without required checks, GitHub would merge at once, before any test ran.
-   - `checks (platform-api)`, `checks (agent-runtime)`, `checks (e2e)`
-   - `platform-api tests (1/4)` to `platform-api tests (4/4)`
-   - `portal`, `n8n-node-pack`, `simulation`, `simulation-link`, `service-health`
-   - `scans`, `container-scan`
-
-`.github/workflows/auto-merge-guard.yml` keeps it that way. Once the repository allows auto-merge, anyone with write access can turn it on for any pull request. The guard turns it back off, with a comment saying why, when it is turned on for a pull request Dependabot didn't open, or when someone else pushes to a Dependabot pull request. `@dependabot recreate` puts back Dependabot's change alone. The guard runs from `main` and never runs a pull request's code. `scripts/test_auto_merge_guard.py` tests its decisions.
-
-The end to end tests, the browser tests, DAST and the load test run only after a push to `main`, so they test a bump after it merges. If one fails, the run on `main` turns red and the bump can be reverted. Deploying stays a person's step, so nothing reaches Azure by itself.
 
 ### Telling the team
 
@@ -86,7 +76,7 @@ The daily run's `alert` job keeps one GitHub issue, labelled `container-scan`, a
 - While they stay the same, it stays quiet, so nobody gets the same alert every day.
 - When none are left, it comments and closes the issue.
 
-An Admin names who to mention in the repository variable `SCAN_ALERT_MENTIONS` (Settings, Secrets and variables, Actions, Variables), such as `@alice @bob`. Without it, the issue still opens. Only the daily and manual runs can write issues, never a pull request's run. `scripts/test_scan_alert.py` tests it.
+An Admin names who to mention in the repository variable `SCAN_ALERT_MENTIONS` (Settings, Secrets and variables, Actions, Variables), such as `@alice @bob`. Without it, the issue still opens. Only the daily and manual runs on `main` can write issues, never a pull request's run or another branch's. The script keeps only the issue with its own hidden mark, so it never edits or closes one a person opened. It raises the alert again when any vulnerability or package changes, also when the counts stay the same. `scripts/test_scan_alert.py` tests it.
 
 ## What is left
 

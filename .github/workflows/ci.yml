@@ -293,7 +293,7 @@ jobs:
 
       - name: Sign-in settings in the nginx config
         run: |
-          docker pull --quiet nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce
+          docker pull --quiet "$(sed -n 's/^FROM \(nginx:[^ ]*\) AS serve$/\1/p' Dockerfile)"
           sh nginx/render.test.sh
 
       # ADR 0073, on the nginx image pulled above, with the Portal's own nginx files.
