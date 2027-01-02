@@ -52,7 +52,7 @@ read -r -a HEAD_PORTS <<<"${PORTS:-48080 48000 45678}"
 read -r -a BASE_PORTS <<<"${TRUNK_PORTS:-58080 58000 55678}"
 PG_PORT=${PG_PORT:-55433}
 PG_NAME=${PG_NAME:-p3-check-pg}
-PG_IMAGE=postgres:17@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+PG_IMAGE=postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
 DISK_CONTAINER=${DISK_CONTAINER:-wab-postgres-1}
 RUNNER=${E2E_RUNNER_IMAGE:-portal-e2e-runner:p1shell}
 ISSUER=http://mock-oidc:8080/default

@@ -809,7 +809,7 @@ h1 { font-size: clamp(28px, 4.4vw, 38px); font-weight: 800; letter-spacing: -0.0
       { id: "r-versions", tag: "Should", title: "Workflow management", detail: "Versions, schedule settings and approval workflows." }
     ] },
     { area: "CI/CD and DevOps", items: [
-      { id: "r-pipeline", tag: "Must", title: "Pipeline with unit tests, SAST, DAST and container scanning", notes: [["have", "CI runs the unit tests, Semgrep, gitleaks, OWASP ZAP and k6."], ["gap", "No container image scan runs yet."]] },
+      { id: "r-pipeline", tag: "Must", title: "Pipeline with unit tests, SAST, DAST and container scanning", notes: [["have", "CI runs the unit tests, Semgrep, gitleaks, OWASP ZAP and k6, and scans every image we ship with Trivy. The scan reports only and never fails a run."], ["gap", "n8n's own findings stay until we move to a newer n8n release."]] },
       { id: "r-iac", tag: "Must", title: "Terraform for every Azure part", detail: "Container Apps, PostgreSQL, blob storage, Cosmos DB, the tracing tool and secrets management.", notes: [["have", "Terraform in <code>infra/</code>, checked by Checkov and tflint."], ["gap", "The Cosmos DB module comes in P14."]] },
       { id: "r-deploys", tag: "Must", title: "Automated deploys to dev and demo", detail: "A development environment and a demo, or staging, environment.", notes: [["gap", "<code>deploy.yml</code> has never run. The trial deploy in week 1 is its first run."]] }
     ] },

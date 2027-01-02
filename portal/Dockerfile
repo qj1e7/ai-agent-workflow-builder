@@ -8,7 +8,7 @@ COPY contracts /repo/contracts
 COPY portal ./
 RUN npm run build
 
-FROM nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10 AS serve
+FROM nginx:1.30-alpine@sha256:83cc137be6094da4a311e2882a048eb15d463ff06250f4c05dd611d27468bdce AS serve
 ENV PORTAL_MODE=live \
     API_UPSTREAM=http://platform-api:8000 \
     NGINX_ENTRYPOINT_LOCAL_RESOLVERS=1 \
@@ -21,7 +21,9 @@ COPY portal/nginx/metrics.conf portal/nginx/metrics.js /etc/nginx/portal/
 COPY --chmod=755 portal/nginx/16-portal-auth.envsh /docker-entrypoint.d/
 COPY --from=build /repo/portal/dist /usr/share/nginx/html
 # The entrypoint renders templates into conf.d as the running user, so that folder must be writable.
-RUN rm -f /etc/nginx/conf.d/default.conf && chown nginx:nginx /etc/nginx/conf.d
+# busybox comes up to date at build time, since the pinned nginx image can lag Alpine's fixes for it.
+RUN apk upgrade --no-cache busybox busybox-binsh ssl_client \
+    && rm -f /etc/nginx/conf.d/default.conf && chown nginx:nginx /etc/nginx/conf.d
 USER nginx
 # 8080 for everyone, and 9464 for Prometheus alone when WAB_METRICS_KEY is set (nginx/metrics.conf).
 EXPOSE 8080

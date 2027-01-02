@@ -55,7 +55,7 @@ DISK_CONTAINER=${DISK_CONTAINER:-wab-postgres-1}
 GROWTH_LIMIT=30720
 PG_NAME=${PG_NAME:-p9-gates-pg}
 PG_PORT=${PG_PORT:-56940}
-PG_IMAGE=postgres:17@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+PG_IMAGE=postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
 
 die() { echo "p9.sh: $*" >&2; exit 2; }
 

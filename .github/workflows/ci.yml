@@ -42,7 +42,7 @@ jobs:
         project: [platform-api, agent-runtime, e2e]
     services:
       postgres:
-        image: postgres:17@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
         env:
           POSTGRES_PASSWORD: test
         ports:
@@ -199,7 +199,7 @@ jobs:
         part: [1, 2, 3, 4]
     services:
       postgres:
-        image: postgres:17@sha256:2d2b8998d31037bf721cfdf764d76ba74171b4fab3431b7f72c27c56ddbdf9e3
+        image: postgres:17@sha256:00bac32e99d4924150fa2a55aa5ae7ef0cea493b04f9484af55219ca20152a57
         env:
           POSTGRES_PASSWORD: test
         ports:
@@ -293,7 +293,7 @@ jobs:
 
       - name: Sign-in settings in the nginx config
         run: |
-          docker pull --quiet nginx:1.27-alpine@sha256:65645c7bb6a0661892a8b03b89d0743208a18dd2f3f17a54ef4b76fb8e2f2a10
+          docker pull --quiet "$(sed -n 's/^FROM \(nginx:[^ ]*\) AS serve$/\1/p' Dockerfile)"
           sh nginx/render.test.sh
 
       # ADR 0073, on the nginx image pulled above, with the Portal's own nginx files.
