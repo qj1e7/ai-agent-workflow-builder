@@ -1,0 +1,44 @@
+name: test-merged-bumps
+
+# GitHub starts no push workflows for a merge made with a workflow's own token, so the end to end
+# tests, the browser tests, DAST and the load test would skip every Dependabot bump that merges by
+# itself (dependabot-auto-merge.yml). Once a day, this starts the full ci run on main when its newest
+# commit has none. On any other day it does nothing. Starting a run by hand is the one thing GitHub
+# lets that token trigger.
+on:
+  schedule:
+    # 10:00 Singapore time.
+    - cron: "0 2 * * *"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  start-full-tests:
+    if: github.repository == 'qj1e7/ai-agent-workflow-builder' && github.ref == 'refs/heads/main'
+    concurrency:
+      group: test-merged-bumps
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      actions: write
+    steps:
+      - name: Start the full tests when main's newest commit has had none
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          head=$(gh api "repos/$GH_REPO/commits/main" --jq .sha)
+          # A person's manual run may cover only some tests, so only a push or this job's own run counts.
+          runs=$(gh api "repos/$GH_REPO/actions/workflows/ci.yml/runs?head_sha=$head&per_page=100" --jq '
+            [.workflow_runs[] | select(.event == "push" or
+              (.event == "workflow_dispatch" and .actor.login == "github-actions[bot]"))] | length')
+          if [ "$runs" -gt 0 ]; then
+            echo "The full tests already ran, or are running, on $head."
+          else
+            gh workflow run ci.yml --ref main
+            echo "Started the full tests on $head."
+          fi

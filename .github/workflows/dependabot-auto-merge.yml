@@ -1,0 +1,71 @@
+name: dependabot-auto-merge
+
+# Dependabot's small bumps merge by themselves once the tests pass (AGENTS.md, "Branches and pull
+# requests"). This workflow only turns on GitHub's auto-merge. GitHub then squash-merges the pull
+# request once every required check on main has passed, the container scan included, and never
+# before. A major version, any pull request a person opened, and a Dependabot pull request someone
+# else pushed to wait for a person. auto-merge-guard.yml turns auto-merge off for those.
+#
+# It asks with GitHub's enablePullRequestAutoMerge, which never merges by itself. `gh pr merge --auto`
+# isn't used, because it merges at once when nothing blocks the pull request, before any test ran.
+#
+# Two repository settings, which an Admin of the repository sets, make it work, in this order:
+# 1. Required checks on main, in a branch rule. docs/evidence/container-scan/README.md lists them.
+# 2. "Allow auto-merge" in Settings, General.
+# Until both are set GitHub refuses, this job says so, and a person merges the pull request.
+#
+# GitHub starts no push workflows for a merge made with this token, so test-merged-bumps.yml starts
+# the full tests on main afterwards.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  auto-merge:
+    # Dependabot's pull request, and Dependabot's own push. When someone else pushes to it,
+    # auto-merge-guard.yml turns auto-merge off, and this stays out of the way.
+    if: >-
+      github.event.pull_request.user.login == 'dependabot[bot]' &&
+      github.event.sender.login == 'dependabot[bot]' &&
+      github.repository == 'qj1e7/ai-agent-workflow-builder'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - name: Read what Dependabot changed
+        id: metadata
+        uses: dependabot/fetch-metadata@25dd0e34f4fe68f24cc83900b1fe3fe149efef98 # v3.1.0
+
+      # A patch or minor version merges. So does a new build of the same image tag, which changes
+      # only its digest and has no version type. A major version waits for a person.
+      - name: Turn on auto-merge for a patch, a minor version or a new image build
+        if: >-
+          steps.metadata.outputs.update-type == 'version-update:semver-patch' ||
+          steps.metadata.outputs.update-type == 'version-update:semver-minor' ||
+          (steps.metadata.outputs.update-type == '' &&
+           contains(fromJSON('["docker", "docker_compose"]'), steps.metadata.outputs.package-ecosystem))
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PR_ID: ${{ github.event.pull_request.node_id }}
+          HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+        run: |
+          # The head this run read, so a push in between can't slip in unread.
+          # shellcheck disable=SC2016 # $pr and $head are GraphQL's variables, not the shell's.
+          if ! gh api graphql --silent -f pr="$PR_ID" -f head="$HEAD_SHA" -f query='
+            mutation($pr: ID!, $head: GitObjectID!) {
+              enablePullRequestAutoMerge(input: {pullRequestId: $pr, expectedHeadOid: $head, mergeMethod: SQUASH}) {
+                clientMutationId
+              }
+            }' 2>error.txt; then
+            echo "::warning::Auto-merge isn't on, so a person merges this pull request. GitHub said: $(tr '\n' ' ' <error.txt)"
+          fi
+
+      - name: Say why a major version waits
+        if: steps.metadata.outputs.update-type == 'version-update:semver-major'
+        env:
+          UPDATE: ${{ steps.metadata.outputs.dependency-names }}
+        run: echo "A major version of $UPDATE waits for a person to review and merge it."

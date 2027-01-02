@@ -1,0 +1,43 @@
+name: auto-merge-guard
+
+# Only Dependabot's own pull requests merge by themselves (AGENTS.md, "Branches and pull requests").
+# Once the repository allows auto-merge, anyone with write access can turn it on for any pull
+# request, so this turns it back off when that is a pull request Dependabot didn't open, or when
+# someone else pushes to a Dependabot pull request, and says why in a comment.
+#
+# pull_request_target, so it also gets a token that can turn auto-merge off on a pull request from a
+# fork. It checks out main, never the pull request, and runs none of the pull request's code.
+on:
+  pull_request_target:
+    types: [auto_merge_enabled, synchronize]
+
+permissions:
+  contents: read
+
+jobs:
+  guard:
+    if: github.repository == 'qj1e7/ai-agent-workflow-builder'
+    concurrency:
+      group: auto-merge-guard-${{ github.event.pull_request.number }}
+      cancel-in-progress: false
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    # Turning auto-merge off needs contents: write, as turning it on does. The job runs only main's code.
+    permissions:
+      contents: write
+      pull-requests: write
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5
+        with:
+          persist-credentials: false
+          ref: ${{ github.event.repository.default_branch }}
+
+      - name: Turn auto-merge off where it doesn't belong
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_ACTION: ${{ github.event.action }}
+          PR_AUTHOR: ${{ github.event.pull_request.user.login }}
+          SENDER: ${{ github.event.sender.login }}
+          PR_URL: ${{ github.event.pull_request.html_url }}
+          AUTO_MERGE: ${{ github.event.pull_request.auto_merge != null }}
+        run: python3 -I -B scripts/auto_merge_guard.py
