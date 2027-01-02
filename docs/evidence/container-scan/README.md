@@ -54,9 +54,9 @@ What changed:
 
 ## Keeping the fixes coming
 
-`.github/dependabot.yml` has Dependabot open a pull request when a pinned base image, Python library (`uv.lock`), npm package or GitHub Action has a newer version. It checks base images every day, and libraries and actions each Monday. The container scan runs on each one, so its table shows what the bump fixes, and a person merges it.
+`.github/dependabot.yml` has Dependabot open a pull request when a pinned base image, Python library (`uv.lock`), npm package or GitHub Action has a newer version. It checks each Monday. The container scan runs on each one, so its table shows what the bump fixes, and a person merges it.
 
-- A new release waits 7 days before Dependabot proposes it, so a hijacked release has time to be found. Docker's official images (python, nginx, node and postgres) don't wait. Docker's own team builds them from public sources, and GitHub has no security advisories for images, so waiting would only hold back their fixes. A new build of one is proposed the next morning.
+- A new release waits 7 days before Dependabot proposes it, so a hijacked release has time to be found. Docker's official images (python, nginx, node and postgres) don't wait. Docker's own team builds them from public sources, and GitHub has no security advisories for images, so waiting would only hold back their fixes. A new build of one is proposed at the next Monday's check.
 - n8n's images and `n8n-workflow` stay where they are, since moving n8n is its own change. Major versions of PostgreSQL and Python wait for a person.
 - Security updates for libraries, which don't wait for Monday or the 7 days, need "Dependabot security updates" turned on in the repository's settings. A person does that.
 

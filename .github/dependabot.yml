@@ -1,12 +1,11 @@
 # Dependabot opens a pull request when a pinned image, library or action has a newer version. CI,
 # the container scan included, runs on each one, and a person merges it (AGENTS.md).
 #
-# - Base images are checked every day. Libraries and actions are checked once a week. Updates are
-#   grouped, so they don't flood the pull requests.
+# - Version updates come once a week, grouped, so they don't flood the pull requests.
 # - A new release waits 7 days first, so a hijacked release (as Trivy's in March 2026) has time to be
-#   found. Docker's official images (python, nginx, node, postgres) don't wait: Docker's own team
-#   builds them from public sources, and GitHub has no security advisories for images, so waiting
-#   would only hold back their fixes. Security updates for libraries don't wait either. They need
+#   found. Docker's official images (python, nginx, node, postgres) don't wait, so a new build of one
+#   comes at the next Monday's check: Docker's own team builds them from public sources, and GitHub
+#   has no security advisories for images, so waiting would only hold back their fixes. Security updates for libraries don't wait either. They need
 #   "Dependabot security updates" turned on in the repository's settings, which a person does.
 # - n8n stays where it is. Its version is also in infra/public-images.json, the block catalogue and the
 #   node pack, so moving it is its own change. Major versions of PostgreSQL and Python wait for a person too.
@@ -29,7 +28,8 @@ updates:
       - /e2e/mock_model
       - /e2e/mock_slack
     schedule:
-      interval: daily
+      interval: weekly
+      day: monday
       time: "09:00"
       timezone: Asia/Singapore
     cooldown:
@@ -52,7 +52,8 @@ updates:
       - /deploy
       - /n8n-project
     schedule:
-      interval: daily
+      interval: weekly
+      day: monday
       time: "09:00"
       timezone: Asia/Singapore
     cooldown:
